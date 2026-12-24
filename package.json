@@ -1,0 +1,15 @@
+{
+  "name": "ddstock",
+  "version": "0.1.0",
+  "private": true,
+  "description": "給新手也看得懂的台股／美股看盤與風控網頁",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.mjs",
+    "data": "node scripts/build-data.mjs",
+    "demo": "node scripts/build-data.mjs --demo",
+    "bundle": "node scripts/bundle.mjs",
+    "test": "node --test \"tests/*.test.mjs\""
+  }
+}

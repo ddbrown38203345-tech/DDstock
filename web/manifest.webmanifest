@@ -1,0 +1,1 @@
+{ "name": "DD 看盤", "short_name": "DD 看盤", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#131313", "theme_color": "#131313", "lang": "zh-Hant", "icons": [ { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }, { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" } ] }

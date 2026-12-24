@@ -1,0 +1,110 @@
+// 技術指標。輸入為由舊到新的數字陣列；資料不足的位置一律回傳 null，不補值。
+export function sma(a, n) {
+  const out = new Array(a.length).fill(null);
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) {
+    sum += a[i];
+    if (i >= n) sum -= a[i - n];
+    if (i >= n - 1) out[i] = sum / n;
+  }
+  return out;
+}
+
+export function ema(a, n) {
+  const out = new Array(a.length).fill(null), k = 2 / (n + 1);
+  if (a.length < n) return out;
+  let v = a.slice(0, n).reduce((s, x) => s + x, 0) / n;
+  out[n - 1] = v;
+  for (let i = n; i < a.length; i++) out[i] = v = a[i] * k + v * (1 - k);
+  return out;
+}
+
+// Wilder RSI
+export function rsi(close, n = 14) {
+  const out = new Array(close.length).fill(null);
+  let up = 0, dn = 0;
+  for (let i = 1; i < close.length; i++) {
+    const d = close[i] - close[i - 1], u = Math.max(d, 0), w = Math.max(-d, 0);
+    if (i <= n) { up += u / n; dn += w / n; } else { up = (up * (n - 1) + u) / n; dn = (dn * (n - 1) + w) / n; }
+    if (i >= n) out[i] = dn === 0 ? (up === 0 ? 50 : 100) : 100 - 100 / (1 + up / dn);
+  }
+  return out;
+}
+
+// 台股慣用 KD(9,3,3)，初始值 50
+export function kd(high, low, close, n = 9) {
+  const k = new Array(close.length).fill(null), d = new Array(close.length).fill(null);
+  let pk = 50, pd = 50;
+  for (let i = n - 1; i < close.length; i++) {
+    let hh = -Infinity, ll = Infinity;
+    for (let j = i - n + 1; j <= i; j++) { hh = Math.max(hh, high[j]); ll = Math.min(ll, low[j]); }
+    const rsv = hh === ll ? 50 : (close[i] - ll) / (hh - ll) * 100;
+    pk = pk * 2 / 3 + rsv / 3; pd = pd * 2 / 3 + pk / 3;
+    k[i] = pk; d[i] = pd;
+  }
+  return { k, d };
+}
+
+export function macd(close, fast = 12, slow = 26, signal = 9) {
+  const f = ema(close, fast), s = ema(close, slow);
+  const dif = close.map((_, i) => f[i] == null || s[i] == null ? null : f[i] - s[i]);
+  const start = dif.findIndex(x => x != null), sig = new Array(close.length).fill(null);
+  if (start >= 0) ema(dif.slice(start), signal).forEach((v, i) => { sig[start + i] = v; });
+  return { dif, signal: sig, hist: dif.map((v, i) => v == null || sig[i] == null ? null : v - sig[i]) };
+}
+
+// 平均真實波幅：一天「正常」會震多少
+export function atr(high, low, close, n = 14) {
+  const out = new Array(close.length).fill(null);
+  let v = 0;
+  for (let i = 1; i < close.length; i++) {
+    const tr = Math.max(high[i] - low[i], Math.abs(high[i] - close[i - 1]), Math.abs(low[i] - close[i - 1]));
+    if (i <= n) v += tr / n; else v = (v * (n - 1) + tr) / n;
+    if (i >= n) out[i] = v;
+  }
+  return out;
+}
+
+// 區間最高／最低：單調佇列，每根只進出一次
+function extreme(a, n, keep) {
+  const out = new Array(a.length).fill(null), q = []; let head = 0;
+  for (let i = 0; i < a.length; i++) {
+    while (q.length > head && !keep(a[q[q.length - 1]], a[i])) q.pop();
+    q.push(i); if (q[head] <= i - n) head++;
+    if (i >= n - 1) out[i] = a[q[head]];
+  }
+  return out;
+}
+export const highest = (a, n) => extreme(a, n, (x, y) => x > y);
+export const lowest = (a, n) => extreme(a, n, (x, y) => x < y);
+
+// 日報酬（對數）標準差，未年化
+export function volatility(close, n = 20) {
+  const out = new Array(close.length).fill(null);
+  let s = 0, q = 0; const r = [0];
+  for (let i = 1; i < close.length; i++) {
+    r[i] = Math.log(close[i] / close[i - 1]); s += r[i]; q += r[i] * r[i];
+    if (i > n) { s -= r[i - n]; q -= r[i - n] * r[i - n]; }
+    if (i >= n) out[i] = Math.sqrt(Math.max(0, q / n - (s / n) ** 2));
+  }
+  return out;
+}
+
+export const quantile = (a, q) => {
+  if (!a.length) return null;
+  const s = [...a].sort((x, y) => x - y), p = (s.length - 1) * q, i = Math.floor(p);
+  return s[i] + (s[Math.min(i + 1, s.length - 1)] - s[i]) * (p - i);
+};
+export const mean = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
+export const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+
+// bars：[[日期, 開, 高, 低, 收, 量], …] → 各欄陣列與常用指標
+export function enrich(bars) {
+  const date = bars.map(b => b[0]), open = bars.map(b => b[1]), high = bars.map(b => b[2]), low = bars.map(b => b[3]), close = bars.map(b => b[4]), volume = bars.map(b => b[5] || 0);
+  return {
+    date, open, high, low, close, volume,
+    ma5: sma(close, 5), ma10: sma(close, 10), ma20: sma(close, 20), ma60: sma(close, 60), ma120: sma(close, 120), ma240: sma(close, 240),
+    vma20: sma(volume, 20), rsi: rsi(close), kd: kd(high, low, close), macd: macd(close), atr: atr(high, low, close),
+    vol20: volatility(close, 20), vol120: volatility(close, 120), hh240: highest(high, 240), hh60: highest(high, 60), ll20: lowest(low, 20),
+  };
+}

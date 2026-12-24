@@ -1,0 +1,93 @@
+// 個股：兩大條件篩選、技術／籌碼／基本面評分、買賣區間與停損。全部是固定規則，畫面上都看得到理由。
+import { enrich, clamp, mean } from './indicators.js';
+
+export const DEFAULT_RULES = { maxPE: 25, minRevYoY: 0, minMonthRev: 1e8, maxNonOp: 50 };
+const pct = (v, d = 1) => v == null ? '無資料' : `${v > 0 ? '+' : ''}${v.toFixed(d)}%`;
+
+// 你的兩大條件：① 本益比不能過高 ② 不能是還在轉型、沒營收或虧損的公司。ok: true / false / null（無資料，視為未通過）
+export function qualify(f = {}, rules = {}) {
+  const r = { ...DEFAULT_RULES, ...rules }, fin = f.industry === '金融保險業';
+  const nonOp = f.opIncome == null || f.preTax == null || !(f.preTax > 0) ? null : clamp((f.preTax - f.opIncome) / f.preTax * 100, -999, 999);
+  const list = [
+    { id: 'pe', group: 1, name: `本益比不超過 ${r.maxPE} 倍`, ok: f.pe == null ? (f.epsTTM != null && f.epsTTM <= 0 ? false : null) : f.pe > 0 && f.pe <= r.maxPE, detail: f.pe == null ? '沒有本益比（近四季虧損或無資料）' : `${f.pe.toFixed(1)} 倍` },
+    { id: 'eps', group: 2, name: '近四季有賺錢', ok: f.epsTTM == null ? null : f.epsTTM > 0, detail: f.epsTTM == null ? '無資料' : `EPS ${f.epsTTM.toFixed(2)} 元` },
+    { id: 'op', group: 2, name: '本業有賺錢', ok: fin ? (f.netIncome == null ? null : f.netIncome > 0) : f.opIncome == null ? null : f.opIncome > 0, detail: fin ? '金融業以稅後淨利判斷' : f.opIncome == null ? '無資料' : `今年累計營業利益 ${(f.opIncome / 1e8).toFixed(1)} 億` },
+    { id: 'nonop', group: 2, name: `獲利不是靠業外（≤ ${r.maxNonOp}%）`, ok: fin ? true : nonOp == null ? null : nonOp <= r.maxNonOp, detail: fin ? '金融業不適用' : nonOp == null ? '無資料' : `業外占 ${nonOp.toFixed(0)}%` },
+    { id: 'rev', group: 2, name: '營收還在成長', ok: f.revCumYoY == null ? null : f.revCumYoY > r.minRevYoY, detail: `今年累計年增 ${pct(f.revCumYoY)}` },
+    { id: 'size', group: 2, name: '有實際營收規模', ok: f.rev == null ? null : f.rev >= r.minMonthRev, detail: f.rev == null ? '無資料' : `單月 ${(f.rev / 1e8).toFixed(1)} 億` },
+  ];
+  return { pass: list.every(x => x.ok === true), pe: list[0].ok === true, healthy: list.slice(1).every(x => x.ok === true), missing: list.some(x => x.ok == null), list };
+}
+
+const sumN = (a, k, n) => a.slice(-n).reduce((s, r) => s + (r[k] || 0), 0);
+export function streak(inst, k) { let n = 0; for (let i = inst.length - 1; i >= 0; i--) { const v = Math.sign(inst[i][k] || 0); if (!v) break; if (!n) n = v; else if (Math.sign(n) === v) n += v; else break; } return n; }
+
+export function analyze({ bars, inst = [], fund = {}, margin = null, index = null, level = 2 }) {
+  const x = enrich(bars), i = bars.length - 1, c = x.close[i];
+  if (i < 65) return { ok: false, reason: '上市時間太短，資料不足' };
+  const up60 = x.ma60[i] > x.ma60[i - 10], d20 = (c / x.ma20[i] - 1) * 100, d60 = (c / x.ma60[i] - 1) * 100, atrPct = x.atr[i] / c * 100;
+  const r20 = (c / x.close[i - 20] - 1) * 100, r60 = (c / x.close[i - 60] - 1) * 100;
+  const ix60 = index && index.length > 60 ? (index.at(-1) / index.at(-61) - 1) * 100 : null;
+  // 技術
+  const T = [
+    [c > x.ma20[i], 15, `股價在月線之${c > x.ma20[i] ? '上' : '下'}（${pct(d20)}）`],
+    [x.ma20[i] > x.ma60[i], 15, `月線在季線之${x.ma20[i] > x.ma60[i] ? '上' : '下'}`],
+    [c > x.ma60[i], 20, `股價在季線之${c > x.ma60[i] ? '上' : '下'}（${pct(d60)}）`],
+    [up60, 15, `季線${up60 ? '往上' : '往下'}`],
+    ...(ix60 == null ? [] : [[r60 > ix60, 15, `近 60 日${r60 > ix60 ? '贏過' : '輸給'}大盤 ${Math.abs(r60 - ix60).toFixed(0)} 個百分點`]]),
+    [x.macd.hist[i] > 0, 10, `MACD 柱狀體${x.macd.hist[i] > 0 ? '為正，動能向上' : '為負，動能向下'}`],
+    [x.kd.k[i] > x.kd.d[i], 10, `KD：K ${x.kd.k[i].toFixed(0)}／D ${x.kd.d[i].toFixed(0)}`],
+  ];
+  const tech = T.reduce((s, t) => s + (t[0] ? t[1] : 0), 0) / T.reduce((s, t) => s + t[1], 0) * 100;
+  // 籌碼
+  let chip = null, C = [];
+  if (inst.length >= 5) {
+    const v5 = x.volume.slice(-5).reduce((a, b) => a + b, 0) || 1, n20 = Math.min(20, inst.length), v20 = x.volume.slice(-n20).reduce((a, b) => a + b, 0) || 1;
+    const fr5 = sumN(inst, 1, 5) / v5 * 100, fr20 = sumN(inst, 1, n20) / v20 * 100, tr5 = sumN(inst, 2, 5) / v5 * 100, tr20 = sumN(inst, 2, n20) / v20 * 100;
+    const m = (v, w) => clamp(50 + v / w * 50, 0, 100);
+    chip = m(fr20, 12) * 0.35 + m(fr5, 15) * 0.2 + m(tr20, 6) * 0.3 + m(tr5, 8) * 0.15;
+    const fs = streak(inst, 1), ts = streak(inst, 2), lots = v => `${Math.abs(Math.round(v / 1000)).toLocaleString()} 張`;
+    C = [
+      [fr20 > 0, 0, `外資近 ${n20} 日${fr20 >= 0 ? '買' : '賣'}超 ${lots(sumN(inst, 1, n20))}（占成交 ${Math.abs(fr20).toFixed(1)}%）`],
+      [tr20 > 0, 0, `投信近 ${n20} 日${tr20 >= 0 ? '買' : '賣'}超 ${lots(sumN(inst, 2, n20))}（占成交 ${Math.abs(tr20).toFixed(1)}%）`],
+      ...(Math.abs(fs) >= 3 ? [[fs > 0, 0, `外資連 ${Math.abs(fs)} 日${fs > 0 ? '買' : '賣'}超`]] : []),
+      ...(Math.abs(ts) >= 3 ? [[ts > 0, 0, `投信連 ${Math.abs(ts)} 日${ts > 0 ? '買' : '賣'}超`]] : []),
+    ];
+    if (margin?.limit) { const use = margin.bal / margin.limit * 100; C.push([use < 30, 0, `融資使用率 ${use.toFixed(0)}%${use >= 30 ? '，散戶槓桿偏高' : ''}`]); if (use >= 30) chip = Math.max(0, chip - 10); }
+  }
+  // 基本面
+  const q = qualify(fund); let basic = null;
+  if (fund.epsTTM != null || fund.pe != null) {
+    basic = 0;
+    if (fund.epsTTM > 0 || fund.pe > 0) basic += 25;
+    if (fund.pe > 0) basic += clamp((40 - fund.pe) / 28, 0, 1) * 30;
+    if (fund.opIncome > 0) basic += 15;
+    if (fund.revCumYoY != null) basic += clamp((fund.revCumYoY + 5) / 35, 0, 1) * 20;
+    if (fund.revYoY != null) basic += fund.revYoY > 0 ? 10 : 0;
+  }
+  // 風險（越高越危險）
+  const vol = x.vol120[i] ? x.vol120[i] * Math.sqrt(245) * 100 : x.vol20[i] * Math.sqrt(245) * 100;
+  let peak = -Infinity, mdd = 0; for (let j = Math.max(0, i - 119); j <= i; j++) { peak = Math.max(peak, x.close[j]); mdd = Math.min(mdd, x.close[j] / peak - 1); }
+  const risk = clamp((vol - 15) / 55 * 45 + clamp(Math.abs(Math.max(0, d60)) / 40, 0, 1) * 25 + clamp(-mdd / 0.5, 0, 1) * 30, 0, 100);
+  // 狀態
+  const hotLine = Math.max(10, atrPct * 3);
+  let state = c < x.ma60[i] && x.ma20[i] < x.ma60[i] ? 'broken' : d20 > hotLine || x.rsi[i] > 78 ? 'hot' : c > x.ma60[i] && up60 && Math.abs(d20) <= Math.max(3, atrPct) ? 'pullback' : c > x.ma20[i] && x.ma20[i] > x.ma60[i] ? 'up' : 'mixed';
+  const S = {
+    broken: ['趨勢向下，先不要接', '股價和月線都在季線下方。跌深不等於便宜，等站回季線再看。', 'avoid'],
+    hot: ['漲太急，不要追', `已高出月線 ${d20.toFixed(0)}%（RSI ${x.rsi[i].toFixed(0)}），追進去的停損距離太遠。`, 'hold'],
+    pullback: ['回檔到月線附近，可小量分批', '中期趨勢仍向上，現價離停損近，風險報酬比較好算。', 'buy'],
+    up: ['多頭中，持有者續抱', '趨勢向上但離月線有段距離；想買等回檔，已持有用移動停利保護。', 'hold'],
+    mixed: ['方向不明，等訊號', '均線糾結或正在轉折，等站穩月線與季線再決定。', 'watch'],
+  }[state];
+  let act = S[2], title = S[0]; if (act === 'buy' && level <= 1) { act = 'watch'; title = '個股條件可以，但大盤燈號不佳，先觀察'; }
+  // 價位
+  const stop = clamp(c - 2.5 * x.atr[i], c * 0.88, c * 0.96), h22 = Math.max(...x.high.slice(-22)), trail = h22 - 3 * x.atr[i];
+  const parts = [[tech, 35], [chip, 25], [basic, 40]].filter(p => p[0] != null), score = parts.reduce((s, p) => s + p[0] * p[1], 0) / parts.reduce((s, p) => s + p[1], 0);
+  return {
+    ok: true, close: c, chg: (c / x.close[i - 1] - 1) * 100, r5: (c / x.close[i - 5] - 1) * 100, r20, r60, d20, d60, rsi: x.rsi[i], k: x.kd.k[i], d: x.kd.d[i], atr: x.atr[i], atrPct, vol, mdd: mdd * 100,
+    score, tech, chip, basic, risk, riskLabel: risk >= 65 ? '高' : risk >= 40 ? '中' : '低', state, act, title, why: S[1],
+    levels: { stop, trail, buyLow: x.ma20[i] - x.atr[i], buyHigh: x.ma20[i] + x.atr[i] * 0.5, target: c + 2 * (c - stop), ma20: x.ma20[i], ma60: x.ma60[i] },
+    reasons: { tech: T.map(t => [t[0], t[2]]), chip: C.map(t => [t[0], t[2]]) }, qualify: q,
+  };
+}
+export { mean };
