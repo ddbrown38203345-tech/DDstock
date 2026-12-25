@@ -23,3 +23,7 @@ test('全部照日期排好；每檔都有名稱；沒有任何資料時也不�
   const r = make({ meetings: [['2330', '2027-05-20', '常會', true]], conf: [['2454', '2027-01-15', '14:00', '法說'], ['2330', '2026-12-31', '', '']] }); assert.deepEqual(r.events.map(x => x[0]), r.events.map(x => x[0]).slice().sort()); assert.deepEqual(r.names, { 2330: '名2330', 2454: '名2454' }); assert.ok(r.events.some(x => x[1] === 'meet' && x[3] === '股東常會，改選董監事')); assert.ok(r.events.every(x => KINDS[x[1]]));
   const none = make({}); assert.ok(none.events.length > 0); assert.ok(none.events.every(x => x[2] === null));
 });
+test('官方休市表換成明年之後，今年剩下的休市日從交易日曆補上；週末不算', () => {
+  const H = [['2027-01-01', '元旦', true]], of = o => make(o).events.filter(x => x[1] === 'hol').map(x => [x[0], x[3]]); assert.deepEqual(of({ holidays: H, nextOpen: '2026-12-28' }), [['2026-12-25', '行憲紀念日，休市一天'], ['2027-01-01', '元旦，休市一天']]);
+  assert.deepEqual(of({ holidays: H, nextOpen: '2026-12-25' }), [['2027-01-01', '元旦，休市一天']]); assert.deepEqual(of({ holidays: [['2026-12-25', '行憲紀念日', true]], nextOpen: '2026-12-28' }), [['2026-12-25', '行憲紀念日，休市一天']]); assert.deepEqual(of({}), []);
+});

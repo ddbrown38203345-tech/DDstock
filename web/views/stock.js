@@ -57,6 +57,7 @@ export default async function (box, id) {
   <div class="row" style="margin-top:12px;gap:8px"><button id="wl"></button>${L ? '<button id="calc" class="main">算我該買幾股</button>' : ''}<button id="bell" aria-expanded="false" aria-controls="bf">設提醒</button><button id="rec">記到持股</button>${usd ? '' : `<a class="btn" href="https://mis.twse.com.tw/stock/fibest.jsp?stock=${esc(code)}" target="_blank" rel="noopener">盤中即時價（證交所）</a>`}${nav ? `<span class="seg"><button data-n="-1">上一檔</button><button data-n="1">下一檔</button></span>` : ''}</div>
   <form id="bf" class="card" style="margin-top:10px" hidden><div class="fields" style="align-items:end"><label for="bo">什麼情況要提醒<select id="bo"><option value="px">股價到多少</option><option value="pu">單日漲幅達到</option><option value="pd">單日跌幅達到</option><option value="vol">爆量（平常的幾倍）</option>${usd ? '' : '<option value="ma20">跌破月線</option><option value="ma60">跌破季線</option><option value="ma240">跌破年線</option>'}</select></label><label for="bp"><span id="bu">股價（元）</span><input id="bp" type="number" inputmode="decimal" step="any" min="0" value="${+close.toFixed(2)}"></label><button class="main">加入提醒</button></div><div id="bl"></div><small>每天收盤資料更新後檢查，打開網頁就會看到。想收到手機通知，到<a href="#set">設定</a>看做法。</small></form>
   <dl class="quote pro">${quote.map(([k, v]) => `<div><dt>${k}</dt><dd class="num">${v}</dd></div>`).join('')}</dl>
+  ${usd ? '' : '<section id="lv" class="card" style="margin-top:14px" hidden></section>'}
   ${jumpBar(secs)}
   ${warnBox([...s.warn, ...EV.filter(e => Date.parse(e[0]) - Date.now() < 14 * 864e5 && e[1] !== 'punish').slice(0, 3).map(e => { const x = day(e[0]); return ['info', `${x.when} ${x.date}：${C.kinds[e[1]]}`, e[3]]; })])}
   ${s.desc ? `<p style="margin-top:10px">${esc(s.desc)}</p>` : ''}
@@ -112,5 +113,7 @@ export default async function (box, id) {
   $$('[data-n]', box).forEach(b => b.onclick = () => nav(+b.dataset.n));
   const c = $('#calc', box); if (c) c.onclick = () => { store.set('calc', { ...store.get('calc', {}), id: code, name: s.name, entry: +a.close.toFixed(2), stop: +L.stop.toFixed(2) }); location.hash = '#risk'; };
   const cp = $('#cp', box); if (cp) { const t = prompt(s, m); $('#pt', box).textContent = t; cp.onclick = () => copy(t, '已複製，貼到任何 AI 聊天視窗就能用'); askBox($('#ai', box), { title: '請 Claude 整理財報與新聞', note: '公司在做什麼、近幾年營收與獲利、未來發展、護城河、最近的重大新聞，最後說這個價位怎麼看。', label: `分析 ${s.name}`, make: () => t, web: true, save: async b => noteForm('note', { id: code, t: `Claude 分析 ${s.name}`.slice(0, 40), b: b.slice(0, 5000) }, await all(), drawMy) }); }
-  const off = jump(box); return () => { gone = true; off(); chart.destroy(); };
+  // 有填富果金鑰才載入即時區塊
+  let unlive = null; const lv = $('#lv', box); if (lv && !PACK && store.get('fg', '')) import('../live.js').then(M => { if (!gone && M.hasKey()) unlive = M.liveStock(lv, { code, name: s.name }); }).catch(() => {});
+  const off = jump(box); return () => { gone = true; unlive?.(); off(); chart.destroy(); };
 }

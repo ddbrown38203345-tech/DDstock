@@ -3,12 +3,13 @@ import { $, $$, esc, load, go, px, all, store, settings, PACK, KEPT, applySettin
 import { INDEX } from './core/indices.js';
 import { register } from './pwa.js';
 import * as cloud from './cloud.js';
+import { showTab } from './views/parts.js';
 
 applySettings();
 // 從 Google 登入回來：憑證先收起來，立刻從網址列拿掉
 const back = cloud.returning() ? location.hash : ''; if (back) history.replaceState(null, '', location.pathname + '#acct');
 // 用到才載入，首頁不必等 K 線元件
-const V = { home: () => import('./views/home.js'), watch: () => import('./views/watch.js'), flow: () => import('./views/flow.js'), inst: () => import('./views/inst.js'), map: () => import('./views/map.js'), pick: () => import('./views/pick.js'), hold: () => import('./views/hold.js'), log: () => import('./views/log.js'), plan: () => import('./views/plan.js'), risk: () => import('./views/risk.js'), more: () => import('./views/more.js'), cal: () => import('./views/cal.js'), us: () => import('./views/us.js'), check: () => import('./views/check.js'), gloss: () => import('./views/gloss.js'), set: () => import('./views/settings.js'), about: () => import('./views/about.js'), acct: () => import('./views/acct.js') }, SUB = { inst: 'flow', map: 'flow', log: 'hold', plan: 'hold', risk: 'hold', cal: 'more', us: 'more', check: 'more', gloss: 'more', set: 'more', about: 'more', acct: 'more' };
+const V = { home: () => import('./views/home.js'), watch: () => import('./views/watch.js'), flow: () => import('./views/flow.js'), inst: () => import('./views/inst.js'), map: () => import('./views/map.js'), pick: () => import('./views/pick.js'), hold: () => import('./views/hold.js'), log: () => import('./views/log.js'), plan: () => import('./views/plan.js'), risk: () => import('./views/risk.js'), more: () => import('./views/more.js'), cal: () => import('./views/cal.js'), us: () => import('./views/us.js'), check: () => import('./views/check.js'), gloss: () => import('./views/gloss.js'), set: () => import('./views/settings.js'), about: () => import('./views/about.js'), acct: () => import('./views/acct.js'), live: () => import('./views/live.js') }, SUB = { inst: 'flow', map: 'flow', live: 'hold', log: 'hold', plan: 'hold', risk: 'hold', cal: 'more', us: 'more', check: 'more', gloss: 'more', set: 'more', about: 'more', acct: 'more' };
 let clean = null, seq = 0, tab = 'home', stamp = 0, last = null; const seen = new Map();
 function parse() {
   let h = 'home'; try { h = decodeURIComponent(location.hash.slice(1)) || h; } catch { /* 網址打錯就回速報 */ } const s = /^s-(us-)?([\w.^=-]+)$/.exec(h), i = INDEX.find(x => h === 'i-' + x.k), t = /^t-([a-z]{2,10})$/.exec(h);
@@ -22,7 +23,7 @@ async function route() {
   const back = history.state?.n != null; if (!back) history.replaceState({ n: ++stamp }, ''); last = history.state.n; stamp = Math.max(stamp, last);
   tab = r.tab; $$('#tabs a').forEach(a => a.dataset.t === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   clean?.(); clean = null; const box = document.createElement('div'); box.innerHTML = '<p class="loading" role="status">讀取資料中…</p>'; view.replaceChildren(box); scrollTo(0, 0);
-  try { const c = await (await r.load()).default(box, r.arg); if (me !== seq) { c?.(); return; } clean = c || null; if (back && seen.get(last)) scrollTo(0, seen.get(last)); }
+  try { const c = await (await r.load()).default(box, r.arg); if (me !== seq) { c?.(); return; } clean = c || null; showTab(box); if (back && seen.get(last)) scrollTo(0, seen.get(last)); }
   catch (e) { console.error(e); if (me !== seq) return; box.innerHTML = `<div class="card"><h1 style="font-size:22px">這一頁讀不到</h1><p style="margin-top:8px">${navigator.onLine ? '資料檔讀取失敗，可能正在更新，請稍後再試。' : '目前沒有網路，而且這一頁之前沒有開過，所以沒有存檔可以看。'}</p><p class="mute">${esc(e.message)}</p><p class="row" style="margin-top:10px"><button class="main">再試一次</button><a class="btn" href="#home">回速報</a></p></div>`; $('button', box).onclick = route; }
   const h = $('h1', box); document.title = `${h ? h.textContent.replace(/\s+/g, ' ').trim() : '速報'}｜DDstock`;
 }

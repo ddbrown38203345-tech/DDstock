@@ -1,5 +1,5 @@
 // 速報：今天能不能進場、我的持股與提醒、接下來的機率、大跌與轉強徵兆
-import { $, esc, load, n, px, delta, money, store, act, go, all, lists, alarms, flags, cls, trail } from '../util.js';
+import { $, esc, load, loadK, PACK, n, px, delta, money, store, act, go, all, lists, alarms, flags, cls, trail } from '../util.js';
 import { mini, spark } from '../charts.js';
 import { probs, sigCard, warnBox, modeSwitch, easyNote } from './parts.js';
 import { health } from '../core/health.js';
@@ -21,6 +21,7 @@ export default async function (box) {
   box.innerHTML = `
   <div class="hero"><section class="lamp l${L.level}"><div class="lamps" aria-hidden="true">${[0, 1, 2, 3].map(i => `<i class="${i === L.level ? 'on' : ''}"></i>`).join('')}</div><h1>${esc(L.name)}：${esc(L.title)}</h1><p>${esc(L.act)}</p><div><p>股票最多放資金的 <b>${L.max}%</b></p><div class="meter"><i style="width:${L.max}%"></i></div></div><small>市場溫度 ${n(L.score)} 分（滿分 100），這個燈號已維持 ${L.since} 個交易日。歷史上亮${esc(L.name)}後 20 天內，大盤跌超過 5% 的機率是 ${(L.fall * 100).toFixed(0)}%${L.id === 'green' ? '' : `，綠燈時是 ${(L.fallGreen * 100).toFixed(0)}%`}。${m.nextOpen ? `下一個交易日 ${esc(m.nextOpen)}。` : ''}</small><p class="motto">不一定賺很多，但風險控制一定做好</p></section>
   <a class="card tile" href="#i-TWII" style="text-decoration:none"><div class="row between"><div><small>加權指數　${esc(m.asOf)}</small><div class="price num">${n(m.index.close, 2)}</div></div><div style="text-align:right">${delta(m.index.chg)}<br><small>成交 ${n(m.index.amount)} 億</small></div></div><div id="ix" style="margin-top:8px"></div><div class="legend"><span><i style="background:#338ced"></i>月線</span><span><i style="background:#e76624"></i>季線</span><span>點這裡看日、週、月 K 線</span></div></a></div>
+  <div class="card row lvi" id="lvh" style="margin-top:12px" hidden></div>
   ${board}
   ${fresh ? `<section class="card" id="hi" style="margin-top:14px"><h3>第一次使用，三步就好</h3><ol class="steps"><li><b>先看上面的燈號。</b>紅燈和橘燈時不要急著買，綠燈才放比較多資金。</li><li><b>在搜尋框輸入你的股票。</b>按「加入自選」，之後這一頁就會顯示它的燈號。</li><li><b>把持股記到<a href="#hold">我的持股</a>。</b>每天自動檢查有沒有違反風控規則。這裡只做紀錄，不會下單。</li></ol><div class="row" style="gap:8px 12px"><span>想看多少資訊？</span>${modeSwitch()}<small>之後隨時可以切換</small></div><p style="margin-top:12px"><button id="ok" class="main">知道了</button></p></section>` : ''}
   ${al.length ? `<h2>提醒</h2>${warnBox(al.slice(0, 6).map(a => ['serious', by[a.id].name, `${alarms.now(a, by[a.id])}，達到你設定的「${alarms.say(a)}」`]), { serious: '到了' })}<p style="margin-top:8px"><a class="btn" href="#watch">管理提醒</a></p>` : ''}
@@ -38,4 +39,6 @@ export default async function (box) {
   $('#ok', box)?.addEventListener('click', () => { store.set('hi', 1); $('#hi', box).remove(); });
   mini($('#ix', box), m.index.bars, { h: 210, count: 90, label: '加權指數近 90 日 K 線' });
   box.addEventListener('click', e => { if (e.target.closest('tr[data-go^="#s-"]')) trail.set(ids); });
+  let gone = false, unlive = null; const today = new Date(Date.now() + 288e5).toISOString().slice(0, 10), rest = m.nextOpen && today > m.asOf && today < m.nextOpen; if (!PACK && !rest && store.get('fg', '')) import('../live.js').then(async M => { if (gone || !M.hasKey() || M.session(Date.now(), (C?.events || []).filter(e => e[1] === 'hol').map(e => e[0])) !== 'open') return; const [T, O] = await Promise.all(['IX_TWII', 'IX_TPEX'].map(k => loadK(k).catch(() => null))); if (gone) return; $('#lvh', box).hidden = false; unlive = M.liveIndex($('#lvh', box), { TWII: T?.bars, TPEX: O?.bars }, '<a class="btn" href="#live">看持股盤中狀況</a>'); }).catch(() => {});
+  return () => { gone = true; unlive?.(); };
 }

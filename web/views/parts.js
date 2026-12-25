@@ -30,7 +30,8 @@ export function jump(box) {
   addEventListener('scroll', on, { passive: true }); on(); return () => { removeEventListener('scroll', on); clearTimeout(held); };
 }
 // 同一個分頁底下的子頁：每頁有自己的網址，按上一頁才回得去
-export const SUBS = { flow: [['flow', '族群輪動'], ['inst', '大戶買賣'], ['map', '資金地圖']], hold: [['hold', '我的持股'], ['log', '交易紀錄'], ['plan', '策略筆記'], ['risk', '風控工具']] };
+export const SUBS = { flow: [['flow', '族群輪動'], ['inst', '大戶買賣'], ['map', '資金地圖']], hold: [['hold', '我的持股'], ['log', '交易紀錄'], ['plan', '策略筆記'], ['risk', '風控工具'], ['live', '盤中看盤']] };
+export const showTab = box => { const s = box.querySelector('nav.sub:not(.jump)'), a = s?.querySelector('[aria-current]'); if (a) { const r = a.getBoundingClientRect(), q = s.getBoundingClientRect(); s.scrollLeft += r.left - q.left - (q.width - r.width) / 2; } };
 export const subnav = (group, now) => `<nav class="sub" aria-label="分頁">${SUBS[group].map(([k, t]) => `<a href="#${k}" ${k === now ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`;
 // 可以點欄名排序的表格。cols：[[鍵, 欄名, 顯示函式, 排序值函式?], …]；st：{ sort, dir }
 export function sortRows(rows, cols, st) { const c = cols.find(x => x[0] === st.sort); if (!c) return rows; const f = c[3] || (r => r[c[0]]), v = r => { const x = f(r); return x == null || x === '' ? null : x; }; return [...rows].sort((a, b) => { const x = v(a), y = v(b); return x == null ? (y == null ? 0 : 1) : y == null ? -1 : (x < y ? -1 : x > y ? 1 : 0) * st.dir; }); }

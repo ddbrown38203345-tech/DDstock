@@ -1,0 +1,63 @@
+// 盤中即時行情的畫面：共用一條連線，個股頁、速報和「盤中看盤」頁用同一份程式。
+// 沒有填金鑰就完全不會連線；私人快照版不能連外，所以不提供。
+import { $, esc, n, pc, cls, delta, store, alarms, toast, PACK } from './util.js';
+import { Feed, SYM, candles, clock, crossed, dayOf, indexOf, keyOk, quote, session } from './core/live.js';
+import { intraday } from './charts.js';
+import { mine } from './book.js';
+
+export const hasKey = () => !PACK && keyOk(store.get('fg', '')), DOCS = 'https://developer.fugle.tw/docs/key/';
+// 股價照實際的檔位顯示，不四捨五入到看不出跳動
+export const tick = v => v == null ? '—' : n(v, v % 1 ? 2 : 0);
+const WHY = { off: '沒有連線', link: '連線中…', on: '已連線', retry: '斷線了，正在重新連線…', bad: '富果不接受這把金鑰', gone: '連不上，已經停止嘗試' };
+export const status = f => `<span class="dot" style="background:var(--${{ on: 'good', bad: 'crit', gone: 'crit' }[f.state] || 'warn'})"></span> ${WHY[f.state]}${f.why ? `：${esc(f.why)}` : ''}`;
+
+// ── 一條共用的連線：有頁面要用才開，都離開了就關 ──
+let feed = null; const users = new Set();
+export function join(say = () => {}) {
+  if (!feed) { feed = new Feed({ Socket: WebSocket, key: store.get('fg', ''), say: f => users.forEach(u => u(f)) }); } users.add(say); if (feed.state === 'off') feed.open(); else queueMicrotask(() => { if (feed && users.has(say)) say(feed); });
+  return { feed, leave() { users.delete(say); setTimeout(() => { if (!users.size && feed) { feed.close(); feed = null; } }, 1500); } };
+}
+// 換金鑰或移除金鑰時，舊的連線要關掉
+export function reset() { const f = feed; feed = null; f?.close(); }
+// 手機切回來時，如果已經斷線就馬上重連，不用等
+addEventListener('visibilitychange', () => { if (!document.hidden && feed && ['retry', 'gone'].includes(feed.state)) { feed.close(); feed.open(); } });
+
+// 試一把金鑰：成功回傳空字串，失敗回傳原因
+export const tryKey = key => new Promise(done => { let over = false; const end = t => { if (over) return; over = true; clearTimeout(timer); f.close(); done(t); }, f = new Feed({ Socket: WebSocket, key, delays: [], say: x => { if (x.state === 'on') end(''); if (x.state === 'bad') end(`富果不接受這把金鑰${x.why ? `（${x.why}）` : ''}，請確認有完整複製。`); if (x.state === 'gone') end('連不上富果，請檢查網路後再試一次。'); } }), timer = setTimeout(() => end('等了 12 秒沒有回應，請稍後再試。'), 12e3); f.open(); });
+
+// 碰到停損、目標或自己設的提醒時說一次；有允許通知的話，網頁在背景也看得到。同一件事一天只說一次
+const told = new Set(), line = []; let speaking = 0;
+const speak = () => { const t = line.shift(); if (!t) { speaking = 0; return; } toast(t); speaking = setTimeout(speak, 3400); };
+export function watchPrice(q, name) {
+  const m = mine.memo(q.id), own = mine.has(q.id); for (const [k, t] of crossed(q, { stop: own ? m.stop : null, target: own ? m.target : null, alarms: alarms.all().filter(a => a.id === q.id), hit: alarms.hit, say: alarms.say })) {
+    const id = `${q.day}|${q.id}|${k}`; if (told.has(id)) continue; told.add(id); const text = `${name} ${tick(q.p)}，${t}`; line.push(text); if (!speaking) speak();
+    if (globalThis.Notification?.permission === 'granted') navigator.serviceWorker?.getRegistration().then(r => r ? r.showNotification('DDstock 盤中提醒', { body: text, tag: id, icon: 'icon-180.png' }) : new Notification('DDstock 盤中提醒', { body: text, tag: id })).catch(() => {});
+  }
+}
+
+// ── 個股頁的即時區塊 ──
+export function liveStock(el, { code, name }) {
+  el.hidden = false; el.innerHTML = `<div class="row between"><h2 style="margin:0">盤中即時</h2><small data-s role="status"></small></div><div class="lv"><div><p class="row" style="gap:4px 12px"><span class="price num" data-p>—</span><span data-c></span></p><div data-m></div></div><div data-b></div></div><p data-k class="mute" style="margin-top:8px"></p><small>行情來自富果，用你自己的金鑰連線，只在這個瀏覽器顯示。下單前以券商報價為準。</small>`;
+  const chart = intraday($('[data-m]', el), { label: `${name}分時走勢` }), J = join(f => { $('[data-s]', el).innerHTML = status(f); }); let q = null, L = [], day = '', raf = 0;
+  const paint = () => {
+    raf = 0; if (!q) return; const p = q.p ?? q.trial, chg = q.ref ? (p / q.ref - 1) * 100 : null, m = mine.memo(code), h = mine.calc().hold.find(x => x.id === code), old = q.day && q.day < dayOf(Date.now());
+    $('[data-p]', el).className = `price num ${cls(chg)}`; $('[data-p]', el).textContent = tick(p); $('[data-c]', el).innerHTML = `${delta(chg)} <small>${q.p == null ? '試撮，還沒成交　' : ''}${old ? `${esc(q.day)} ` : ''}${q.at ? clock(q.at) : ''}${q.halt ? '　暫停交易' : q.up ? '　漲停' : q.dn ? '　跌停' : ''}</small>`;
+    $('[data-b]', el).innerHTML = book(q); chart.draw(L, q.ref);
+    const stop = m.stop, room = stop && q.p ? (q.p / stop - 1) * 100 : null; $('[data-k]', el).className = room != null && room <= 0 ? 'serious' : 'mute'; $('[data-k]', el).textContent = [h && q.p ? `你的成本 ${tick(+h.cost.toFixed(2))}，目前 ${pc((q.p / h.cost - 1) * 100)}` : '', room == null ? '' : room <= 0 ? `現在低於你的停損價 ${tick(stop)}。收盤還在下面，就照計畫賣出` : `離你的停損價 ${tick(stop)} 還有 ${n(room, 1)}%`].filter(Boolean).join('；');
+  }, soon = () => { raf ||= setTimeout(paint, 250); };
+  const offs = [J.feed.want('aggregates', code, d => { const x = quote(d); if (!x) return; q = x; watchPrice(x, name); soon(); }), J.feed.want('candles', code, d => { const D = String(d?.data ? d.date : d?.date || '').slice(0, 10); if (D && D !== day) { L = []; day = D; } L = candles(L, d); soon(); })];
+  return () => { clearTimeout(raf); offs.forEach(f => f()); J.leave(); };
+}
+// 五檔與當日數字
+const book = q => { const B = q.bids, A = q.asks, max = Math.max(1, ...B.map(x => x[1]), ...A.map(x => x[1])), sb = B.reduce((s, x) => s + x[1], 0), sa = A.reduce((s, x) => s + x[1], 0), cell = (x, k) => x ? `<td class="${k}"><i style="width:${(x[1] / max * 100).toFixed(0)}%"></i><span class="num">${n(x[1], x[1] % 1 ? 2 : 0)}</span></td>` : '<td></td>', price = x => `<td class="num ${x && q.ref ? cls(x[0] - q.ref) : ''}">${x ? x[0] ? tick(x[0]) : '市價' : ''}</td>`;
+  return `<table class="lv5"><caption class="sr">最佳五檔</caption><thead><tr><th>買量</th><th>買價</th><th>賣價</th><th>賣量</th></tr></thead><tbody>${[0, 1, 2, 3, 4].map(i => `<tr>${cell(B[i], 'b')}${price(B[i])}${price(A[i])}${cell(A[i], 'a')}</tr>`).join('')}</tbody></table>${sb + sa ? `<p class="row between" style="margin-top:6px"><small>委買 ${n(sb / (sb + sa) * 100)}%</small><small>委賣 ${n(sa / (sb + sa) * 100)}%</small></p>` : ''}
+  <dl class="quote">${[['開盤', tick(q.o)], ['最高', tick(q.h)], ['最低', tick(q.l)], ['均價', tick(q.avg == null ? null : +q.avg.toFixed(2))], ['參考價', tick(q.ref)], ['總量', q.vol == null ? '—' : `${n(q.vol)} 張`]].map(([k, v]) => `<div><dt>${k}</dt><dd class="num">${v}</dd></div>`).join('')}</dl>`; };
+
+// ── 加權與櫃買 ──
+// 昨收取自本站的收盤資料：今天以前最後一筆
+export const lastClose = (bars, today) => bars?.filter(b => b[0] < today).at(-1)?.[4] ?? null;
+export function liveIndex(el, base, more = '') {
+  const v = {}; let t = 0; const paint = () => { t = 0; const today = dayOf(Date.now()); el.innerHTML = Object.entries(SYM).map(([k, s]) => { const x = v[s], b = lastClose(base[k], x?.at ? dayOf(x.at) : today); return `<span><small>${k === 'TWII' ? '加權' : '櫃買'}</small> <b class="num ${x && b ? cls(x.p - b) : ''}">${x ? n(x.p, 2) : '—'}</b> ${x && b ? delta((x.p / b - 1) * 100) : ''}</span>`; }).join('') + (Object.keys(v).length ? `<small class="num">${clock(Math.max(...Object.values(v).map(x => x.at || 0)))}</small>` : '') + more; };
+  paint(); const J = join(), offs = Object.values(SYM).map(s => J.feed.want('indices', s, d => { const x = indexOf(d); if (x) { v[s] = x; t ||= setTimeout(paint, 300); } })); return () => { clearTimeout(t); offs.forEach(f => f()); J.leave(); };
+}
+export { session };
