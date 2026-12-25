@@ -8,7 +8,7 @@ import { INDEX } from '../web/core/indices.js';
 export function verify(dir, { cache = null, now = Date.now() } = {}) {
   const out = [], add = (lv, name, note = '') => out.push({ lv, name, note }), must = (ok, name, note) => add(ok ? 'ok' : 'bad', name, note), hope = (ok, name, note) => add(ok ? 'ok' : 'warn', name, note);
   const read = (f, root = dir) => { try { return JSON.parse(readFileSync(`${root}/${f}.json`, 'utf8')); } catch { return null; } }, near = (a, b, r) => a != null && b != null && Math.abs(a - b) <= Math.abs(b) * r, isNum = Number.isFinite;
-  const M = read('market'), S = read('stocks'), T = read('themes'), U = read('us'), C = read('check'); must(M && S && T && U && C, '主要檔案都讀得到'); if (!M || !S) return out;
+  const M = read('market'), S = read('stocks'), T = read('themes'), U = read('us'), C = read('check'), E = read('cal'); must(M && S && T && U && C && E, '主要檔案都讀得到'); if (!M || !S || !T || !E) return out;
   must(!M.demo, '是真實資料，不是示意資料');
 
   // 新鮮度：用交易日曆算落後幾個交易日（連假不算落後）
@@ -38,8 +38,12 @@ export function verify(dir, { cache = null, now = Date.now() } = {}) {
   const N = pick.length, list = a => a.length ? `${a.length} 檔：${a.slice(0, 8).join('、')}` : ''; must(N > 200, 'K 線抽查的檔數足夠', `${N} 檔`); must(!bad.shape.length, 'K 棒的高低與日期順序正確', list(bad.shape)); must(bad.last.length <= N * 0.01, '最後一根 K 棒和官方收盤相同', list(bad.last)); must(bad.gap.length <= N * 0.08, 'K 線都更新到最新一天', list(bad.gap)); hope(!bad.jump.length, '近一年沒有未還原的分割或減資', list(bad.jump));
 
   // 指數、族群、美股、檔案大小
-  const miss = INDEX.filter(x => !ids.has('IX_' + x.k)).map(x => x.name); must(miss.length <= 3, '國際指數大多有資料', miss.join('、')); must(T.themes?.filter(t => t.score != null).length >= 10, '族群輪動有結果'); hope(U.rows?.length >= 25, '美股有資料', `${U.rows?.length} 檔`);
-  const big = ['market', 'stocks', 'themes', 'us', 'check'].map(f => [f, statSync(`${dir}/${f}.json`).size]).filter(([, s]) => s > 2.5e6); must(!big.length, '檔案大小正常', big.map(([f, s]) => `${f} ${(s / 1e6).toFixed(1)}MB`).join('、'));
+  const miss = INDEX.filter(x => !ids.has('IX_' + x.k)).map(x => x.name); must(miss.length <= 3, '國際指數大多有資料', miss.join('、')); hope(U.rows?.length >= 25, '美股有資料', `${U.rows?.length} 檔`);
+  // 族群：每一個都有詳細檔與 K 線，漲跌要等於成分股平均
+  const chg = Object.fromEntries(rows.map(r => [g(r, 'id'), g(r, 'chg')])), wrong = [], lost = []; for (const t of T.themes) { const s = read(`s/T_${t.id}`), k = ids.has(`T_${t.id}`) ? unpack(read(`k/T_${t.id}`).k).bars : []; if (!s || k.length < 200 || k.at(-1)[0] !== M.asOf) { lost.push(t.name); continue; } const v = t.members.map(m => chg[m.id]).filter(x => x != null && Math.abs(x) < 25), avg = v.reduce((a, x) => a + x, 0) / v.length; if (Math.abs((k.at(-1)[4] / k.at(-2)[4] - 1) * 100 - avg) > 0.35) wrong.push(`${t.name} ${avg.toFixed(2)}%`); }
+  must(T.themes.length >= 50 && T.themes.filter(t => t.score != null).length >= T.themes.length * 0.9, '族群輪動有結果', `${T.themes.length} 個`); must(!lost.length, '每個族群都有詳細資料與 K 線', lost.join('、')); hope(!wrong.length, '族群漲跌等於成分股平均', wrong.slice(0, 5).join('、'));
+  must(E.events.every(e => e[0] >= M.asOf && Object.hasOwn(E.kinds, e[1])), '行事曆日期與種類正確', `${E.events.length} 件`); hope(E.events.length >= 15, '行事曆有內容', `${E.events.length} 件`);
+  const big = ['market', 'stocks', 'themes', 'us', 'check', 'cal'].map(f => [f, statSync(`${dir}/${f}.json`).size]).filter(([, s]) => s > 2.5e6); must(!big.length, '檔案大小正常', big.map(([f, s]) => `${f} ${(s / 1e6).toFixed(1)}MB`).join('、'));
   for (const f of M.failures || []) add('warn', `${f.name} 這次沒有更新`, f.stale ? `沿用 ${f.stale.slice(0, 16)}` : '相關欄位會空白'); return out;
 }
 

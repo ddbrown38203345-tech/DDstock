@@ -5,11 +5,12 @@ import { register } from './pwa.js';
 
 applySettings();
 // 用到才載入，首頁不必等 K 線元件
-const V = { home: () => import('./views/home.js'), watch: () => import('./views/watch.js'), flow: () => import('./views/flow.js'), pick: () => import('./views/pick.js'), risk: () => import('./views/risk.js'), more: () => import('./views/more.js'), us: () => import('./views/us.js'), check: () => import('./views/check.js'), gloss: () => import('./views/gloss.js'), set: () => import('./views/settings.js'), about: () => import('./views/about.js') }, SUB = { us: 'more', check: 'more', gloss: 'more', set: 'more', about: 'more' };
+const V = { home: () => import('./views/home.js'), watch: () => import('./views/watch.js'), flow: () => import('./views/flow.js'), inst: () => import('./views/inst.js'), map: () => import('./views/map.js'), pick: () => import('./views/pick.js'), hold: () => import('./views/hold.js'), log: () => import('./views/log.js'), plan: () => import('./views/plan.js'), risk: () => import('./views/risk.js'), more: () => import('./views/more.js'), us: () => import('./views/us.js'), check: () => import('./views/check.js'), gloss: () => import('./views/gloss.js'), set: () => import('./views/settings.js'), about: () => import('./views/about.js') }, SUB = { inst: 'flow', map: 'flow', log: 'hold', plan: 'hold', risk: 'hold', us: 'more', check: 'more', gloss: 'more', set: 'more', about: 'more' };
 let clean = null, seq = 0, tab = 'home', stamp = 0, last = null; const seen = new Map();
 function parse() {
-  let h = 'home'; try { h = decodeURIComponent(location.hash.slice(1)) || h; } catch { /* 網址打錯就回速報 */ } const s = /^s-(us-)?([\w.^=-]+)$/.exec(h), i = INDEX.find(x => h === 'i-' + x.k);
+  let h = 'home'; try { h = decodeURIComponent(location.hash.slice(1)) || h; } catch { /* 網址打錯就回速報 */ } const s = /^s-(us-)?([\w.^=-]+)$/.exec(h), i = INDEX.find(x => h === 'i-' + x.k), t = /^t-([a-z]{2,10})$/.exec(h);
   if (s) return { load: () => import('./views/stock.js'), arg: (s[1] ? 'US_' : '') + s[2], tab: s[1] && tab === 'home' ? 'more' : tab }; if (i) return { load: () => import('./views/indexpage.js'), arg: i.k, tab: 'index' };
+  if (t) return { load: () => import('./views/theme.js'), arg: t[1], tab: 'flow' };
   const k = V[h] ? h : 'home'; return { load: V[k], tab: SUB[k] || k };
 }
 async function route() {

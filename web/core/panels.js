@@ -29,6 +29,8 @@ export const PANELS = [
   { id: 'm', name: '融資餘額', group: '籌碼', unit: 'level', how: '散戶借錢買股票還沒還的量。股價跌、融資卻增加最危險；融資大減後止跌，籌碼比較乾淨。', has: c => !!c.chip.m, calc: c => [line('融資餘額', level(c, 'm'), B)] },
   { id: 'sh', name: '融券餘額', group: '籌碼', unit: 'level', how: '借股票來賣、賭下跌的量。融券很多時股價若上漲，放空的人被迫買回，會加速上漲（軋空）。', has: c => !!c.chip.sh, calc: c => [line('融券餘額', level(c, 'sh'))] },
   { id: 'big', name: '大戶持股比例', group: '籌碼', unit: 'pct', how: '集保每週公布。持有 400 張以上的人占多少股份：比例上升代表籌碼集中到大戶手上。', has: c => c.big?.length > 0, calc: c => [line('400 張以上', carry(c.bars, c.big, 1)), line('1000 張以上', carry(c.bars, c.big, 2), B)] },
+  { id: 'wt', name: '資金占比', group: '籌碼', unit: 'pct', how: '這個族群的成交金額占大盤多少。突然放大代表熱錢湧入；股價還在漲、占比卻一路往下，代表追價的人變少了。', has: c => !!c.chip.wt, calc: c => [line('占大盤成交 %', level(c, 'wt'), B)] },
+  { id: 'tbr', name: '成分股站上季線', group: '籌碼', unit: 'pct', range: [0, 100], marks: [30, 50, 70], how: '族群裡有多少比例的股票在季線之上。族群創新高、這條線卻往下，代表只剩一兩檔在撐。', has: c => !!c.chip.tbr, calc: c => [line('站上季線 %', level(c, 'tbr'))] },
   { id: 'fut', name: '外資期貨淨部位', group: '籌碼', unit: 'level', how: '外資在台指期的多單減空單（口）。負得越多代表越偏空或在避險，看變化方向比看絕對數字準。', has: c => !!c.chip.fut, calc: c => [signed('淨部位（口）', level(c, 'fut'))] },
   { id: 'temp', name: '市場溫度', group: '市場', unit: 'pct', range: [0, 100], marks: [35, 50, 65], how: '本站的 0～100 分綜合判斷：65 以上綠燈、50 以上黃燈、35 以上橘燈、其餘紅燈。', has: c => !!c.chip.temp, calc: c => [line('市場溫度', level(c, 'temp'), B)] },
   { id: 'br', name: '站上季線的股票', group: '市場', unit: 'pct', range: [0, 100], marks: [30, 50, 70], how: '全市場有多少比例的股票在季線之上。指數創新高、這條線卻往下，代表只剩權值股在撐。', has: c => !!c.chip.br, calc: c => [line('站上季線 %', level(c, 'br'))] },

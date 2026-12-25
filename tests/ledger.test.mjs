@@ -1,0 +1,42 @@
+// 持股帳本與健檢：成本、損益、股利、貼上與匯出、每一條規則
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { book, value, peak, stats, missing, parsePaste, toCSV, feeOf, taxRate, live, newId } from '../web/core/ledger.js';
+import { health, alike } from '../web/core/health.js';
+
+let k = 0; const T = (t, id, d, q, p, o = {}) => ({ i: String(++k).padStart(6, '0'), t, id, d, q, p, ...o }), near = (a, b, e = 0.01) => assert.ok(Math.abs(a - b) <= e, `${a} ≠ ${b}`);
+
+test('手續費與交易稅：最低 20 元、ETF 千分之一、債券 ETF 免稅、美股不算', () => {
+  assert.deepEqual(feeOf({ t: 'buy', id: '2330', q: 1000, p: 1000 }), { fee: 1425, tax: 0 }); assert.deepEqual(feeOf({ t: 'sell', id: '2330', q: 1000, p: 1000 }), { fee: 1425, tax: 3000 }); assert.equal(feeOf({ t: 'buy', id: '2330', q: 1, p: 1000 }).fee, 20); assert.equal(feeOf({ t: 'sell', id: '0050', q: 1000, p: 100 }).tax, 100); assert.equal(feeOf({ t: 'buy', id: '2330', q: 1000, p: 1000 }, { off: 0.6 }).fee, 855); assert.deepEqual(feeOf({ t: 'sell', id: 'NVDA', q: 10, p: 100 }), { fee: 0, tax: 0 });
+  assert.equal(taxRate('00679B'), 0); assert.equal(taxRate('00981A', '2026-12-01'), 0.1); assert.equal(taxRate('00980D', '2026-12-01'), 0.1); assert.equal(taxRate('00980D', '2027-01-04'), 0);
+});
+test('平均成本含手續費；賣出後成本不變，已實現損益扣掉費稅', () => {
+  const r = book([T('buy', '2330', '2026-01-02', 1000, 100, { fee: 100 }), T('buy', '2330', '2026-02-02', 1000, 200, { fee: 200 }), T('sell', '2330', '2026-03-02', 500, 300, { fee: 50, tax: 450 })]), h = r.hold[0];
+  near(h.cost, 150.15); assert.equal(h.shares, 1500); near(r.closed[0].pnl, 500 * 300 - 500 - 500 * 150.15); assert.equal(r.closed[0].days, 59);
+});
+test('賣光再買回來，成本與買進日重新算；賣超過持有會被指出來', () => {
+  const r = book([T('buy', '2330', '2026-01-02', 1000, 100), T('sell', '2330', '2026-02-02', 1000, 120), T('buy', '2330', '2026-03-02', 1000, 90), T('sell', '2454', '2026-03-03', 10, 90)]); assert.equal(r.hold.length, 1); assert.equal(r.hold[0].first, '2026-03-02'); assert.equal(r.hold[0].cost, 90); assert.equal(r.bad.length, 1); assert.equal(r.bad[0].id, '2454');
+});
+test('配股、分割只改股數，總成本不變；刪除的紀錄不算；同一天先買後賣', () => {
+  const r = book([T('buy', '0050', '2025-01-02', 1000, 200), T('split', '0050', '2025-06-18', 4, 0), T('stk', '0050', '2025-08-01', 100, 0), T('buy', '0050', '2025-09-01', 9999, 1, { x: 1 })]); assert.equal(r.hold[0].shares, 4100); near(r.hold[0].amt, 200000);
+  const d = book([T('buy', '2330', '2026-01-02', 1000, 100), T('sell', '2330', '2026-01-02', 1000, 101)]); assert.equal(d.hold.length, 0); assert.equal(d.bad.length, 0);
+});
+test('估值：美股換成台幣，今日損益由漲跌幅反推', () => { const h = book([T('buy', '2330', '2026-01-02', 1000, 100), T('buy', 'NVDA', '2026-01-02', 10, 100)]).hold, v = value(h, { 2330: { c: 110, chg: 10 }, NVDA: { c: 120, chg: 0 } }, { fx: 32 }); near(v[0].today, 10000); near(v[1].value, 38400); near(v[1].pnl, 6400); assert.ok(v[0].pnl < 10000 && v[0].pnl > 9000); });
+test('最多曾經賺多少：用還原價算，除息不會被當成下跌', () => { const bars = [['2026-01-02', 0, 0, 0, 100], ['2026-01-05', 0, 0, 0, 150], ['2026-01-06', 0, 0, 0, 90], ['2026-01-07', 0, 0, 0, 99]], h = book([T('buy', '2330', '2026-01-02', 1000, 100)]).hold[0], p = peak(h, bars, [0.9, 0.9, 1, 1]); near(p.pct, 50); assert.equal(p.d, '2026-01-05'); near(p.now, 10); });
+test('成績統計：勝率、平均賺賠、賺賠比', () => { const s = stats([{ pnl: 200, pct: 20, days: 10 }, { pnl: -50, pct: -5, days: 3 }, { pnl: -50, pct: -5, days: 5 }]); near(s.win, 1 / 3); assert.equal(s.gain, 20); assert.equal(s.loss, -5); assert.equal(s.pf, 2); assert.equal(stats([]).win, null); });
+test('漏記的股利：除息前持有才算，已記過或說不用的不再提醒', () => {
+  const tx = [T('buy', '2330', '2026-01-02', 1000, 100), T('sell', '2330', '2026-08-01', 1000, 100)], d = { 2330: [['2025-12-01', 5, 0], ['2026-03-17', 6, 0.05], ['2026-09-16', 7, 0]] }, m = missing(tx, d, '2026-12-24'); assert.deepEqual(m.map(x => [x.t, x.d, x.q, x.p]), [['div', '2026-03-17', 1000, 6], ['stk', '2026-03-17', 50, 0]]);
+  assert.equal(missing([...tx, T('div', '2330', '2026-04-10', 1000, 6), T('stk', '2330', '2026-05-10', 50, 0)], d, '2026-08-15').length, 0); assert.equal(missing(tx, d, '2026-12-24', ['2330|2026-03-17']).length, 0);
+});
+test('一次貼上多檔：認得名稱、張數、千分位；看不懂的列出來', () => { const N = { 2330: '台積電', 台積電: '台積電' }, r = parsePaste('2330 1,000 1850\n台積電\t2張\t1,900.5\n2330 台積電 500 100\n9999 1 1\n2330 abc', t => N[t] ? { id: '2330', name: '台積電' } : null); assert.deepEqual(r.ok.map(x => [x.q, x.p]), [[1000, 1850], [2000, 1900.5], [500, 100]]); assert.equal(r.bad.length, 2); });
+test('匯出 CSV：備註不會被試算表當成公式，逗號與引號有跳脫', () => { const s = toCSV([T('buy', '2330', '2026-01-02', 1000, 100, { n: '=HYPERLINK("x")' }), T('sell', '2330', '2026-01-03', 1, 1, { n: 'a,"b"' })], () => '台積電'); assert.ok(s.startsWith('\ufeff日期')); assert.ok(s.includes(`"'=HYPERLINK(""x"")"`)); assert.ok(s.includes('"a,""b"""')); });
+test('編號依時間遞增，排序穩定', () => { assert.ok(newId(1e12) < newId(2e12)); assert.deepEqual(live([T('sell', 'A', '2026-01-02', 1, 1), T('buy', 'A', '2026-01-01', 1, 1)]).map(t => t.t), ['buy', 'sell']); });
+
+const row = o => ({ id: '2330', name: '台積電', group: '晶圓代工', value: 100000, paid: 100000, price: 100, cost: 100, stop: 95, pnlPct: 0, peak: { pct: 0, now: 0 }, w: '', ok2: true, etf: false, amt: 10, down: 0, cyc: false, ...o }), bad = (r, x) => r.list.find(c => c.k === x)?.ok === false;
+test('健檢：沒有持股時不會壞掉；一切正常時全部通過', () => { assert.equal(health({ rows: [] }).list.length, 0); const r = health({ rows: [row()], capital: 1e6, light: { name: '綠燈', max: 90 } }); assert.deepEqual(r.list.filter(c => c.ok === false), []); assert.equal(r.expo, 10); });
+test('健檢：每一條規則都抓得到', () => {
+  const g = (o, x) => bad(health({ rows: [row(o), row({ id: '1101', name: '台泥', group: '水泥' })], capital: 1e6, light: { name: '紅燈', max: 20 } }), x);
+  assert.ok(g({ price: 94 }, 'hit')); assert.ok(g({ w: 'punish' }, 'flag')); assert.ok(!g({ w: 'notice' }, 'flag')); assert.ok(g({ stop: null }, 'stop')); assert.ok(!g({ stop: null, etf: true }, 'stop')); assert.ok(g({ peak: { pct: 50, now: 5 } }, 'back')); assert.ok(!g({ peak: { pct: 50, now: 40 } }, 'back')); assert.ok(g({ value: 3e5 }, 'one')); assert.ok(g({ value: 5e5 }, 'group')); assert.ok(g({ value: 3e5 }, 'level')); assert.ok(g({ value: 9e5, stop: 80 }, 'all')); assert.ok(g({ ok2: false }, 'ok2')); assert.ok(g({ down: 1, pnlPct: -5 }, 'down')); assert.ok(g({ amt: 0.1 }, 'thin')); assert.ok(g({ pnlPct: -30 }, 'deep'));
+  const c = health({ rows: [row()], capital: 1e6, crash: -2e5, like: { avg: 0.8, eff: 1.2 } }); assert.ok(bad(c, 'crash') && bad(c, 'like')); assert.equal(health({ rows: [row({ price: 94, w: 'punish', stop: 95 })], capital: 1e6 }).list[0].lv, 'critical');
+});
+test('走勢相似度：完全同向等於一檔，互不相關等於兩檔', () => { const a = [1, -1, 1, -1, 1, -1, 1, -1], b = [1, 1, -1, -1, 1, 1, -1, -1]; near(alike([a, a], [1, 1]).eff, 1); near(alike([a, b], [1, 1]).eff, 2); assert.equal(alike([a], [1]), null); });

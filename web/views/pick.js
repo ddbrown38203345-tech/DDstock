@@ -1,8 +1,7 @@
 // 選股：先用兩大條件刷掉有問題的公司，再用常用組合或自訂條件縮小範圍
 import { $, $$, esc, load, n, px, delta, money, store, act, go, pc, flags, trail } from '../util.js';
-import { qualify, isCyclic, DEFAULT_RULES } from '../core/stock.js';
+import { qualify, rowFund as toFund, rowCyclic, DEFAULT_RULES } from '../core/stock.js';
 
-const toFund = r => ({ industry: r.ind, pe: r.pe, epsTTM: r.epsTTM, opIncome: r.op == null ? null : r.op * 1e8, preTax: r.pt == null ? null : r.pt * 1e8, netIncome: r.ni == null ? null : r.ni * 1e8, rev: r.rev == null ? null : r.rev * 1e8, revCumYoY: r.rc });
 // [代號, 名稱, 判斷]。沒有資料一律算沒通過，不猜
 const FILTERS = [
   ['pass', '通過兩大條件', x => x.q.pass], ['clean', '沒有交易所警示', x => !x.r.w], ['nocyc', '不是景氣循環股', x => !x.cyc], ['low', '風險 50 分以下', x => x.r.risk != null && x.r.risk < 50],
@@ -24,7 +23,7 @@ const SORT = { score: ['綜合分數', x => -(x.r.score ?? -1)], risk: ['風險�
 export default async function (box) {
   const [S, T] = await Promise.all([load('stocks'), load('themes')]), st = { pe: DEFAULT_RULES.maxPE, th: 'all', set: 'safe', on: SETS[0][2], sort: 'risk', ...store.get('pick2', {}) }; let show = 50; if (!SORT[st.sort]) st.sort = 'score'; st.on = st.on.filter(k => NAME[k]);
   const names = { all: '追蹤族群全部', mkt: '全市場', ...Object.fromEntries([...T.themes].sort((a, b) => a.order - b.order).map(t => [t.id, t.name])) }, multi = Object.fromEntries(T.themes.map(t => [t.id, new Set(t.members.map(m => m.id))])), any = new Set(T.themes.flatMap(t => t.members.map(m => m.id))); if (!names[st.th]) st.th = 'all';
-  const base = S.rows.filter(r => r.ind !== 'ETF').map(r => ({ r, cyc: isCyclic({ theme: r.th, industry: r.ind, pe: r.pe, revYoY: r.rc }) }));
+  const base = S.rows.filter(r => r.ind !== 'ETF').map(r => ({ r, cyc: rowCyclic(r) }));
   box.innerHTML = `<h1>選股：先刷掉有問題的公司</h1><p class="lead mute">依你的兩大條件：① 本益比不能太高；② 不能是還在轉型、沒營收或虧損的公司。通過代表體質過關，不代表現在就該買，進場時機看「燈號」欄。</p>
   <h2>想找哪一種</h2><div class="chips" id="sets">${SETS.map(s => `<button data-k="${s[0]}" aria-pressed="${st.set === s[0]}">${s[1]}</button>`).join('')}</div><p class="mute" id="setn" style="margin-top:8px"></p>
   <h2>從哪裡找</h2><div class="chips slide" id="th">${Object.entries(names).map(([k, v]) => `<button data-k="${k}" aria-pressed="${st.th === k}">${esc(v)}</button>`).join('')}</div>

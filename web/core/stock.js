@@ -20,15 +20,18 @@ export function qualify(f = {}, rules = {}) {
 }
 
 // 景氣循環股：獲利到頂時本益比反而最低，「看起來便宜」常是陷阱
-const CYC_THEME = new Set(['abf', 'mem', 'ship', 'trad', 'passive']), CYC_IND = new Set(['航運業', '鋼鐵工業', '塑膠工業', '水泥工業', '造紙工業', '橡膠工業', '玻璃陶瓷', '油電燃氣業']);
+const CYC_THEME = new Set(['abf', 'mem', 'wafer', 'panel', 'passive', 'ship', 'bulk', 'air', 'chemi', 'steel', 'cement']), CYC_IND = new Set(['航運業', '鋼鐵工業', '塑膠工業', '水泥工業', '造紙工業', '橡膠工業', '玻璃陶瓷', '油電燃氣業']);
 // 有追蹤族群的以族群為準（官方把航太廠也歸在航運業）；不在名單內、但營收翻倍而本益比不到 8 倍的，多半也是價格暴漲帶來的短期獲利，一樣要提醒
-export const isCyclic = ({ theme, industry, pe, revYoY }) => (theme ? CYC_THEME.has(theme) : CYC_IND.has(industry)) || (pe > 0 && pe < 8 && revYoY > 100);
+// 總表的一列（金額單位億元）→ 兩大條件與循環股判斷要用的格式
+export const rowFund = r => ({ industry: r.ind, pe: r.pe, epsTTM: r.epsTTM, opIncome: r.op == null ? null : r.op * 1e8, preTax: r.pt == null ? null : r.pt * 1e8, netIncome: r.ni == null ? null : r.ni * 1e8, rev: r.rev == null ? null : r.rev * 1e8, revCumYoY: r.rc });
+export const rowCyclic = r => isCyclic({ themes: (r.th || '').split(' ').filter(Boolean), industry: r.ind, pe: r.pe, revYoY: r.rc });
+export const isCyclic = ({ themes = [], industry, pe, revYoY }) => (themes.length ? themes.some(t => CYC_THEME.has(t)) : CYC_IND.has(industry)) || (pe > 0 && pe < 8 && revYoY > 100);
 
 const sumN = (a, k, n) => a.slice(-n).reduce((s, r) => s + (r[k] || 0), 0);
 export function streak(inst, k) { let n = 0; for (let i = inst.length - 1; i >= 0; i--) { const v = Math.sign(inst[i][k] || 0); if (!v) break; if (!n) n = v; else if (Math.sign(n) === v) n += v; else break; } return n; }
 
 // 交易所公告的風險狀態。avoid：直接避開；cap：最多只給「觀察」
-const FLAG = { stop: { avoid: true, name: '停止交易' }, alter: { avoid: true, name: '變更交易（全額交割）' }, punish: { avoid: true, name: '處置股票' }, near: { name: '快被列為處置股' }, notice: { name: '注意股票' } };
+const FLAG = { stop: { avoid: true, name: '停止交易' }, alter: { avoid: true, name: '變更交易（全額交割）' }, punish: { avoid: true, name: '處置股票' }, near: { name: '快被列為處置股' }, notice: { name: '注意股票' }, tv: { name: '投資節目異常推介' } };
 export const flagName = k => FLAG[k]?.name || k;
 const active = (flags, date) => (flags || []).filter(f => FLAG[f.k] && !(f.k === 'punish' && f.to && date && f.to <= date));
 
@@ -40,6 +43,7 @@ export function cautions({ flags = [], fund = {}, exdiv = [], asOf = '', turnove
   const p = get('punish'); if (p) o.push(['critical', '處置股票', `${md(p.from)}～${md(p.to)} 期間${p.min ? `大約每 ${p.min} 分鐘才成交一次` : '改成分盤交易'}，想停損時很可能賣不掉。`]);
   if (get('near')) o.push(['serious', '快被列為處置股', '再符合一次異常標準就會被處置，之後會很難進出。']);
   const t = get('notice'); if (t) o.push(['serious', '注意股票', `交易所公告：${t.note || '近期漲跌或成交量異常'}`]);
+  if (get('tv')) o.push(['serious', '被投資節目異常推介', '證交所公告這檔股票被投資理財節目異常推介，追高的風險比較大，先不要跟。']);
   if (!etf) {
     if (fund.debt > 70 && fund.industry !== '金融保險業') o.push(['warning', '負債比偏高', `負債占資產 ${fund.debt.toFixed(0)}%，景氣差或升息時壓力大。`]);
     if (fund.cur != null && fund.cur < 100 && fund.industry !== '金融保險業') o.push(['warning', '短期償債能力偏弱', `流動比 ${fund.cur.toFixed(0)}%，一年內要還的錢比手上能動用的多。`]);

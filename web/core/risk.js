@@ -46,21 +46,6 @@ export function replay(bars, buyDate, entry) {
   return { start: bars[s][0], entry: px, peak: { date: bars[topI][0], price: top, pct: (top / px - 1) * 100 }, results: EXITS.map(e => { const r = run(e.id); return { ...e, ...r, pct: (r.price * (1 - FEE - TAX) / (px * (1 + FEE)) - 1) * 100 }; }) };
 }
 
-// 持股體檢
-export function portfolio(positions, { capital, exposureMax }) {
-  const rows = positions.map(p => { const value = p.price * p.shares, costAmt = p.cost * p.shares, pnl = value - costAmt - cost(p.cost, p.price, p.shares); return { ...p, value, pnl, pnlPct: pnl / costAmt * 100, stopHit: p.stop > 0 && p.price <= p.stop, trailHit: p.trail > 0 && p.price <= p.trail && p.price > p.cost, risk: Math.max(0, p.price - (p.stop || p.price * 0.9)) * p.shares }; });
-  const total = rows.reduce((s, r) => s + r.value, 0), base = Math.max(capital || 0, total), by = {};
-  for (const r of rows) by[r.theme || '未分類'] = (by[r.theme || '未分類'] || 0) + r.value;
-  const themes = Object.entries(by).map(([name, v]) => ({ name, value: v, pct: base ? v / base * 100 : 0 })).sort((a, b) => b.value - a.value), alerts = [];
-  for (const r of rows) {
-    if (r.stopHit) alerts.push(['critical', `${r.name} 已跌破停損價 ${r.stop}，照計畫出場，不要攤平`]);
-    else if (r.trailHit) alerts.push(['serious', `${r.name} 跌破移動停利 ${r.trail.toFixed(1)}，先落袋保住獲利`]);
-    else if (r.pnlPct <= -15) alerts.push(['serious', `${r.name} 已虧 ${Math.abs(r.pnlPct).toFixed(0)}%，要漲 ${recover(Math.abs(r.pnlPct)).toFixed(0)}% 才回本`]);
-    if (!r.stop) alerts.push(['warning', `${r.name} 沒有設停損價`]);
-    if (base && r.value / base > 0.25) alerts.push(['warning', `${r.name} 占 ${(r.value / base * 100).toFixed(0)}%，單一個股超過 25%`]);
-  }
-  for (const t of themes) if (t.pct > 40 && t.name !== 'ETF') alerts.push(['serious', `「${t.name}」占 ${t.pct.toFixed(0)}%，同族群會一起跌，建議降到 40% 以下`]);
-  const expo = base ? total / base * 100 : 0; if (exposureMax != null && expo > exposureMax + 5) alerts.push(['serious', `持股水位 ${expo.toFixed(0)}%，高於目前燈號建議上限 ${exposureMax}%`]);
-  const order = { critical: 0, serious: 1, warning: 2 }; alerts.sort((a, b) => order[a[0]] - order[b[0]]);
-  return { rows, total, exposure: expo, themes, alerts, pnl: rows.reduce((s, r) => s + r.pnl, 0), openRisk: rows.reduce((s, r) => s + r.risk, 0) };
-}
+const ret = c => c.map((v, i) => i ? Math.log(v / c[i - 1]) : 0);
+// 近 250 天，大盤漲跌 1% 時這檔平均漲跌幾 %
+export function beta(a, b, days = 250) { const m = new Map(b.map((r, i, x) => [r[0], i ? Math.log(r[4] / x[i - 1][4]) : null])), R = ret(a.map(r => r[4])), p = a.map((r, i) => [R[i], m.get(r[0])]).slice(1).slice(-days).filter(x => x[1] != null); if (p.length < 60) return null; const my = p.reduce((s, x) => s + x[0], 0) / p.length, mx = p.reduce((s, x) => s + x[1], 0) / p.length; let c = 0, v = 0; for (const [y, x] of p) { c += (y - my) * (x - mx); v += (x - mx) ** 2; } return v ? c / v : null; }

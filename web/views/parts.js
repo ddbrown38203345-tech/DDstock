@@ -16,3 +16,10 @@ export const checks = r => `<ul class="checks">${r.map(([ok, t]) => `<li><span c
 export const scores = (a, rows) => `<div class="blocks">${rows.map(([k, v]) => `<div><span>${k}</span><div class="bar"><i style="width:${v ?? 0}%"></i></div><b class="num" style="text-align:right">${v == null ? '—' : n(v)}</b></div>`).join('')}</div>`;
 export const rowsTable = rows => `<table><tbody>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${v}</td></tr>`).join('')}</tbody></table>`;
 export { act };
+// 同一個分頁底下的子頁：每頁有自己的網址，按上一頁才回得去
+export const SUBS = { flow: [['flow', '族群輪動'], ['inst', '大戶買賣'], ['map', '資金地圖']], hold: [['hold', '我的持股'], ['log', '交易紀錄'], ['plan', '策略筆記'], ['risk', '風控工具']] };
+export const subnav = (group, now) => `<nav class="sub" aria-label="分頁">${SUBS[group].map(([k, t]) => `<a href="#${k}" ${k === now ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`;
+// 可以點欄名排序的表格。cols：[[鍵, 欄名, 顯示函式, 排序值函式?], …]；st：{ sort, dir }
+export function sortRows(rows, cols, st) { const c = cols.find(x => x[0] === st.sort); if (!c) return rows; const f = c[3] || (r => r[c[0]]), v = r => { const x = f(r); return x == null || x === '' ? null : x; }; return [...rows].sort((a, b) => { const x = v(a), y = v(b); return x == null ? (y == null ? 0 : 1) : y == null ? -1 : (x < y ? -1 : x > y ? 1 : 0) * st.dir; }); }
+export const headCells = (cols, st) => cols.map(([k, t]) => `<th ${st.sort === k ? `aria-sort="${st.dir < 0 ? 'descending' : 'ascending'}"` : ''}><button data-sort="${k}">${t}${st.sort === k ? (st.dir < 0 ? ' ↓' : ' ↑') : ''}</button></th>`).join('');
+export const turn = (st, k, first = -1) => { if (st.sort === k) st.dir = -st.dir; else { st.sort = k; st.dir = first; } };

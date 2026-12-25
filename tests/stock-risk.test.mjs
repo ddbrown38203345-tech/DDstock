@@ -1,6 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { qualify, analyze, streak, isCyclic } from '../web/core/stock.js';
-import { positionSize, recover, replay, portfolio, cost } from '../web/core/risk.js';
+import { positionSize, recover, replay, beta, cost } from '../web/core/risk.js';
 import { rng, walk, weekdaysBack } from '../lib/demo.mjs';
 const good = { industry: '半導體業', pe: 18, epsTTM: 5, opIncome: 9e8, preTax: 1e9, netIncome: 8e8, rev: 5e8, revCumYoY: 12 };
 const fail = q => q.list.filter(c => c.ok !== true).map(c => c.id);
@@ -26,8 +26,5 @@ test('出場回放：漲 50% 再跌 60%，移動停利保住獲利、抱著不�
   const D = weekdaysBack('2026-12-24', 200), px = i => i < 100 ? 100 : i < 130 ? 100 + (i - 100) * 1.7 : Math.max(40, 150 - (i - 130) * 1.9), b = D.map((d, i) => [d, px(i), px(i) * 1.005, px(i) * 0.995, px(i), 1000]), r = replay(b, D[100], null), get = id => r.results.find(x => x.id === id);
   assert.ok(r.peak.pct > 49); assert.ok(get('hold').pct < -55); assert.ok(get('trail15').pct > 20); assert.ok(get('trail15').exit > r.peak.date); assert.ok(get('stop8').pct < 0 && get('stop8').pct > -15); assert.equal(replay(b, '2030-01-01'), null);
 });
-test('持股體檢：停損、集中度、水位都會警示；損益含費稅', () => {
-  const r = portfolio([{ name: 'A', theme: 'ABF 載板', shares: 1000, cost: 100, price: 80, stop: 90 }, { name: 'B', theme: 'ABF 載板', shares: 1000, cost: 50, price: 60, stop: null, trail: 65 }], { capital: 2e5, exposureMax: 30 }), t = r.alerts.map(a => a.join()).join('\n');
-  assert.equal(r.alerts[0][0], 'critical'); assert.match(t, /A 已跌破停損/); assert.match(t, /B 跌破移動停利/); assert.match(t, /B 沒有設停損/); assert.match(t, /ABF 載板/); assert.match(t, /持股水位 70%/); assert.equal(r.rows[0].pnl, -20000 - cost(100, 80, 1000));
-});
-test('循環股提醒：看族群、產業，或營收翻倍但本益比極低', () => { assert.ok(isCyclic({ theme: 'mem' })); assert.ok(isCyclic({ industry: '航運業' })); assert.ok(!isCyclic({ theme: 'robot', industry: '航運業' })); assert.ok(isCyclic({ theme: 'icd', pe: 4.6, revYoY: 301 })); assert.ok(!isCyclic({ theme: 'icd', pe: 13, revYoY: 10 })); assert.ok(!isCyclic({ theme: 'server', pe: null, revYoY: 200 })); });
+test('連動程度：漲跌是大盤兩倍時約等於 2，資料太短不估', () => { const d = Array.from({ length: 120 }, (_, i) => `2026-${String(1 + Math.floor(i / 28)).padStart(2, '0')}-${String(1 + i % 28).padStart(2, '0')}`), r = d.map((_, i) => ((i * 7) % 11 - 5) / 500); let a = 100, b = 100; const A = [], B = []; d.forEach((x, i) => { a *= Math.exp(2 * r[i]); b *= Math.exp(r[i]); A.push([x, a, a, a, a, 1]); B.push([x, b, b, b, b, 1]); }); assert.ok(Math.abs(beta(A, B) - 2) < 1e-6); assert.equal(beta(A.slice(0, 40), B), null); });
+test('循環股提醒：看族群、產業，或營收翻倍但本益比極低', () => { assert.ok(isCyclic({ themes: ['mem'] })); assert.ok(isCyclic({ industry: '航運業' })); assert.ok(!isCyclic({ themes: ['robot'], industry: '航運業' })); assert.ok(isCyclic({ themes: ['icd'], pe: 4.6, revYoY: 301 })); assert.ok(!isCyclic({ themes: ['icd'], pe: 13, revYoY: 10 })); assert.ok(!isCyclic({ themes: ['server'], pe: null, revYoY: 200 })); });
