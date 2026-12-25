@@ -83,7 +83,7 @@ dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overfl
 
 code{background:var(--box2,#262626);padding:2px 6px;border-radius:6px;overflow-wrap:anywhere;font-size:.92em}
 /* ── 行事曆與新聞 ── */
-.days{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-top:14px;align-items:start}.days h3{display:flex;justify-content:space-between;align-items:baseline}.days ul,.next,.news{list-style:none;margin:6px 0 0;padding:0}.days li{padding:6px 0;overflow-wrap:anywhere}
+.days{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-top:14px;align-items:start}.days .card+.card{margin-top:0}.days h3{display:flex;justify-content:space-between;align-items:baseline}.days ul,.next,.news{list-style:none;margin:6px 0 0;padding:0}.days li{padding:6px 0;overflow-wrap:anywhere}
 .next li{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;padding:8px 0;align-items:baseline;border-bottom:1px solid var(--line)}.next li:last-child,.news li:last-child{border:0}.next b{white-space:nowrap}.next b small{display:block;font-weight:400}.news li{padding:10px 0;border-bottom:1px solid var(--line)}.news small{display:block}
 .kv2{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:10px 16px}.kv2 dt{font-weight:600}.kv2 dd{margin:0;color:var(--mute)}
 
