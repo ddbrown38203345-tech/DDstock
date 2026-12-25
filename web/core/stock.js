@@ -35,6 +35,7 @@ const FLAG = { stop: { avoid: true, name: '停止交易' }, alter: { avoid: true
 export const flagName = k => FLAG[k]?.name || k;
 const active = (flags, date) => (flags || []).filter(f => FLAG[f.k] && !(f.k === 'punish' && f.to && date && f.to <= date));
 
+const THIN = 1e7; // 近 20 日平均一天成交不到 1,000 萬元，算成交太少
 // 買之前要先知道的事：交易所警示、財務體質、質押、內部人賣股、除權息、流動性。回傳 [嚴重度, 標題, 說明]
 export function cautions({ flags = [], fund = {}, exdiv = [], asOf = '', turnover = null, etf = false } = {}) {
   const o = [], on = active(flags, asOf), get = k => on.find(f => f.k === k), md = d => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
@@ -51,12 +52,12 @@ export function cautions({ flags = [], fund = {}, exdiv = [], asOf = '', turnove
     if (fund.pledge >= 50) o.push(['warning', '董監事質押比例高', `董監事把 ${fund.pledge.toFixed(0)}% 的持股拿去借錢，股價大跌時可能被迫賣股。`]);
     if (fund.insider?.shares) o.push(['warning', '內部人申報賣股', `${fund.insider.who.slice(0, 2).join('、') || '內部人'}申報要轉讓約 ${Math.round(fund.insider.shares / 1000).toLocaleString('en-US')} 張。`]);
   }
-  if (turnover != null && turnover < 1e7) o.push(['warning', '成交量太小', `近 20 日平均一天只成交 ${Math.round(turnover / 1e4).toLocaleString('en-US')} 萬元，要賣的時候可能沒有人接。`]);
+  if (turnover != null && turnover < THIN) o.push(['warning', '成交量太小', `近 20 日平均一天只成交 ${Math.round(turnover / 1e4).toLocaleString('en-US')} 萬元，要賣的時候可能沒有人接。`]);
   const e = exdiv.find(x => x.date > asOf); if (e) o.push(['info', e.sub ? '即將現金增資除權' : e.stock ? '即將除權息' : '即將除息', `${md(e.date)}${e.cash ? ` 配發現金 ${+e.cash.toFixed(3)} 元` : ''}${e.sub ? ' 發行新股，股本會變大' : ''}。當天參考價會往下調，不是真的下跌。`]);
   return o;
 }
 
-export function analyze({ bars, inst = [], fund = {}, margin = null, index = null, level = 2, flags = [] }) {
+export function analyze({ bars, inst = [], fund = {}, margin = null, index = null, level = 2, flags = [], turnover = null }) {
   const x = enrich(bars), i = bars.length - 1, c = x.close[i];
   if (i < 65) return { ok: false, reason: '上市時間太短，資料不足' };
   const up60 = x.ma60[i] > x.ma60[i - 10], d20 = (c / x.ma20[i] - 1) * 100, d60 = (c / x.ma60[i] - 1) * 100, atrPct = x.atr[i] / c * 100;
@@ -100,10 +101,10 @@ export function analyze({ bars, inst = [], fund = {}, margin = null, index = nul
     if (fund.revCumYoY != null) basic += clamp((fund.revCumYoY + 5) / 35, 0, 1) * 20;
     if (fund.revYoY != null) basic += fund.revYoY > 0 ? 10 : 0;
   }
-  // 風險（越高越危險）
+  // 風險（越高越危險）。最低 5 分：再穩的股票也不是零風險。一天成交不到 1,000 萬元的至少 40 分：沒人交易所以看起來很穩，要賣時卻可能賣不掉
   const vol = x.vol120[i] ? x.vol120[i] * Math.sqrt(245) * 100 : x.vol20[i] * Math.sqrt(245) * 100;
   let peak = -Infinity, mdd = 0; for (let j = Math.max(0, i - 119); j <= i; j++) { peak = Math.max(peak, x.close[j]); mdd = Math.min(mdd, x.close[j] / peak - 1); }
-  const risk = clamp((vol - 15) / 55 * 45 + clamp(Math.abs(Math.max(0, d60)) / 40, 0, 1) * 25 + clamp(-mdd / 0.5, 0, 1) * 30, 0, 100);
+  const risk = clamp((vol - 15) / 55 * 45 + clamp(Math.abs(Math.max(0, d60)) / 40, 0, 1) * 25 + clamp(-mdd / 0.5, 0, 1) * 30, turnover != null && turnover < THIN ? 40 : 5, 100);
   // 狀態
   const hotLine = Math.max(10, atrPct * 3);
   let state = c < x.ma60[i] && x.ma20[i] < x.ma60[i] ? 'broken' : d20 > hotLine || x.rsi[i] > 78 ? 'hot' : c > x.ma60[i] && up60 && Math.abs(d20) <= Math.max(3, atrPct) ? 'pullback' : c > x.ma20[i] && x.ma20[i] > x.ma60[i] ? 'up' : 'mixed';

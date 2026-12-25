@@ -5,7 +5,8 @@ const lift = (p, b) => p >= b * 1.25 && p - b >= 0.03 ? ['serious', '偏高'] : 
 // 各天期的大跌機率、上漲機率與可能範圍
 export function probs(fc, note = '') {
   if (!fc) return '<p class="mute">上市時間太短，歷史樣本不夠，不提供機率。</p>';
-  const P = v => (v * 100).toFixed(0) + '%', R = (v, d) => v > 100 ? '翻倍以上' : pc(v, d);
+  // 歷史上沒發生過，不代表不會發生：不寫 0% 和 100%
+  const P = v => v < 0.005 ? '不到 1%' : v > 0.995 ? '超過 99%' : (v * 100).toFixed(0) + '%', R = (v, d) => v > 100 ? '翻倍以上' : pc(v, d);
   return `<table class="prob"><thead><tr><th>多久之後</th><th>中途大跌的機率</th><th>上漲機率</th><th>可能範圍</th></tr></thead><tbody>${fc.map(f => { if (!f.ok) return `<tr><td>${esc(f.label)}</td><td colspan="3">歷史樣本不足</td></tr>`; const l = lift(f.ddP, f.ddBase), d = f.h <= 7 ? 1 : 0; return `<tr><td>${esc(f.label)}</td><td><span class="row between"><small>跌逾 ${f.dd}%</small><b class="num">${P(f.ddP)}</b></span><span class="track" role="img" aria-label="大跌機率 ${P(f.ddP)}，平常 ${P(f.ddBase)}"><i style="width:${f.ddP * 100}%"></i><u style="left:${f.ddBase * 100}%"></u></span><small class="${l[0]}">${l[1]}，平常 ${P(f.ddBase)}</small></td><td class="num">${P(f.base)}</td><td class="num">${pc(f.p10, d)}<br>${R(f.p90, d)}</td></tr>`; }).join('')}</tbody></table>
   <small>橘色長條是現在的大跌機率，白線是平常的機率，這一欄最有參考價值。「可能範圍」是十次大約有八次會落在的區間。「上漲機率」只是歷史平均，因為回測找不到能猜準漲跌方向的方法。半年和一年請只看範圍。</small>${note}`;
 }
