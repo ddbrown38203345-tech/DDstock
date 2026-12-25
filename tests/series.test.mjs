@@ -96,7 +96,7 @@ test('分割清單合併：前後半個月內算同一件事，照日期排好',
 test('ETF 配息照官方的日期：重複記的、多出來的拿掉，日期差一天的改正，漏掉的補上；分割過的用當時的股價', () => {
   const bars = Array.from({ length: 9 }, (_, i) => row(i, i < 7 ? 25 : 24)), sp = [[D(6), 0.25]], ex = { [D(1)]: 0.98, [D(5)]: 0.99, [D(7)]: 0.96 };
   const dv = [[D(1), 2, 0, 2], [D(2), 2, 0, 2], [D(4), 1, 0, 1], [D(8), 0.5, 0, 2]]; assert.deepEqual(etfDiv(dv, ex, bars, { upto: D(7), sp }), [[D(1), 2, 0, 2], [D(5), 1, 0, 1], [D(7), 1, 0, 4], [D(8), 0.5, 0, 2]]); assert.equal(etfDiv(dv, null, bars), dv);
-  assert.ok(trusted(dv, ex) === false && trusted(dv.slice(0, 1), ex) && trusted([], {}) && !trusted(dv, {}), '官方表涵蓋一半以上才採用');
+  assert.ok(trusted(dv, ex) === false && trusted(dv.slice(0, 1), ex) && trusted([], {}) && !trusted(dv, {}) && trusted([], ex) && trusted([[D(1), 0, 0.1]], ex), '官方表涵蓋一半以上才採用');
 });
 test('配息和還原價互相對帳：金額或還原價有一個錯就列出來，晚幾天才調整的不算', () => {
   const bars = Array.from({ length: 8 }, (_, i) => row(i, 100)), adj = k => bars.map((r, i) => i < k ? 98 : 100); assert.deepEqual(oddDiv({ bars, adj: adj(2) }, [[D(2), 2, 0, 2]]), []); assert.deepEqual(oddDiv({ bars, adj: adj(3) }, [[D(2), 2, 0, 2]]), []); assert.deepEqual(oddDiv({ bars, adj: adj(2) }, [[D(2), 5, 0, 5]]), [D(2)]); assert.deepEqual(oddDiv({ bars, adj: adj(2) }, [[D(2), 0, 0.05, 0]]), [D(2)]);

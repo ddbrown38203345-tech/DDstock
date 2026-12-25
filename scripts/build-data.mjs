@@ -113,14 +113,16 @@ async function real() {
     // 逐檔核對時，有異常跳動的、配息和還原價對不起來的、近三年有配股紀錄的先做：來源最常在這裡出錯
     if (all) { const hot = new Set(); for (const id of list) { const c = await readCache(`k/${id}`); if (c?.fm && !c.xr || c?.dv?.some(d => d[2] > 0 && d[0] > addDays(today, -1100)) || c?.k && (oddDiv(toB(c.k), c.dv).length || suspect(toB(c.k), since(id)))) hot.add(id); } list = [...list.filter(id => hot.has(id)), ...list.filter(id => !hot.has(id))]; }
     let n = 0; for (const id of list) {
-      if ((all ? quota : spare) < 3) break; if (!/^[1-9]/.test(id)) continue; const c = await readCache(`k/${id}`); if (!c?.k || all && c.xr) continue;
+      if ((all ? quota : spare) < 3) break; if (!/^[1-9]/.test(id)) continue; const c = await readCache(`k/${id}`); if (!c?.k || all && (c.xr || c.xq > addDays(today, -90))) continue;
       const u = toB(c.k), b = { bars: u.bars, adj: still(u.bars, u.adj) || u.adj }, bad = suspect(b, recent(id)); if (!all && (!bad || c.sus === bad)) continue;
       const rows = (await fm(() => P.priceStock(id, b.bars[0][0]), !all))?.filter(r => r[0] < cal[0] || opened.has(r[0])); if (!rows) break;
       const ex = await fm(() => P.exRef(id, b.bars[0][0]), !all); if (!ex) break; const known = raw.splits.filter(s => s[1] === id).map(s => [s[0], s[2]]), refs = { ...Object.fromEntries(known), ...ex };
+      // 官方沒有逐日成交的不動；除權息表大半對不上的（例如一時給了空的表）只修價格，配息照來源的，一季後再核對
+      const full = trusted(c.dv?.filter(d => d[0] >= (onOf[id] || '')), ex, b.bars); if (rows.length < 2) { await writeCache(`k/${id}`, { ...c, xq: today }); continue; }
       // 分割與減資以官方清單為準，前後半個月內官方沒有的才用來源的；減過資的再查官方的恢復交易參考價
-      let r = rebuild(b, rows, refs, true, addSp(known, c.sp), onOf[id]);
-      if (suspect(r, since(id)) || c.sp?.some(s => s[1] > 1 && !known.some(o => o[0] === s[0]))) { const cut = await fm(() => P.cutRef(id, b.bars[0][0]), !all); if (cut) r = rebuild(b, rows, { ...refs, ...cut }, true, addSp(addSp(known, Object.entries(cut)), c.sp), onOf[id]); }
-      await writeCache(`k/${id}`, { ...c, fm: today, xr: ex, sp: r.sp, sus: suspect(r, recent(id)), k: toK(r) }); n++;
+      let r = rebuild(b, rows, refs, full, addSp(known, c.sp), onOf[id]);
+      if (suspect(r, since(id)) || c.sp?.some(s => s[1] > 1 && !known.some(o => o[0] === s[0]))) { const cut = await fm(() => P.cutRef(id, b.bars[0][0]), !all); if (cut) r = rebuild(b, rows, { ...refs, ...cut }, full, addSp(addSp(known, Object.entries(cut)), c.sp), onOf[id]); }
+      await writeCache(`k/${id}`, { ...c, fm: today, xq: today, xr: full ? ex : undefined, sp: r.sp, sus: suspect(r, recent(id)), k: toK(r) }); n++;
     }
     if (n) log(`  K 線：用官方逐日成交校正 ${n} 檔；FinMind 額度剩 ${quota + spare}`);
   };
