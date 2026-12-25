@@ -11,4 +11,4 @@ export const server = createServer(async (req, res) => {
     const f = normalize(join(ROOT, decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname))); if (!f.startsWith(ROOT + sep)) return send(403, ''); send(200, await readFile(f), extname(f));
   } catch (e) { send(e.code === 'ENOENT' || e.code === 'EISDIR' ? 404 : 500, ''); }
 });
-if (process.argv[1] === fileURLToPath(import.meta.url)) server.listen(PORT, HOST, () => console.log(`DD 看盤已啟動：http://localhost:${PORT}`));
+if (process.argv[1] === fileURLToPath(import.meta.url)) server.listen(PORT, HOST, () => console.log(`DDstock 已啟動：http://localhost:${PORT}`));

@@ -1,5 +1,5 @@
 // 幾個頁面共用的區塊
-import { esc, n, pc, act } from '../util.js';
+import { $, $$, esc, n, pc, act, settings } from '../util.js';
 
 const lift = (p, b) => p >= b * 1.25 && p - b >= 0.03 ? ['serious', '偏高'] : p <= b * 0.8 && b - p >= 0.03 ? ['good', '偏低'] : ['mute', '正常'];
 // 各天期的大跌機率、上漲機率與可能範圍
@@ -16,10 +16,23 @@ export const checks = r => `<ul class="checks">${r.map(([ok, t]) => `<li><span c
 export const scores = (a, rows) => `<div class="blocks">${rows.map(([k, v]) => `<div><span>${k}</span><div class="bar"><i style="width:${v ?? 0}%"></i></div><b class="num" style="text-align:right">${v == null ? '—' : n(v)}</b></div>`).join('')}</div>`;
 export const rowsTable = rows => `<table><tbody>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${v}</td></tr>`).join('')}</tbody></table>`;
 export { act };
+// 簡易版只留結論和該做什麼；專業版看全部數據。標了 .pro 的區塊在簡易版收起來，.easy 相反
+export const modeSwitch = () => `<span class="seg" role="group" aria-label="顯示內容">${[['easy', '簡易'], ['pro', '專業']].map(([k, t]) => `<button type="button" data-set-mode="${k}" aria-pressed="${settings().mode === k}">${t}</button>`).join('')}</span>`;
+export const easyNote = t => `<div class="easy card" style="margin-top:24px"><p>簡易版收起了${t}。</p><p style="margin-top:10px"><button type="button" data-set-mode="pro">切換到專業版，看全部</button></p></div>`;
+// 長頁面的分區選單：點了捲到那一區，捲動時標出現在看到哪裡
+export const jumpBar = items => `<nav class="sub jump" aria-label="這一頁的分區">${items.map(([k, t, c]) => `<button type="button" data-to="${k}"${c ? ` class="${c}"` : ''}>${t}</button>`).join('')}</nav>`;
+export function jump(box) {
+  const nav = $('.jump', box), B = $$('[data-to]', nav), at = b => $(`[data-sec="${b.dataset.to}"]`, box); let raf = 0, held = null;
+  const mark = b => { if (!b || b.getAttribute('aria-current')) return; B.forEach(x => x === b ? x.setAttribute('aria-current', 'true') : x.removeAttribute('aria-current')); nav.scrollTo({ left: b.offsetLeft - nav.clientWidth / 2 + b.offsetWidth / 2 }); };
+  const look = () => { raf = 0; if (held) return; const line = nav.getBoundingClientRect().bottom + 40; let cur = B[0], best = -Infinity; for (const b of B) { const e = at(b); if (!e?.offsetParent) continue; const t = e.getBoundingClientRect().top; if (t <= line && t > best) { best = t; cur = b; } } mark(cur); };
+  const on = () => { raf ||= requestAnimationFrame(look); };
+  nav.addEventListener('click', e => { const b = e.target.closest('[data-to]'), s = b && at(b); if (!s) return; mark(b); clearTimeout(held); held = setTimeout(() => { held = null; }, 900); s.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); s.tabIndex = -1; s.focus({ preventScroll: true }); });
+  addEventListener('scroll', on, { passive: true }); on(); return () => { removeEventListener('scroll', on); clearTimeout(held); };
+}
 // 同一個分頁底下的子頁：每頁有自己的網址，按上一頁才回得去
 export const SUBS = { flow: [['flow', '族群輪動'], ['inst', '大戶買賣'], ['map', '資金地圖']], hold: [['hold', '我的持股'], ['log', '交易紀錄'], ['plan', '策略筆記'], ['risk', '風控工具']] };
 export const subnav = (group, now) => `<nav class="sub" aria-label="分頁">${SUBS[group].map(([k, t]) => `<a href="#${k}" ${k === now ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`;
 // 可以點欄名排序的表格。cols：[[鍵, 欄名, 顯示函式, 排序值函式?], …]；st：{ sort, dir }
 export function sortRows(rows, cols, st) { const c = cols.find(x => x[0] === st.sort); if (!c) return rows; const f = c[3] || (r => r[c[0]]), v = r => { const x = f(r); return x == null || x === '' ? null : x; }; return [...rows].sort((a, b) => { const x = v(a), y = v(b); return x == null ? (y == null ? 0 : 1) : y == null ? -1 : (x < y ? -1 : x > y ? 1 : 0) * st.dir; }); }
-export const headCells = (cols, st) => cols.map(([k, t]) => `<th ${st.sort === k ? `aria-sort="${st.dir < 0 ? 'descending' : 'ascending'}"` : ''}><button data-sort="${k}">${t}${st.sort === k ? (st.dir < 0 ? ' ↓' : ' ↑') : ''}</button></th>`).join('');
+export const headCells = (cols, st) => cols.map(([k, t, , , c]) => `<th ${c ? `class="${c}" ` : ''}${st.sort === k ? `aria-sort="${st.dir < 0 ? 'descending' : 'ascending'}"` : ''}><button data-sort="${k}">${t}${st.sort === k ? (st.dir < 0 ? ' ↓' : ' ↑') : ''}</button></th>`).join('');
 export const turn = (st, k, first = -1) => { if (st.sort === k) st.dir = -st.dir; else { st.sort = k; st.dir = first; } };

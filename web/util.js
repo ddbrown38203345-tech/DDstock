@@ -58,8 +58,8 @@ export const store = {
   keys() { return (LS ? Object.keys(LS) : [...mem.keys()]).filter(k => k.startsWith('dd.')).map(k => k.slice(3)); },
   saved: null,
 };
-export const settings = () => ({ color: 'tw', fm: true, ...store.get('set', {}) });
-export function applySettings() { document.documentElement.dataset.color = settings().color; }
+export const settings = () => ({ color: 'tw', fm: true, mode: 'pro', ...store.get('set', {}) });
+export function applySettings() { const s = settings(), d = document.documentElement.dataset; d.color = s.color; d.mode = s.mode === 'easy' ? 'easy' : 'pro'; }
 
 // 自選分成幾個群組。舊版只有一個清單，第一次讀取時自動搬過來
 export const lists = {

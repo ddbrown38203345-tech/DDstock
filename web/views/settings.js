@@ -4,10 +4,12 @@ import { mine } from '../book.js';
 import { makeBackup, readBackup } from '../core/backup.js';
 import { install } from '../pwa.js';
 import { S as account, signOut } from '../cloud.js';
+import { modeSwitch } from './parts.js';
 
 export default function (box) {
   const s = settings(), set = o => { if (!store.set('set', { ...settings(), ...o })) toast('瀏覽器不允許儲存設定'); applySettings(); };
   box.innerHTML = `<h1>設定與備份</h1>
+  <h2>想看多少資訊</h2><div class="card"><p>${modeSwitch()}</p><p class="mute" style="margin-top:10px">簡易版只留結論、停損價和該做什麼，適合剛開始看盤。專業版顯示全部的技術、籌碼、基本面和條件設定。</p></div>
   <h2>漲跌顏色</h2><div class="card" id="col">${[['tw', '台灣習慣：紅漲綠跌'], ['us', '美國習慣：綠漲紅跌'], ['cb', '色弱友善：橘漲藍跌']].map(([k, t]) => `<label class="ck"><input type="radio" name="col" value="${k}" ${s.color === k ? 'checked' : ''}>${t}</label>`).join('')}</div>
   <h2>查詢更多股票的籌碼</h2><div class="card"><label class="ck"><input type="checkbox" id="fm" ${s.fm ? 'checked' : ''}>看追蹤名單以外的股票時，自動向 FinMind 查法人、融資與財報</label><small>打開後，你的瀏覽器會把股票代號送到 FinMind（api.finmindtrade.com），不會送出其他資料。免費次數每小時約 300 次。</small></div>
   <h2>手機推播（選用）</h2><div class="card"><p>每次資料更新後，把今天的燈號、你的提醒和跌破停損的持股送到手機。免費，不需要 AI，但要自己設定一次：</p><ol class="steps"><li><b>手機安裝 ntfy。</b>在 App Store 或 Google Play 搜尋「ntfy」，按加號訂閱一個主題，名稱用下面這個別人猜不到的亂碼。<span class="row" style="margin-top:8px;gap:8px"><code id="tp"></code><button id="tpc">複製主題名稱</button></span></li><li><b>在 GitHub 專案新增密鑰。</b>Settings → Secrets and variables → Actions → New repository secret，名稱填 <code>NTFY_TOPIC</code>，內容貼上同一個主題名稱。</li><li><b>想收到自己的提醒和停損，再新增一個。</b>名稱填 <code>DD_ALERTS</code>，內容貼上下面複製的文字。之後改了提醒或停損，要重新貼一次。<span class="row" style="margin-top:8px"><button id="ac">複製我的提醒和停損</button></span></li></ol><small>主題名稱就像密碼，知道的人都看得到內容，不要告訴別人。訊息會經過 ntfy.sh 的伺服器。推播在台灣時間約 17:43、21:23 和早上 6:47 之後送出，不是盤中即時通知。</small></div>

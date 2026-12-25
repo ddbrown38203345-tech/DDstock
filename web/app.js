@@ -1,5 +1,5 @@
 // 進入點：換頁、搜尋、頂端提示、離線與更新
-import { $, $$, esc, load, go, px, all, PACK, KEPT, applySettings } from './util.js';
+import { $, $$, esc, load, go, px, all, store, settings, PACK, KEPT, applySettings, toast } from './util.js';
 import { INDEX } from './core/indices.js';
 import { register } from './pwa.js';
 import * as cloud from './cloud.js';
@@ -24,7 +24,7 @@ async function route() {
   clean?.(); clean = null; const box = document.createElement('div'); box.innerHTML = '<p class="loading" role="status">讀取資料中…</p>'; view.replaceChildren(box); scrollTo(0, 0);
   try { const c = await (await r.load()).default(box, r.arg); if (me !== seq) { c?.(); return; } clean = c || null; if (back && seen.get(last)) scrollTo(0, seen.get(last)); }
   catch (e) { console.error(e); if (me !== seq) return; box.innerHTML = `<div class="card"><h1 style="font-size:22px">這一頁讀不到</h1><p style="margin-top:8px">${navigator.onLine ? '資料檔讀取失敗，可能正在更新，請稍後再試。' : '目前沒有網路，而且這一頁之前沒有開過，所以沒有存檔可以看。'}</p><p class="mute">${esc(e.message)}</p><p class="row" style="margin-top:10px"><button class="main">再試一次</button><a class="btn" href="#home">回速報</a></p></div>`; $('button', box).onclick = route; }
-  const h = $('h1', box); document.title = `${h ? h.textContent.replace(/\s+/g, ' ').trim() : 'DD 看盤'}｜DD 看盤`;
+  const h = $('h1', box); document.title = `${h ? h.textContent.replace(/\s+/g, ' ').trim() : '速報'}｜DDstock`;
 }
 addEventListener('hashchange', () => { route(); $('#view').focus({ preventScroll: true }); }); history.scrollRestoration = 'manual';
 
@@ -55,6 +55,8 @@ cloud.watch(S => { const e = $('#me'), n = S.claude ? '我' : S.who?.name || S.w
   const close = () => { hits.hidden = true; }; q.addEventListener('input', find); q.addEventListener('focus', find); $('#search').addEventListener('submit', async e => { e.preventDefault(); await find(); const a = $('#hits a'); if (a) { location.hash = a.getAttribute('href'); q.value = ''; } close(); q.blur(); });
   $('#search').addEventListener('keydown', e => { const A = $$('#hits a'), i = A.indexOf(document.activeElement); if (e.key === 'Escape') { close(); q.focus(); } else if (e.key === 'ArrowDown' && A.length) { e.preventDefault(); A[Math.min(A.length - 1, i + 1)].focus(); } else if (e.key === 'ArrowUp' && i >= 0) { e.preventDefault(); i ? A[i - 1].focus() : q.focus(); } });
   document.addEventListener('click', e => { if (e.target.closest('#hits a')) { q.value = ''; close(); } else if (!e.target.closest('#search')) close(); const tr = e.target.closest('tr[data-go]'); if (tr && !e.target.closest('a,button,select,input')) location.hash = tr.dataset.go; });
+  // 簡易／專業切換：只換樣式，不必重畫，捲到的位置也不會跑掉
+  document.addEventListener('click', e => { const k = e.target.closest('[data-set-mode]')?.dataset.setMode; if (!k) return; if (!store.set('set', { ...settings(), mode: k })) return toast('瀏覽器不允許儲存設定'); applySettings(); $$('[data-set-mode][aria-pressed]').forEach(x => x.setAttribute('aria-pressed', x.dataset.setMode === k)); dispatchEvent(new Event('scroll')); toast(k === 'easy' ? '已切換到簡易版，只留結論和該做什麼' : '已切換到專業版，顯示全部數據'); });
   // 「/」快速搜尋
   addEventListener('keydown', e => { if (e.key === '/' && !e.target.closest?.('input,textarea,select')) { e.preventDefault(); q.focus(); } });
   register(); cloud.start(back);
