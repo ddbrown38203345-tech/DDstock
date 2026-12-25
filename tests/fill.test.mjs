@@ -67,6 +67,11 @@ test('排隊：有異常的最先，再來是重要的，最後才是其他；ET
   const none = setup({ 'k/4444': { k: kOf(odd), dv: [], sp: [] } }); await none.F.job.bars('4444'); assert.equal(none.mem['k/4444'].no, TODAY); assert.equal(none.mem['k/4444'].sus, CAL[190]); assert.deepEqual((await none.F.history([], ['4444'])).urgent, []);
   // 看過而且修不掉的異常，不會每次都排第一
   const seen = setup({ 'k/4444': { k: kOf(odd), dv: [], sp: [], sus: CAL[190] } }); assert.deepEqual((await seen.F.history([], ['4444'])).urgent, []);
+  // 最近中間漏了一天的也排最前面（近 5 日漲跌會算錯）。很久以前漏的照原本順序；最後一天還沒更新的不算漏；換成官方的不再問
+  const lack = i => ({ k: kOf(bars(30).filter((_, j) => j !== i)), dv: [], sp: [] }), G = await setup({ 'k/0098': lack(195), 'k/0097': lack(50), 'k/0096': lack(199), 'k/0095': { ...lack(195), off: LAST, xr: {} } }).F.history([], ['0098', '0097', '0096', '0095']);
+  assert.deepEqual(G.urgent, [['bars', '0098']]); assert.deepEqual(G.rest, [['bars', '0097'], ['bars', '0096']]);
+  // 不在追蹤名單、但來源明顯有錯的（早年一天變兩倍），排在其他股票前面
+  const twice = kOf(bars(30).map((r, i) => i < 9 ? [r[0], 15, 15.5, 14.5, 15, 1e6] : r)), J = await setup({ 'k/0094': ok, 'k/0093': { k: twice, dv: [], sp: [] } }).F.history([], ['0094', '0093']); assert.deepEqual(J.rest, [['bars', '0093'], ['bars', '0094']]);
 });
 test('做到次數用完就停，沒做的留在隊伍；暫時抓不到的跳過；可以留次數給別人', async () => {
   const c = Object.fromEntries(['1111', '2222', '3333'].map(id => [`c/${id}`, {}])), T = () => ['1111', '2222', '3333'].map(id => ['margin', id]);

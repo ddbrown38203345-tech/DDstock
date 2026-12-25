@@ -34,6 +34,9 @@ test('來源漏掉分割：接近整數倍的跳動會自動還原，一般漲�
   const B = c => c.map((v, i) => [`2026-01-${String(i + 1).padStart(2, '0')}`, v, v, v, v, 1]), run = c => unsplit(B(c), c)?.adj ?? null, ok = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-9, `${a} ≠ ${b}`));
   ok(run([1490, 74.5, 75]), [74.5, 74.5, 75]); ok(run([18, 189, 180, 18.5]), [18, 18.9, 18, 18.5]); ok(run([10, 21, 22]), [20, 21, 22]); assert.equal(run([100, 110, 99, 90]), null); assert.equal(run([245.5, 184, 180]), null); assert.equal(run([609, 795]), null);
   const u = unsplit([...B([1490, 74.5, 75])].map((r, i) => i ? r : [...r.slice(0, 5), 10]), [1400, 70, 75]); assert.deepEqual(u.sp, [['2026-01-02', 0.05]]); assert.deepEqual(u.bars.map(r => r[4]), [74.5, 74.5, 75], '成交價也換算成現在的股數'); assert.equal(u.bars[0][5], 200, '成交股數跟著變多');
+  // 掛牌前（興櫃）：好幾個月的假平線之後跳一倍、或真的一天大漲，都不是分割；停牌幾天後變成一半才是
+  const day = i => new Date(Date.UTC(2020, 0, 1 + i)).toISOString().slice(0, 10), line = (n, p, q) => [[day(0), p, p, p, p, 9], ...Array.from({ length: n }, (_, i) => [day(i + 1), p, p, p, p, 0]), [day(n + 1), q, q, q, q, 9], [day(n + 2), q, q, q, q, 9]], cut = (n, p, q, on) => { const b = line(n, p, q); return unsplit(b, b.map(r => r[4]), on)?.sp ?? null; };
+  assert.equal(cut(64, 58.6, 111.8, '2020-12-25'), null, '6751 在 2020-07-28'); assert.equal(cut(0, 161.5, 298, '2026-05-08'), null, '7772 在 2026-04-20'); assert.deepEqual(cut(6, 48.45, 25.8, '2024-10-02'), [[day(7), 0.5]], '6919 在 2024-03-29'); assert.deepEqual(cut(64, 2.6, 13.1, '1996-02-08'), [[day(65), 5]], '掛牌後停牌很久才恢復的照舊');
 });
 
 // ── 用官方資料校正來源的歷史 ──
