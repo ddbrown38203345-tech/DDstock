@@ -110,6 +110,7 @@ code{background:var(--box2,#262626);padding:2px 6px;border-radius:6px;overflow-w
 .critical{color:#ff8a8a}.serious{color:var(--serious)}.warning{color:var(--warn)}.info{color:#8cc3ff}.good{color:#53c556}
 .verdict{border-radius:var(--r);padding:16px;background:var(--card)}.verdict h2{margin:0 0 4px;font-size:22px}
 .price{font-size:36px;line-height:1.1;font-weight:700}
+.gate{max-width:440px;margin:6vh auto 0;display:grid;gap:14px}.gate button{min-height:48px}.gate p[role=alert]:empty{display:none}.locked #tabs,.locked #search,.locked #me,.locked #asof{display:none}
 .creed{display:flex;gap:18px;align-items:center;margin-top:14px}.creed img{flex:none}.creed h2{margin:0 0 4px;font-size:22px}
 .steps{margin:8px 0 12px;padding-left:1.4em}.steps li{margin:8px 0}
 

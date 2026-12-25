@@ -1,6 +1,7 @@
 // 共用：格式化、資料讀取、本機儲存、自選清單
-export const VERSION = '1.1.2';
+export const VERSION = '1.2.0';
 import { unpack, alignChip } from './core/kbars.js';
+import { LOCKED, open } from './lock.js';
 import { ID } from './core/backup.js';
 import * as A from './core/alarm.js';
 import { syncable } from './core/merge.js';
@@ -35,7 +36,9 @@ const memo = {};
 // 快照版（npm run snapshot）把個股資料合併成少數幾包，頁面上的 dd-pack 記錄包數，例如 s:48,k:120
 const PK = Object.fromEntries((document.querySelector('meta[name="dd-pack"]')?.content || '').split(',').filter(Boolean).map(x => x.split(':')).map(([k, v]) => [k, +v]));
 export const PACK = Object.keys(PK).length > 0;
-const get = f => memo[f] ??= fetch(`data/${f}.json`).then(r => { if (!r.ok) throw new Error(`讀不到 ${f}（${r.status}）`); return r.json(); }).catch(e => { delete memo[f]; throw e; });
+// 讀一個資料檔；上鎖的網站會先解密
+export const pull = async (f, init) => { const r = await fetch(`data/${f}.json`, init); if (!r.ok) throw new Error(`讀不到 ${f}（${r.status}）`); return LOCKED ? open(await r.arrayBuffer(), f) : r.json(); };
+const get = f => memo[f] ??= pull(f).catch(e => { delete memo[f]; throw e; });
 export const packOf = (id, k) => [...id].reduce((s, c) => (s * 31 + c.charCodeAt(0)) >>> 0, 7) % k;
 // 總表的欄名只寫一次，讀進來再展開成物件
 const widen = t => t.cols ? { asOf: t.asOf, rows: t.rows.map(r => Object.fromEntries(t.cols.map((c, i) => [c, r[i]]))) } : t;

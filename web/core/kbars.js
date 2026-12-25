@@ -7,6 +7,8 @@ const r = Math.round;
 // ── 壓縮格式 ──
 // 日期存「隔了幾天」、價格存「和前一天收盤的差」、還原權息只存有變動的那幾天，檔案約為原本的三分之一。
 // bars：[[日期, 開, 高, 低, 收, 量], …]；adj：還原後收盤（可省略）；scale：價格放大倍數；lot：量的單位（1000＝張）
+// 價格放大幾倍來存：一般兩位小數就夠。換算過分割的低價（例如分割 22 倍的 ETF）要四位，不然早年會差到 0.5%
+export const scaleOf = bars => bars.some(b => b[3] < 20 && Math.abs(b[4] * 100 - Math.round(b[4] * 100)) > 0.02) ? 1e4 : 100;
 export function pack(bars, { adj = null, scale = 100, lot = 1 } = {}) {
   let g = '', pd = 0, pc = 0, pf = null; const p = [], v = [], a = [];
   bars.forEach((b, i) => {

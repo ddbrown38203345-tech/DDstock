@@ -1,0 +1,30 @@
+// 上鎖的資料：先壓縮，再用密碼換來的金鑰加密（AES-256-GCM）。瀏覽器和打包程式（scripts/lock.mjs）共用
+// 加密後的檔案誰都下載得到，擋住別人的只有密碼，所以密碼要夠長，換成金鑰時也故意算很多次
+export const ROUNDS = 600000;
+const HEAD = [68, 68, 76, 49], enc = new TextEncoder(); // 檔案開頭的記號 DDL1
+const through = async (b, s) => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(s)).arrayBuffer());
+export const toB64 = b => btoa(String.fromCharCode(...b)), fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+const clean = s => String(s ?? '').normalize('NFKC').trim();
+// 密碼哪裡不行；可以用就回傳空字串
+export const weak = s => { const p = clean(s); return [...p].length < 12 ? '太短，至少要 12 個字' : /[^\x20-\x7e]/.test(p) ? '只能用英文、數字和符號，因為密碼欄通常打不出中文' : /^[\d\s-]+$/.test(p) ? '不能只有數字，太容易猜' : new Set(p).size < 6 ? '重複的字太多，太容易猜' : ''; };
+export async function keyOf(password, salt, rounds = ROUNDS) {
+  const raw = await crypto.subtle.importKey('raw', enc.encode(clean(password)), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: rounds }, raw, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+// name：檔名也一起核對，檔案被調換或改過都打不開
+export async function seal(key, text, name) {
+  const iv = crypto.getRandomValues(new Uint8Array(12)), body = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(name) }, key, await through(enc.encode(text), new CompressionStream('gzip'))));
+  const out = new Uint8Array(16 + body.length); out.set(HEAD); out.set(iv, 4); out.set(body, 16); return out;
+}
+export const sealed = b => b.length > 32 && HEAD.every((v, i) => b[i] === v);
+export async function unseal(key, bytes, name) {
+  const b = new Uint8Array(bytes); if (!sealed(b)) throw new Error('不是上鎖的檔案'); let plain;
+  try { plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(4, 16), additionalData: enc.encode(name) }, key, b.subarray(16)); } catch { throw new Error('密碼不對'); }
+  return new TextDecoder().decode(await through(plain, new DecompressionStream('gzip')));
+}
+
+// 寫在 index.html 的鎖頭：鹽、次數，和一小段用來核對密碼的內容
+export const makeLock = async (key, salt, rounds = ROUNDS) => [toB64(salt), rounds, toB64(await seal(key, 'ok', 'lock'))].join(':');
+export function readLock(s) { const [salt, rounds, check] = (s || '').split(':'); return check ? { salt: fromB64(salt), rounds: +rounds, check: fromB64(check) } : null; }
+export const fits = async (key, lock) => { try { return await unseal(key, lock.check, 'lock') === 'ok'; } catch { return false; } };

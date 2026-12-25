@@ -1,11 +1,13 @@
 // 關於：這個網頁做什麼、資料來源與授權、方法出處、隱私、免責聲明
 import { esc, load, VERSION } from '../util.js';
+import { rowsTable } from './parts.js';
+import { LOCKED } from '../lock.js';
 const link = (t, h) => `<a href="${esc(h)}" target="_blank" rel="noopener">${esc(t)}</a>`;
 const SOURCES = [
   ['臺灣證券交易所 OpenAPI', 'https://openapi.twse.com.tw/', '上市股票收盤、本益比、營收、財報、公告、注意與處置股、除權息、董監持股、股東會、個股融資', '官方開放介接，標示採用政府資料開放授權條款'],
   ['證券櫃檯買賣中心 OpenAPI', 'https://www.tpex.org.tw/openapi/', '上櫃股票的同類資料，以及上櫃法人買賣超', '官方開放介接。要公開散布時，限已列入政府資料開放平臺的項目'],
-  ['FinMind', 'https://finmindtrade.com/', '上市個股的法人、融資、財報與配息歷史，法人總額、外資期貨、大盤歷史和個股新聞', '教育與非商業用途'],
-  ['Yahoo Finance', 'https://finance.yahoo.com/', '個股十年日 K、國際指數、匯率、美股', '個人使用'],
+  ['FinMind', 'https://finmindtrade.com/', '整理好的官方歷史：個股逐日成交、除權息參考價、法人、融資、營收與財報，法人總額、外資期貨、大盤歷史；另有個股新聞', '教育與非商業用途'],
+  ['Yahoo Finance', 'https://finance.yahoo.com/', '國際指數、匯率、美股；還沒換成官方資料的台股日 K', '個人使用'],
   ['集保結算所開放資料', 'https://www.tdcc.com.tw/', '每週大戶持股分級', '政府開放資料'],
   ['富果行情 API（選用）', 'https://developer.fugle.tw/', '盤中看盤頁的即時價、五檔與分時走勢，用你自己申請的金鑰', '依富果的使用規範，只給自己看，不能轉傳給別人'],
 ];
@@ -31,8 +33,9 @@ export default async function (box) {
   <div class="card scroll" style="margin-top:10px"><table class="wrap"><thead><tr><th>方法</th><th>出處</th><th>本站怎麼用</th></tr></thead><tbody>${METHODS.map(([a, b, h, d]) => `<tr><td>${esc(a)}</td><td>${h ? link(b, h) : esc(b)}</td><td>${esc(d)}</td></tr>`).join('')}</tbody></table></div>
   <h2>資料來源與授權</h2><div class="card scroll"><table class="wrap"><thead><tr><th>來源</th><th>用在哪裡</th><th>授權</th></tr></thead><tbody>${SOURCES.map(([a, h, d, l]) => `<tr><td>${link(a, h)}</td><td>${esc(d)}</td><td>${esc(l)}</td></tr>`).join('')}</tbody></table></div>
   <p class="mute" style="margin-top:8px">本站含有臺灣證券交易所、證券櫃檯買賣中心與集保結算所的開放資料，依${link('政府資料開放授權條款', 'https://data.gov.tw/license')}與各機關使用條款利用；各機關不為本站的計算結果背書。FinMind 與 Yahoo Finance 只開放個人或非商業使用，所以本站只適合自己看。要公開上架或收費，必須先換成有授權的資料來源，並確認投資顧問的相關法規。</p>
-  <h2>資料多久更新</h2><div class="card"><p>交易日台灣時間約 17:43 更新收盤與法人，21:23 補融資融券，隔天 6:47 補美股；週末補歷史資料。整個過程由固定的程式執行，不需要 AI。這些資料盤中不會跳動。想看即時價，可以在<a href="#live">盤中看盤</a>接上自己的富果金鑰，或按個股頁的「盤中即時價（證交所）」。${m ? `目前是 ${esc(m.asOf)} 收盤的資料，於 ${esc(new Date(m.generatedAt).toLocaleString('zh-TW', { hour12: false }))} 算好。` : ''}</p></div>
-  <h2>隱私</h2><div class="card"><ul class="brief"><li>不登入也能用全部功能。沒有廣告、沒有追蹤程式、不使用 Cookie。</li><li>自選、持股、資金、策略、提醒和畫線預設只存在你的瀏覽器，不會上傳。</li>${globalThis.claude?.use ? '<li>這是私人快照版：上面這些紀錄會存一份到你的 Claude 帳號，只有你自己看得到，隨時可以在<a href="#acct">帳號與同步</a>刪除。按「請 Claude 分析」時，才會把那一頁的資料交給 Claude。</li>' : '<li>用 Google 登入後，上面這些紀錄會存一份到網站管理者的 Google Firebase 資料庫，讓你在別的裝置看到。本站只會取得你的名字和信箱。其他使用者看不到你的紀錄，但網站管理者在後台技術上看得到。你可以隨時在<a href="#acct">帳號與同步</a>刪除雲端那份。</li>'}<li>看追蹤名單以外的股票，或按「查近 5 天的新聞」時，瀏覽器會把股票代號送到 FinMind。可以在<a href="#set">設定</a>關掉。</li><li>自己開啟盤中看盤時，瀏覽器會用你的金鑰直接連到富果，對方會知道你在看哪些股票。金鑰只存在這個瀏覽器，不會上傳、備份或同步。</li><li>自己開啟手機推播時，通知內容會經過 ntfy.sh 的伺服器。</li><li>點外部連結（證交所、Yahoo、Goodinfo 等）會離開本站，適用對方的隱私政策。</li></ul></div>
+  ${m?.official?.all[1] && !m.demo ? `<h2>股價有多準</h2><div class="card"><p>每天的收盤價、最高最低和成交量，直接來自證交所與櫃買中心。十年歷史會一檔一檔換成官方逐日成交，除權息用官方參考價還原。目前換好的：</p>${rowsTable([['追蹤名單', `${m.official.core[0].toLocaleString()}／${m.official.core[1].toLocaleString()} 檔`], ['全部股票與 ETF', `${m.official.all[0].toLocaleString()}／${m.official.all[1].toLocaleString()} 檔`]])}<small>還沒換的暫時用 Yahoo。隨機抽 60 檔和官方逐日比對：近一年的收盤價 99.6% 的日子相同，5 到 10 年前只有 78%；成交量近一年約四分之一的日子差 2% 以上。每檔的 K 線下方會寫是不是官方資料。</small></div>` : ''}
+  <h2>資料多久更新</h2><div class="card"><p>交易日台灣時間約 17:43 更新收盤與法人，21:23 補融資融券，隔天 6:47 補美股；其他時間每小時補一些歷史資料。整個過程由固定的程式執行，不需要 AI。這些資料盤中不會跳動。想看即時價，可以在<a href="#live">盤中看盤</a>接上自己的富果金鑰，或按個股頁的「盤中即時價（證交所）」。${m ? `目前是 ${esc(m.asOf)} 收盤的資料，於 ${esc(new Date(m.generatedAt).toLocaleString('zh-TW', { hour12: false }))} 算好。` : ''}</p></div>
+  <h2>隱私</h2><div class="card"><ul class="brief">${LOCKED ? '<li>這個網站上了鎖：資料檔全部用密碼加密。檔案本身誰都下載得到，但沒有密碼就打不開，所以密碼要夠長，也不要和別的網站共用。</li>' : ''}<li>不登入也能用全部功能。沒有廣告、沒有追蹤程式、不使用 Cookie。</li><li>自選、持股、資金、策略、提醒和畫線預設只存在你的瀏覽器，不會上傳。</li>${globalThis.claude?.use ? '<li>這是私人快照版：上面這些紀錄會存一份到你的 Claude 帳號，只有你自己看得到，隨時可以在<a href="#acct">帳號與同步</a>刪除。按「請 Claude 分析」時，才會把那一頁的資料交給 Claude。</li>' : '<li>用 Google 登入後，上面這些紀錄會存一份到網站管理者的 Google Firebase 資料庫，讓你在別的裝置看到。本站只會取得你的名字和信箱。其他使用者看不到你的紀錄，但網站管理者在後台技術上看得到。你可以隨時在<a href="#acct">帳號與同步</a>刪除雲端那份。</li>'}<li>看追蹤名單以外的股票，或按「查近 5 天的新聞」時，瀏覽器會把股票代號送到 FinMind。可以在<a href="#set">設定</a>關掉。</li><li>自己開啟盤中看盤時，瀏覽器會用你的金鑰直接連到富果，對方會知道你在看哪些股票。金鑰只存在這個瀏覽器，不會上傳、備份或同步。</li><li>自己開啟手機推播時，通知內容會經過 ntfy.sh 的伺服器。</li><li>點外部連結（證交所、Yahoo、Goodinfo 等）會離開本站，適用對方的隱私政策。</li></ul></div>
   <h2>免責聲明</h2><div class="card"><p>本站不是證券投資顧問，內容是依固定規則整理公開資料的結果，僅供個人研究，不構成買賣建議，也不保證獲利或避免虧損。資料可能延遲、缺漏或有誤，下單前請以證交所、櫃買中心和券商公布的為準。投資盈虧由你自己負責。</p></div>
   <h2>使用的開放原始碼</h2><div class="card"><p>K 線圖使用 ${link('TradingView Lightweight Charts™', 'https://www.tradingview.com/')}，Copyright (с) 2025 TradingView, Inc.，以 Apache License 2.0 授權。<a href="vendor/lightweight-charts.LICENSE.txt" target="_blank" rel="noopener">授權全文</a></p><p style="margin-top:8px">最初的想法參考 ${link('wakin61043/tw-trading-dashboard', 'https://github.com/wakin61043/tw-trading-dashboard')}，程式碼為重新撰寫。</p></div><p class="mute" style="margin-top:16px">版本 ${VERSION}</p>`;
 }

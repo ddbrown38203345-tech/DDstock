@@ -1,0 +1,29 @@
+// 上鎖的網站：打得開、猜不到、改不得，而且不會漏出沒加密的資料
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ROUNDS, fits, keyOf, makeLock, readLock, seal, sealed, unseal, weak } from '../web/core/lock.js';
+import { lock } from '../scripts/lock.mjs';
+
+const salt = new Uint8Array(16).fill(7), PW = 'tango-river-47-maple', key = await keyOf(PW, salt, 1000), text = JSON.stringify({ asOf: '2026-12-24', name: '台積電', n: Array.from({ length: 500 }, (_, i) => i) });
+test('鎖上再打開，內容一模一樣，而且有壓縮', async () => { const b = await seal(key, text, 'market'); assert.ok(sealed(b)); assert.ok(b.length < text.length); assert.equal(await unseal(key, b, 'market'), text); assert.equal(await unseal(key, b.buffer.slice(b.byteOffset, b.byteOffset + b.length), 'market'), text); });
+test('同樣內容每次加密的結果都不同，看不出資料有沒有變', async () => { const [a, b] = [await seal(key, text, 'x'), await seal(key, text, 'x')]; assert.notDeepEqual(a, b); });
+test('密碼不對、檔案被改過、檔名被調換，都打不開', async () => {
+  const b = await seal(key, text, 'k/2330'); await assert.rejects(unseal(await keyOf(PW + '!', salt, 1000), b, 'k/2330'), /密碼不對/); await assert.rejects(unseal(key, b, 'k/2317'), /密碼不對/);
+  const bad = b.slice(); bad[40] ^= 1; await assert.rejects(unseal(key, bad, 'k/2330'), /密碼不對/); await assert.rejects(unseal(key, new TextEncoder().encode(text), 'k/2330'), /不是上鎖/);
+});
+test('密碼前後的空白、全形半形不影響；金鑰不能匯出；次數照 OWASP 的建議', async () => { const k = await keyOf('  ＡＢＣ１２３ＤＥＦ４５６\n', salt, 1000); assert.equal(await unseal(k, await seal(await keyOf('ABC123DEF456', salt, 1000), 'x', 'a'), 'a'), 'x'); await assert.rejects(crypto.subtle.exportKey('raw', k)); assert.ok(ROUNDS >= 600000); });
+test('密碼太短、打不出來或太好猜的，說清楚哪裡不行', () => { assert.equal(weak(PW), ''); assert.equal(weak('correct horse battery'), ''); assert.match(weak('abc123'), /太短/); assert.match(weak('   abc   123    '), /太短/); assert.match(weak(undefined), /太短/); assert.match(weak('我的密碼真的很長很長喔喔喔'), /打不出中文/); assert.match(weak('0912-345-678 1990'), /不能只有數字/); assert.match(weak('aaaaaaaaaaaaaaa1'), /重複/); });
+test('鎖頭：放在網頁裡，可以核對密碼，換過密碼就不合', async () => { const L = readLock(await makeLock(key, salt, 1000)); assert.deepEqual([...L.salt], [...salt]); assert.equal(L.rounds, 1000); assert.equal(await fits(key, L), true); assert.equal(await fits(await keyOf('another long passphrase 9', salt, 1000), L), false); assert.equal(readLock(''), null); assert.equal(readLock(undefined), null); });
+
+test('打包：資料全部加密、程式照抄、同一個專案的鹽不變；密碼太短或沒有資料就停下來', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dd-lock-')), from = join(dir, 'web'), to = join(dir, 'site'); t.after(() => rmSync(dir, { recursive: true, force: true })); mkdirSync(join(from, 'data/k'), { recursive: true }); mkdirSync(join(from, 'data-old')); mkdirSync(join(from, 'core'));
+  writeFileSync(join(from, 'index.html'), '<title>DDstock</title>'); writeFileSync(join(from, 'core/a.js'), 'export {}'); writeFileSync(join(from, 'data/market.json'), text); writeFileSync(join(from, 'data/k/2330.json'), text); writeFileSync(join(from, 'data-old/x.json'), text);
+  const o = { from, to, password: PW, repo: 'Me/DDstock', rounds: 1000 }; assert.equal((await lock(o)).files, 2); const names = readdirSync(to, { recursive: true }).sort(); assert.ok(names.includes('core/a.js') || names.includes('core\\a.js')); assert.ok(!names.some(f => /data-old/.test(f)));
+  const L = readLock(/name="dd-lock" content="([^"]+)"/.exec(readFileSync(join(to, 'index.html'), 'utf8'))[1]), k = await keyOf(PW, L.salt, L.rounds); assert.equal(await fits(k, L), true);
+  for (const f of ['market', 'k/2330']) { const b = readFileSync(join(to, `data/${f}.json`)); assert.ok(sealed(b)); assert.ok(!b.includes('台積電')); assert.equal(await unseal(k, b, f), text); }
+  await lock({ ...o, repo: 'me/ddstock' }); assert.deepEqual([...readLock(/content="([^"]+)"/.exec(readFileSync(join(to, 'index.html'), 'utf8'))[1]).salt], [...L.salt]);
+  await assert.rejects(lock({ ...o, password: '  short      ' }), /太短/); await assert.rejects(lock({ ...o, password: undefined }), /太短/); rmSync(join(from, 'data'), { recursive: true }); mkdirSync(join(from, 'data')); await assert.rejects(lock(o), /沒有資料/);
+});

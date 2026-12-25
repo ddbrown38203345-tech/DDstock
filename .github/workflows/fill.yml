@@ -1,0 +1,47 @@
+# 用 FinMind 的免費次數，把每一檔的股價、法人、財報歷史換成官方資料，成交金額大的先補。
+# 只補快取，不計算也不發布，下一次「更新看盤資料」就會用到。補齊之後每次很快就結束。不使用 AI。
+name: 補歷史資料
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/fill.yml', 'lib/fill.mjs']   # 改到補資料的程式時，跑一次確認沒壞
+  schedule:
+    # 每小時一輪。避開「更新看盤資料」的前後，讓它拿到完整的免費次數
+    - cron: '5 0-8,11,12,15-21 * * *'
+permissions:
+  contents: read
+# 和「更新看盤資料」排同一條隊，一次只跑一個，才不會互相蓋掉快取
+concurrency:
+  group: data-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  fill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: cache
+          key: dd2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: dd2-
+      # 還沒有完整更新過，就先不補
+      - id: fill
+        if: steps.cache.outputs.cache-matched-key != ''
+        run: npm run fill
+        env:
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+          FINMIND_BUDGET: ${{ github.ref != 'refs/heads/main' && '40' || '' }}   # 其他分支只是試跑，少用一點
+          NODE_OPTIONS: --max-old-space-size=4096
+      # 這次有補到才存
+      - if: always() && steps.fill.outputs.changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: cache
+          key: dd2-${{ github.run_id }}-${{ github.run_attempt }}

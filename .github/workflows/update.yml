@@ -1,5 +1,5 @@
-# 每個交易日自動抓資料、計算、檢查，合格才發布到 GitHub Pages。只跑固定的程式，不使用 AI。
-# 第一次使用：Settings → Pages → Source 選「GitHub Actions」，再到 Actions 頁手動執行一次。
+# 每個交易日自動抓資料、計算、檢查，合格才用你的密碼上鎖、發布到 GitHub Pages。只跑固定的程式，不使用 AI。
+# 第一次使用：新增密鑰 SITE_PASSWORD（自己的密碼），Settings → Pages → Source 選「GitHub Actions」，再到 Actions 頁手動執行一次。
 name: 更新看盤資料
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ on:
     - cron: '43 9 * * 1-5'    # 台灣 17:43，收盤價與三大法人公布後
     - cron: '23 13 * * 1-5'   # 台灣 21:23，融資融券公布後
     - cron: '47 22 * * 1-5'   # 台灣隔天 06:47，美股收盤後
-    - cron: '17 5 * * 6,0'    # 週末補齊法人與財報歷史，用平日用不到的免費次數
+    - cron: '17 5 * * 6,0'    # 週末把平日補好的歷史算進來（補歷史在 fill.yml）
 permissions:
   contents: read
   pages: read
@@ -40,6 +40,7 @@ jobs:
         run: npm run data
         env:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+          FINMIND_BUDGET: ${{ github.ref != 'refs/heads/main' && '40' || '' }}   # 其他分支只是試跑，少用一點
           NODE_OPTIONS: --max-old-space-size=4096
       # 不合格就在這裡停下來，網站維持前一次的內容
       - run: npm run verify
@@ -56,20 +57,24 @@ jobs:
         with:
           path: cache
           key: dd2-${{ github.run_id }}-${{ github.run_attempt }}
-      # 還沒開啟 Pages 時不算失敗，在摘要說明下一步
+      # 資料只給自己看，所以先用密碼上鎖才發布；沒有設密碼就不發布。還沒設定好不算失敗，在摘要說明下一步
       - id: pages
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
         run: |
-          if gh api "repos/${{ github.repository }}/pages" --silent 2>/dev/null; then echo "on=true" >> "$GITHUB_OUTPUT"; else
-            echo "::warning::資料已更新，但 GitHub Pages 還沒開啟，所以沒有發布。"
-            echo "資料已更新，但 **GitHub Pages 還沒開啟**。要發布的話：Settings → Pages → Source 選 **GitHub Actions**，再重新執行一次。" >> "$GITHUB_STEP_SUMMARY"
+          todo=()
+          if [ -z "$SITE_PASSWORD" ]; then todo+=("Settings → Secrets and variables → Actions，新增密鑰 **SITE_PASSWORD**，內容填打開網站要用的密碼（至少 12 個字）。"); fi
+          if ! gh api "repos/${{ github.repository }}/pages" --silent 2>/dev/null; then todo+=("Settings → Pages → Source 選 **GitHub Actions**。"); fi
+          if [ ${#todo[@]} -eq 0 ]; then node scripts/lock.mjs; echo "on=true" >> "$GITHUB_OUTPUT"; else
+            echo "::notice::資料已更新。網站還沒設定好，所以沒有發布，做法在這次執行的摘要。"
+            { echo "### 資料已更新，網站還沒發布"; echo; echo "想用手機直接看的話，完成這些再重新執行一次："; echo; printf -- '- %s\n' "${todo[@]}"; } >> "$GITHUB_STEP_SUMMARY"
           fi
       - if: steps.pages.outputs.on == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: web
+          path: site
       - if: failure() && github.ref == 'refs/heads/main'
         run: node scripts/notify.mjs --fail
         env:

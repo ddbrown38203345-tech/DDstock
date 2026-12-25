@@ -1,5 +1,6 @@
 // 進入點：換頁、搜尋、頂端提示、離線與更新
-import { $, $$, esc, load, go, px, all, store, settings, PACK, KEPT, applySettings, toast } from './util.js';
+import { $, $$, esc, load, pull, go, px, all, store, settings, PACK, KEPT, applySettings, toast } from './util.js';
+import { gate } from './lock.js';
 import { INDEX } from './core/indices.js';
 import { register } from './pwa.js';
 import * as cloud from './cloud.js';
@@ -8,6 +9,8 @@ import { showTab } from './views/parts.js';
 applySettings();
 // 從 Google 登入回來：憑證先收起來，立刻從網址列拿掉
 const back = cloud.returning() ? location.hash : ''; if (back) history.replaceState(null, '', location.pathname + '#acct');
+// 上鎖的網站：密碼對了才往下走。沒有上鎖的會直接通過
+await gate($('#view'));
 // 用到才載入，首頁不必等 K 線元件
 const V = { home: () => import('./views/home.js'), watch: () => import('./views/watch.js'), flow: () => import('./views/flow.js'), inst: () => import('./views/inst.js'), map: () => import('./views/map.js'), pick: () => import('./views/pick.js'), hold: () => import('./views/hold.js'), log: () => import('./views/log.js'), plan: () => import('./views/plan.js'), risk: () => import('./views/risk.js'), more: () => import('./views/more.js'), cal: () => import('./views/cal.js'), us: () => import('./views/us.js'), check: () => import('./views/check.js'), gloss: () => import('./views/gloss.js'), set: () => import('./views/settings.js'), about: () => import('./views/about.js'), acct: () => import('./views/acct.js'), live: () => import('./views/live.js') }, SUB = { inst: 'flow', map: 'flow', live: 'hold', log: 'hold', plan: 'hold', risk: 'hold', cal: 'more', us: 'more', check: 'more', gloss: 'more', set: 'more', about: 'more', acct: 'more' };
 let clean = null, seq = 0, tab = 'home', stamp = 0, last = null; const seen = new Map();
@@ -38,7 +41,7 @@ function notice() {
 }
 addEventListener('online', notice); addEventListener('offline', notice);
 // 網頁放著沒關時，回來看就檢查有沒有新的一天
-let looked = Date.now(); addEventListener('visibilitychange', async () => { if (document.hidden || PACK || Date.now() - looked < 6e5) return; looked = Date.now(); try { const r = await (await fetch('data/market.json', { cache: 'no-cache' })).json(); if (info && r.generatedAt !== info.generatedAt) { fresh = true; notice(); } } catch { /* 離線時略過 */ } });
+let looked = Date.now(); addEventListener('visibilitychange', async () => { if (document.hidden || PACK || Date.now() - looked < 6e5) return; looked = Date.now(); try { const r = await pull('market', { cache: 'no-cache' }); if (info && r.generatedAt !== info.generatedAt) { fresh = true; notice(); } } catch { /* 離線時略過 */ } });
 
 // 其他裝置的修改同步進來：沒在輸入、也不是在看線圖時直接重畫，否則讓使用者自己按
 addEventListener('dd:synced', () => { applySettings(); const a = document.activeElement; if (parse().arg == null && !(a?.closest('#view') && a.matches('input,textarea,select')) && !$('dialog[open]')) route(); else { stale = true; notice(); } });
