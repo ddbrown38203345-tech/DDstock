@@ -31,7 +31,7 @@ const sumN = (a, k, n) => a.slice(-n).reduce((s, r) => s + (r[k] || 0), 0);
 export function streak(inst, k) { let n = 0; for (let i = inst.length - 1; i >= 0; i--) { const v = Math.sign(inst[i][k] || 0); if (!v) break; if (!n) n = v; else if (Math.sign(n) === v) n += v; else break; } return n; }
 
 // 交易所公告的風險狀態。avoid：直接避開；cap：最多只給「觀察」
-const FLAG = { stop: { avoid: true, name: '停止交易' }, alter: { avoid: true, name: '變更交易（全額交割）' }, punish: { avoid: true, name: '處置股票' }, near: { name: '快被列為處置股' }, notice: { name: '注意股票' }, tv: { name: '投資節目異常推介' } };
+const FLAG = { stop: { avoid: true, name: '停止交易' }, alter: { avoid: true, name: '變更交易（全額交割）' }, punish: { avoid: true, name: '處置股票' }, near: { name: '快被列為處置股' }, notice: { name: '注意股票' }, tv: { name: '投資節目異常推介' }, fresh: { name: '剛掛牌不久' } };
 export const flagName = k => FLAG[k]?.name || k;
 const active = (flags, date) => (flags || []).filter(f => FLAG[f.k] && !(f.k === 'punish' && f.to && date && f.to <= date));
 
@@ -43,6 +43,7 @@ export function cautions({ flags = [], fund = {}, exdiv = [], asOf = '', turnove
   const p = get('punish'); if (p) o.push(['critical', '處置股票', `${md(p.from)}～${md(p.to)} 期間${p.min ? `大約每 ${p.min} 分鐘才成交一次` : '改成分盤交易'}，想停損時很可能賣不掉。`]);
   if (get('near')) o.push(['serious', '快被列為處置股', '再符合一次異常標準就會被處置，之後會很難進出。']);
   const t = get('notice'); if (t) o.push(['serious', '注意股票', `交易所公告：${t.note || '近期漲跌或成交量異常'}`]);
+  const nw = get('fresh'); if (nw) o.push(['serious', '剛掛牌不久', `${md(nw.from)} 才在目前的市場掛牌。之前如果是興櫃，那段 K 線沒有漲跌幅限制、成交也少，所以均線、支撐和大跌機率都比較不準。`]);
   if (get('tv')) o.push(['serious', '被投資節目異常推介', '證交所公告這檔股票被投資理財節目異常推介，追高的風險比較大，先不要跟。']);
   if (!etf) {
     if (fund.debt > 70 && fund.industry !== '金融保險業') o.push(['warning', '負債比偏高', `負債占資產 ${fund.debt.toFixed(0)}%，景氣差或升息時壓力大。`]);

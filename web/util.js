@@ -27,8 +27,8 @@ export const act = (a, small) => a ? `<span class="tag ${esc(a)}"${small ? ` tit
 // 代號可能來自使用者還原的備份，不合格式就不做成連結
 export const go = id => !ID.test(id) ? '#home' : /^\d/.test(id) ? `#s-${id}` : `#s-us-${id}`;
 export const fileOf = id => (/^\d/.test(id) ? '' : 'US_') + id;
-const FLAGS = { stop: '停止交易', alter: '全額交割', punish: '處置', near: '快被處置', notice: '注意', tv: '節目推介' };
-export const flags = w => (w || '').split(' ').filter(Boolean).map(k => `<span class="tag ${['near', 'notice', 'tv'].includes(k) ? 'warn' : 'bad'}">${FLAGS[k] || esc(k)}</span>`).join(' ');
+const FLAGS = { stop: '停止交易', alter: '全額交割', punish: '處置', near: '快被處置', notice: '注意', tv: '節目推介', fresh: '剛掛牌' };
+export const flags = w => (w || '').split(' ').filter(Boolean).map(k => `<span class="tag ${['near', 'notice', 'tv', 'fresh'].includes(k) ? 'warn' : 'bad'}">${FLAGS[k] || esc(k)}</span>`).join(' ');
 
 // ── 資料讀取 ──
 const memo = {};

@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import * as P from '../lib/providers.mjs';
 import { cached, readCache, writeCache, failures } from '../lib/http.mjs';
 import { compose, qualify } from '../lib/compose.mjs';
-import { tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, unsplit } from '../lib/series.mjs';
+import { tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, unsplit, still, suspect, rebuild, carry } from '../lib/series.mjs';
 import { pack, unpack } from '../web/core/kbars.js';
 import { THEMES, US } from '../lib/universe.mjs';
 import { INDEX } from '../web/core/indices.js';
@@ -14,8 +14,8 @@ import { INDEX } from '../web/core/indices.js';
 const OUT = process.env.OUT_DIR || 'web/data', CACHE = process.env.CACHE_DIR || 'cache', args = process.argv.slice(2), has = a => args.includes(a), log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const MAX_CORE = Number(process.env.MAX_DEEP || 950), YAHOO_MS = Number(process.env.YAHOO_MIN || 25) * 60e3, OFFLINE = has('--no-fetch');
 // FinMind 免費額度：匿名每小時 300 次、有金鑰 600 次。留一點餘裕，被拒絕一次就停，避免被封鎖
-let quota = OFFLINE ? 0 : Number(process.env.FINMIND_BUDGET || (process.env.FINMIND_TOKEN ? 560 : 280));
-const fm = async fn => { if (quota <= 0) return undefined; quota--; try { return await fn(); } catch (e) { if (/HTTP 40[123]|upper limit/.test(e.message)) { quota = 0; log('  FinMind 額度用完，剩下的下次再補'); failures.push({ name: 'finmind', error: e.message }); } return undefined; } };
+let quota = OFFLINE ? 0 : Number(process.env.FINMIND_BUDGET || (process.env.FINMIND_TOKEN ? 560 : 280)), spare = Math.min(45, Math.floor(quota / 5)); quota -= spare; // spare：留給 K 線校正的次數
+const fm = async (fn, own) => { if ((own ? spare : quota) <= 0) return undefined; own ? spare-- : quota--; try { return await fn(); } catch (e) { if (/HTTP 40[123]|upper limit/.test(e.message)) { quota = spare = 0; log('  FinMind 額度用完，剩下的下次再補'); failures.push({ name: 'finmind', error: e.message }); } return undefined; } };
 const use = (name, hours, fn) => cached(name, OFFLINE ? 1e9 : hours, fn), addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10), today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 const hash = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
@@ -26,10 +26,10 @@ async function real() {
   const tw = (async () => {
     raw.taiex = [...await fin('taiex', 3, () => P.taiex('2000-01-01')) || [], ...await use('indexMonth', 2, P.indexMonth) || []]; raw.otc = await fin('otcIndex', 3, () => P.otcIndex('2005-01-01')) || [];
     raw.totalInst = await fin('totalInst', 3, () => P.totalInst('2004-01-01')); raw.margin = await fin('totalMargin', 3, () => P.totalMargin('2001-01-01')); raw.futOI = await fin('futures', 3, () => P.futures('2018-06-05'));
-    raw.calendar = await fin('tradingDates', 24, P.tradingDates) || [];
+    raw.calendar = await fin('tradingDates', 24, P.tradingDates) || []; raw.splits = await fin('splits', 160, P.splits) || [];
   })();
   const all = (async () => {
-    raw.quotes = await use('quotes', 2, P.quotes) || {}; raw.list = await use('company', 72, P.list) || []; raw.val = await use('valuation', 2, P.valuation) || {}; raw.rev = await use('revenue', 12, P.revenue) || {}; raw.eps = await use('eps', 12, P.eps) || {}; const bul = await use('bulletin', 2, P.bulletin) || {}; raw.news = bul.news || {}; raw.confNew = bul.conf || [];
+    raw.quotes = await use('quotes', 2, P.quotes) || {}; raw.list = await use('listed', 72, P.list) || []; raw.val = await use('valuation', 2, P.valuation) || {}; raw.rev = await use('revenue', 12, P.revenue) || {}; raw.eps = await use('eps', 12, P.eps) || {}; const bul = await use('bulletin', 2, P.bulletin) || {}; raw.news = bul.news || {}; raw.confNew = bul.conf || [];
     raw.flags = await use('flags', 3, P.flags) || {}; raw.exdiv = await use('exdiv', 6, P.exDiv) || {}; raw.ratios = await use('ratios', 24, P.ratios) || {}; raw.balance = await use('balance', 24, P.balance) || {}; raw.pledge = await use('pledge', 72, P.pledge) || {}; raw.insider = await use('insider', 6, P.insider) || {};
     raw.meetings = await use('meetings', 24, P.meetings) || []; raw.halts = await use('halts', 6, P.halts) || []; raw.holidays = await use('holidays', 72, P.holidays) || []; raw.directors = await use('directors', 72, P.directors) || { rows: {} };
     raw.marginStock = await use('marginStock', 3, P.marginStock) || {}; raw.instOTC = await use('instOTC', 2, P.instOTC) || { rows: {} };
@@ -74,7 +74,7 @@ async function real() {
         if (Date.now() - t0 > YAHOO_MS) skip++;
         else try {
           const y = await P.yahoo(id + ((q?.mk || mk[id]) === '上櫃' ? '.TWO' : '.TW'), 10); if (!y.bars.length) throw new Error('沒有資料');
-          await writeCache(f, { at: today, patched: c?.patched, dv: y.div, k: toK(done(keepOld(tidy(y, cal), b))) }); got++; continue;
+          await writeCache(f, { at: today, patched: c?.patched, fm: c?.fm, sus: c?.sus, dv: y.div, k: toK(done(c?.fm && b ? carry(tidy(y, cal), b) : keepOld(tidy(y, cal), b))) }); got++; continue;
         } catch (e) { bad++; if (!b) { if (raw.core.has(id)) failures.push({ name: f, error: e.message }); await writeCache(f, { none: today }); continue; } }
       }
       if (b && !OFFLINE) await writeCache(f, { ...c, k: toK(done(b)) });
@@ -107,15 +107,28 @@ async function real() {
   const holeFill = async list => {
     for (const id of list) { if (quota <= 0) return; const c = await readCache(`k/${id}`); if (!c?.k || c.patched >= addDays(last, -20)) continue; const b = toB(c.k), h = holes(b, cal, addDays(last, -400)); let k = c.k; if (h.length && h.length <= 40) { const r = await fm(() => P.priceStock(id, h[0])); if (!r) return; k = toK(patch(b, r.filter(x => cal.includes(x[0])))); } await writeCache(`k/${id}`, { ...c, patched: last, k }); }
   };
+  // K 線校正：還原後的漲跌超過漲跌停，代表來源漏天或還原錯誤，用 FinMind 整理的官方逐日成交重建十年歷史。all：沒有異常的也核對，額度有剩才做
+  const onOf = Object.fromEntries(raw.list.map(r => [r.id, r.on])), opened = new Set(cal), since = id => onOf[id] ? addDays(onOf[id], 12) : '', recent = id => since(id) > addDays(last, -400) ? since(id) : addDays(last, -400);
+  const fixBars = async (list, all) => {
+    let n = 0; for (const id of list) {
+      if ((all ? quota : spare) < 3) break; if (!/^[1-9]/.test(id)) continue; const c = await readCache(`k/${id}`); if (!c?.k || all && c.fm) continue;
+      const u = toB(c.k), b = { bars: u.bars, adj: still(u.bars, u.adj) || u.adj }, bad = suspect(b, recent(id)); if (!all && (!bad || c.sus === bad)) continue;
+      const rows = (await fm(() => P.priceStock(id, b.bars[0][0]), !all))?.filter(r => r[0] < cal[0] || opened.has(r[0])); if (!rows) break;
+      const ex = await fm(() => P.exRef(id, b.bars[0][0]), !all); if (!ex) break; const refs = { ...Object.fromEntries(raw.splits.filter(s => s[1] === id).map(s => [s[0], s[2]])), ...ex }; let r = rebuild(b, rows, refs, true);
+      if (suspect(r, since(id))) { const cut = await fm(() => P.cutRef(id, b.bars[0][0]), !all); if (cut) r = rebuild(b, rows, { ...refs, ...cut }, true); }
+      await writeCache(`k/${id}`, { ...c, fm: today, sus: suspect(r, recent(id)), k: toK(r) }); n++;
+    }
+    if (n) log(`  K 線：用官方逐日成交校正 ${n} 檔；FinMind 額度剩 ${quota + spare}`);
+  };
   const usa = async () => { raw.usBars = {}; for (const u of US) { const b = await use(`us/${u.id}`, 3, () => P.yahoo(u.id, 10)); if (b) raw.usBars[u.id] = { bars: b.bars, adj: b.adj }; } };
   // 集保大戶持股分級：每週公布一次，留存歷史
   const big = async () => { const t = await use('tdcc/latest', 20, P.tdcc); if (t?.date) await writeCache(`tdcc/${t.date}`, t.rows); const l = (await readCache('tdcc/dates') || []).concat(t?.date || []); raw.big = {}; const ds = [...new Set(l)].sort().slice(-110); if (!OFFLINE) await writeCache('tdcc/dates', ds); for (const d of ds) { const r = await readCache(`tdcc/${d}`); if (r) raw.big[d] = r; } };
   let left = 0; const etf = ids.filter(id => /^00/.test(id)), chips = async () => { await chipDaily(); left = await chipFill(core); await finFill(core); await marginFill(core); };
-  if (OFFLINE) await Promise.all([usa(), big()]); else { await Promise.all([price().then(usa), chips(), big()]); await holeFill(etf); await chipFill(rest.filter(id => !/^00/.test(id))); await finFill(rest); }
+  if (OFFLINE) await Promise.all([usa(), big()]); else { await Promise.all([price().then(() => fixBars(ids)).then(usa), chips(), big()]); await holeFill(etf); await chipFill(rest.filter(id => !/^00/.test(id))); await finFill(rest); await fixBars(core, true); await fixBars(rest, true); }
 
   // 計算時才逐檔讀進來，避免一次把全市場十年資料放進記憶體
   const read = f => { try { return JSON.parse(readFileSync(join(CACHE, f + '.json'), 'utf8')); } catch { return null; } };
-  raw.ids = ids; raw.exAll = exAll; raw.bar = id => { const c = read(`k/${id}`); if (!c?.k?.d0) return null; const u = unpack(c.k), adj = u.bars.map((r, i) => r[4] * u.factor[i]), fix = unsplit(u.bars, adj); return fix ? { bars: u.bars, adj: fix, factor: fix.map((v, i) => v / u.bars[i][4]), k: pack(u.bars, { adj: fix, lot: 1000 }), div: c.dv || null } : { bars: u.bars, adj, factor: u.factor, k: c.k, div: c.dv || null }; }; raw.chip = id => read(`c/${id}`) || {}; raw.finHist = id => read(`fin/${id}`) || {};
+  raw.ids = ids; raw.exAll = exAll; raw.bar = id => { const c = read(`k/${id}`); if (!c?.k?.d0) return null; const u = unpack(c.k), adj = u.bars.map((r, i) => r[4] * u.factor[i]), flat = still(u.bars, adj), fix = unsplit(u.bars, flat || adj) || flat; return fix ? { bars: u.bars, adj: fix, factor: fix.map((v, i) => v / u.bars[i][4]), k: pack(u.bars, { adj: fix, lot: 1000 }), div: c.dv || null } : { bars: u.bars, adj, factor: u.factor, k: c.k, div: c.dv || null }; }; raw.chip = id => read(`c/${id}`) || {}; raw.finHist = id => read(`fin/${id}`) || {};
   raw.instLeft = left; raw.failures = failures; return raw;
 }
 

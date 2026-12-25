@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { readFile } from 'node:fs/promises';
-import { exFactor, tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, mergeRev, mergeFin, unsplit } from '../lib/series.mjs';
+import { exFactor, tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, mergeRev, mergeFin, unsplit, still, suspect, rebuild, carry } from '../lib/series.mjs';
 import * as P from '../lib/providers.mjs'; import { getText } from '../lib/http.mjs';
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 const B = { bars: [['2026-12-18', 10, 11, 9, 10, 5], ['2026-12-22', 10, 11, 9, 10, 5], ['2026-12-23', 10, 11, 9, 10, 0]], adj: [9, 9, 10] };
@@ -28,4 +28,44 @@ test('條款禁止用程式下載的網站，底層直接擋下，程式裡也�
 test('來源漏掉分割：接近整數倍的跳動會自動還原，一般漲跌與新上市的大波動不動它', () => {
   const B = c => c.map((v, i) => [`2026-01-${String(i + 1).padStart(2, '0')}`, v, v, v, v, 1]), run = c => unsplit(B(c), c), ok = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-9, `${a} ≠ ${b}`));
   ok(run([1490, 74.5, 75]), [74.5, 74.5, 75]); ok(run([18, 189, 180, 18.5]), [18, 18.9, 18, 18.5]); ok(run([10, 21, 22]), [20, 21, 22]); assert.equal(run([100, 110, 99, 90]), null); assert.equal(run([245.5, 184, 180]), null); assert.equal(run([609, 795]), null);
+});
+
+// ── 用官方資料校正來源的歷史 ──
+const D = i => new Date(Date.UTC(2026, 0, 5 + i)).toISOString().slice(0, 10), row = (i, c, v = 1e6) => [D(i), c, c, c, c, v], same = (a, b, t = '') => { assert.equal(a.length, b.length, t); a.forEach((v, i) => assert.ok(Math.abs(v / b[i] - 1) < 2e-3, `${t} 第 ${i} 個：${v} ≠ ${b[i]}`)); };
+test('停牌期間沒有成交：還原價沿用停牌前，恢復交易那天才反映減資', () => {
+  // 100 元、減資後參考價 95：來源把還原點放在停牌第一天
+  const bars = [row(0, 100), row(1, 100), row(2, 100, 0), row(3, 100, 0), row(4, 90)], adj = [95, 95, 100, 100, 90]; same(still(bars, adj), [95, 95, 95, 95, 90]); assert.equal(still(bars, [95, 95, 95, 95, 90]), null, '本來就對的不動');
+  assert.equal(still(bars.slice(0, 4), adj.slice(0, 4)), null, '還在停牌：最後一天要等於現價'); assert.equal(still([row(0, 10), row(1, 11, 0)], [10, 11]), null, '價格有變的不算');
+});
+test('可疑的跳動：超過漲跌停才算；上市初期、冷門股不算', () => {
+  const b = (c, v) => ({ bars: c.map((x, i) => row(i, x, v)), adj: c }); assert.equal(suspect(b([100, 110, 99])), null); assert.equal(suspect(b([100, 110, 95])), D(2)); assert.equal(suspect(b([100, 110, 95]), D(2)), null, '起算日之前的不看'); assert.equal(suspect(b([100, 110, 95], 5e3)), null, '一天 5 張的冷門股');
+});
+test('用官方資料重建：補缺日、換掉假平盤，除息的還原保留', () => {
+  // 官方：100 101 102 103（第 3 天除息 2 元）101 100；來源漏第 1 天、第 2 天是假平盤
+  const rows = [100, 101, 102, 101, 100].map((c, i) => row(i, c)), f = 100 / 102, y = { bars: [row(0, 100), row(2, 100, 0), row(3, 101), row(4, 100)], adj: [100 * f, 100 * f, 101, 100] }, r = rebuild(y, rows);
+  assert.deepEqual(r.bars.map(x => x[4]), [100, 101, 102, 101, 100]); same(r.adj, [100 * f, 101 * f, 102 * f, 101, 100], '除息'); assert.equal(suspect(r), null);
+});
+test('來源還原錯誤：官方原價沒有超過漲跌停，就用官方的', () => {
+  // 來源把前三天誤乘 0.7
+  const rows = [90, 95, 100, 108, 110].map((c, i) => row(i, c)), y = { bars: [63, 66.5, 70, 108, 110].map((c, i) => row(i, c)), adj: [63, 66.5, 70, 108, 110] }; assert.equal(suspect(y), D(3)); same(rebuild(y, rows).adj, [90, 95, 100, 108, 110]); assert.equal(suspect(rebuild(y, rows)), null);
+});
+test('真的減資：用官方參考價接起來；沒有參考價時維持來源的', () => {
+  // 50 元停牌，減資後參考價 95，恢復交易收 90（−5.3%）；來源用 104 還原
+  const rows = [row(0, 49), row(1, 50), row(4, 90), row(5, 92)], y = { bars: [row(0, 101.92), row(1, 104), row(2, 104, 0), row(3, 104, 0), row(4, 90), row(5, 92)], adj: [101.92, 104, 104, 104, 90, 92] };
+  const r = rebuild(y, rows, { [D(4)]: 95 / 50 }); assert.deepEqual(r.bars.map(x => x[4]), [49, 50, 50, 50, 90, 92], '停牌日沿用前一天、量是 0'); same(r.adj, [93.1, 95, 95, 95, 90, 92]); assert.equal(suspect(r), null); same(rebuild(y, rows).adj, [101.92, 104, 104, 104, 90, 92], '沒有參考價');
+  // 配股：來源已經還原，官方原價下跌 16.7%，不是錯誤
+  const s = { bars: [row(0, 100), row(1, 100), row(2, 101)], adj: [100, 100, 101] }; same(rebuild(s, [row(0, 120), row(1, 120), row(2, 101)]).adj, [100, 100, 101], '配股');
+});
+test('官方資料比來源短或舊：前後的日子都保留，還原連續', () => {
+  const y = { bars: [70, 70, 70, 100, 101, 102].map((c, i) => row(i, c)), adj: [70, 70, 70, 100, 101, 102] }, r = rebuild(y, [row(1, 100), row(2, 100), row(3, 100), row(4, 101)]); assert.equal(r.bars.length, 6); same(r.adj, [100, 100, 100, 100, 101, 102]); assert.deepEqual(rebuild(y, [row(1, 100)]), y, '只有一筆不處理');
+});
+test('重建過的歷史，重抓來源時不會被舊錯誤蓋回去，新的除息會反映', () => {
+  const old = { bars: [90, 95, 100].map((c, i) => row(i, c)), adj: [90, 95, 100] }, f = 0.95, fresh = { bars: [63, 66.5, 100, 96].map((c, i) => row(i, c)), adj: [63 * f, 66.5 * f, 100 * f, 96] }, r = carry(fresh, old);
+  assert.deepEqual(r.bars.map(x => x[4]), [90, 95, 100, 96]); same(r.adj, [85.5, 90.25, 95, 96]); assert.deepEqual(carry(fresh, { bars: [row(9, 5)], adj: [5] }), fresh, '沒有共同的日子就用新的');
+});
+test('有完整的官方除權息表：以官方為準，來源多算或算錯的都不採用', () => {
+  // 官方：第 2 天除息，82 → 參考價 77.19，收 78.5；來源多算了一次 13% 的配股
+  const rows = [80.7, 82, 78.5, 78.4].map((c, i) => row(i, c)), k = 72.53 / 82, y = { bars: [71.38, 72.53, 78.5, 78.4].map((c, i) => row(i, c)), adj: [71.38 * 0.934, 72.53 * 0.934, 78.5, 78.4] }, g = 77.19 / 82; assert.ok(k < 0.9); assert.equal(suspect(y), D(2)); const r = rebuild(y, rows, { [D(2)]: g }, true); same(r.adj, [80.7 * g, 82 * g, 78.5, 78.4]); assert.equal(suspect(r), null);
+  // 除權當天漲停：來源的參考價算低了 0.6%，看起來像超過漲停
+  const z = [99, 99.1, 92.6].map((c, i) => row(i, c)), q = { bars: [88.39, 88.48, 92.6].map((c, i) => row(i, c)), adj: [83.59, 83.68, 92.6] }; same(rebuild(q, z, { [D(2)]: 84.2 / 99.1 }, true).adj, [99 * 84.2 / 99.1, 84.2, 92.6]);
 });

@@ -48,3 +48,13 @@ test('發布前檢查：示意資料、過期資料、收盤價對不上都會�
 });
 test('族群太少時不給回測結論', () => { assert.equal(themeBacktest([], [1, 2, 3], [1, 1, 1]).ok, false); });
 test('伺服器：擋路徑穿越、找不到回 404、沒有對外代抓的介面', async () => { await new Promise(r => server.listen(0, '127.0.0.1', r)); const u = `http://127.0.0.1:${server.address().port}`; try { assert.equal((await fetch(u + '/')).status, 200); assert.ok([403, 404].includes((await fetch(u + '/..%2fpackage.json')).status)); assert.equal((await fetch(u + '/api/live?ids=2330')).status, 404); assert.equal((await fetch(u + '/nope')).status, 404); } finally { server.close(); server.closeAllConnections(); } });
+test('掛牌日期、減資參考價的解析', () => {
+  const l = P.parseList([{ 公司代號: '7861', 公司簡稱: '貝爾威勒', 產業別: '28', 上市日期: '20261218', '已發行普通股數或TDR原股發行股數': '73200000' }], [{ SecuritiesCompanyCode: '6938', CompanyAbbreviation: '藍新資訊', SecuritiesIndustryCode: '30', DateOfListing: '20261023', IssueShares: '100' }, { SecuritiesCompanyCode: '1240', CompanyAbbreviation: '茂生農經', SecuritiesIndustryCode: '33' }]);
+  assert.deepEqual(l.map(r => [r.id, r.on]), [['7861', '2026-12-18'], ['6938', '2026-10-23'], ['1240', null]]); assert.equal(l[0].shares, 73200000);
+  assert.deepEqual(P.parseCut([{ date: '2026-11-16', ClosingPriceonTheLastTradingDay: 50, PostReductionReferencePrice: 90, ExrightReferencePrice: -1 }, { date: '2020-01-02', ClosingPriceonTheLastTradingDay: 40, PostReductionReferencePrice: 50, ExrightReferencePrice: 48 }, { date: '2019-01-02', ClosingPriceonTheLastTradingDay: 0, PostReductionReferencePrice: 5, ExrightReferencePrice: -1 }]), { '2026-11-16': 1.8, '2020-01-02': 1.2 });
+  assert.deepEqual(P.parseExRef([{ date: '2026-06-02', before_price: 80, after_price: 76 }, { date: '2025-06-02', before_price: 0, after_price: 76 }]), { '2026-06-02': 0.95 });
+});
+test('剛掛牌不久：頁面會提醒、總表有標記，而且不會給「可以買」', () => {
+  const files = {}, raw = demo(), last = raw.twii.at(-1)[0], id = raw.list[0].id; raw.list[0].on = last; const emit = (k, v) => { files[k] = v; }; compose(raw, emit); const s = files[`s/${id}`]; assert.ok(s.warn.some(w => w[1] === '剛掛牌不久')); assert.notEqual(s.a?.act, 'buy'); const c = files.stocks.cols, r = files.stocks.rows.find(x => x[c.indexOf('id')] === id); assert.match(r[c.indexOf('w')] || '', /fresh/);
+  const o = raw.list[1].id; assert.ok(!files[`s/${o}`].warn.some(w => w[1] === '剛掛牌不久'));
+});
