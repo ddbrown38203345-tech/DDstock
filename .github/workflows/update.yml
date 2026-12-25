@@ -41,7 +41,7 @@ jobs:
         run: npm run data
         env:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
-          FINMIND_BUDGET: ${{ github.ref != 'refs/heads/main' && '40' || '' }}   # 其他分支只是試跑，少用一點
+          FINMIND_BUDGET: ${{ github.ref != 'refs/heads/main' && '60' || '' }}   # 其他分支只是試跑，少用一點
           NODE_OPTIONS: --max-old-space-size=4096
       # 不合格就在這裡停下來，網站維持前一次的內容
       - run: npm run verify

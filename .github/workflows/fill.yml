@@ -38,7 +38,7 @@ jobs:
         run: npm run fill
         env:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
-          FINMIND_BUDGET: ${{ github.ref != 'refs/heads/main' && '40' || '' }}   # 其他分支只是試跑，少用一點
+          FINMIND_BUDGET: ${{ github.ref != 'refs/heads/main' && '60' || '' }}   # 其他分支只是試跑，少用一點
           NODE_OPTIONS: --max-old-space-size=4096
       # 這次有補到才存
       - if: always() && steps.fill.outputs.changed == 'true'

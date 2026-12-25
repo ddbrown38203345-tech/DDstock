@@ -56,6 +56,8 @@ test('法人資料還沒出來那天，只補更早的缺口，把次數留給�
 test('排隊：有異常的最先，再來是重要的，最後才是其他；ETF 不問財報和融資', async () => {
   const ok = { k: kOf(bars(30)), dv: [], sp: [] }, odd = bars(30).map((r, i) => i < 190 ? r : [r[0], 15, 15.5, 14.5, 15, 1e6]), { F } = setup({ 'k/1111': ok, 'k/0099': ok, 'k/3333': ok, 'k/4444': { k: kOf(odd), dv: [], sp: [] } });
   const H = await F.history(['1111', '0099'], ['3333', '4444']); assert.deepEqual(H.urgent, [['bars', '4444']]); assert.deepEqual(H.top, [['bars', '1111'], ['fin', '1111'], ['bars', '0099'], ['margin', '1111']]); assert.deepEqual(H.rest, [['bars', '3333'], ['fin', '3333'], ['fin', '4444']]);
+  // 官方沒有逐日成交、又有異常的：查過一次就記下來
+  const none = setup({ 'k/4444': { k: kOf(odd), dv: [], sp: [] } }); await none.F.job.bars('4444'); assert.equal(none.mem['k/4444'].no, TODAY); assert.equal(none.mem['k/4444'].sus, CAL[190]); assert.deepEqual((await none.F.history([], ['4444'])).urgent, []);
   // 看過而且修不掉的異常，不會每次都排第一
   const seen = setup({ 'k/4444': { k: kOf(odd), dv: [], sp: [], sus: CAL[190] } }); assert.deepEqual((await seen.F.history([], ['4444'])).urgent, []);
 });
