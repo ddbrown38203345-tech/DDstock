@@ -16,6 +16,7 @@ permissions:
 concurrency:
   group: data-${{ github.ref }}
   cancel-in-progress: false
+  queue: max   # 全部排隊依序做。沒有這行時，後來的會把還在排隊的那一次擠掉
 jobs:
   data:
     runs-on: ubuntu-latest
@@ -23,15 +24,15 @@ jobs:
     outputs:
       publish: ${{ steps.pages.outputs.on }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - run: npm test
       # 抓過的歷史留在快取，之後每天只補新的一天。快取的格式改變時，把 dd2 換成新的名字，就會重新抓一次
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v5
         with:
           path: cache
           key: dd2-${{ github.run_id }}-${{ github.run_attempt }}
@@ -53,7 +54,7 @@ jobs:
           SITE_URL: ${{ vars.SITE_URL }}
       # 前面的步驟就算失敗，已經抓到的歷史也要留下來
       - if: always() && steps.fetch.outcome != 'skipped'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: cache
           key: dd2-${{ github.run_id }}-${{ github.run_attempt }}

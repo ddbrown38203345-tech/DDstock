@@ -14,19 +14,20 @@ permissions:
 concurrency:
   group: data-${{ github.ref }}
   cancel-in-progress: false
+  queue: max   # 全部排隊依序做。沒有這行時，後來的會把還在排隊的那一次擠掉
 jobs:
   fill:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - id: cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: cache
           key: dd2-${{ github.run_id }}-${{ github.run_attempt }}
@@ -41,7 +42,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
       # 這次有補到才存
       - if: always() && steps.fill.outputs.changed == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: cache
           key: dd2-${{ github.run_id }}-${{ github.run_attempt }}

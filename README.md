@@ -31,8 +31,8 @@
 
 1. 專案頁 → **Settings → Secrets and variables → Actions → New repository secret**。名稱填 `SITE_PASSWORD`，內容填打開網站要用的密碼。
 2. **Settings → Pages → Source** 選 **GitHub Actions**。
-3. **Actions → 更新看盤資料 → Run workflow** 手動跑第一次，大約 15 分鐘。
-4. 完成後會出現網址。手機打開、輸入一次密碼，再選「加入主畫面」，就會像 App 一樣。之後每天自動更新，不用再輸入密碼。
+3. **Actions → 更新看盤資料 → Run workflow** 手動跑第一次，大約 5 到 15 分鐘。
+4. 完成後會出現網址。手機打開，選「加入主畫面」，再從主畫面打開、輸入一次密碼，就會像 App 一樣。之後每天自動更新，不用再輸入密碼。
 
 密碼至少 12 個字，只能用英文、數字和符號，例如幾個不相關的英文單字加上數字。加密後的檔案任何人都下載得到，擋住別人的只有密碼，所以不要用生日、電話，也不要和別的網站共用。沒有設定 `SITE_PASSWORD` 就不會發布。想換密碼，改掉 `SITE_PASSWORD` 再更新一次就好。
 
