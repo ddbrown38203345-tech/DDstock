@@ -65,10 +65,10 @@ async function real() {
     log(`日 K：${ids.length} 檔（追蹤名單 ${core.length}）`); const t0 = Date.now(); let k = 0, got = 0, skip = 0, bad = 0, anew = 0;
     for (const id of ids) {
       if (++k % 500 === 0) log(`  日 K ${k}/${ids.length}，重抓 ${got}`);
-      const q = raw.quotes[id], f = `k/${id}`, c = await readCache(f), ev = (exAll[id] || []).filter(e => e.date <= last), done = b => applyEx(withQuote(b, q), ev); let b = c?.k ? toB(c.k) : null, why = b ? '' : 'new';
+      const q = raw.quotes[id], f = `k/${id}`, c = await readCache(f), ev = (exAll[id] || []).filter(e => e.date <= last), done = b => applyEx(withQuote(b, q), ev); let b = c?.k ? toB(c.k) : null, why = b ? '' : 'new', lost = false;
       if (b) {
         // 漏跑的日子先用留存的官方行情補；那天整份都沒有才需要重抓
-        for (const d of cal.filter(d => d > b.bars.at(-1)[0] && d < (q?.date || last))) { const day = await dayOf(d), r = day[id]; if (r) b = { bars: [...b.bars, [d, ...r]], adj: [...b.adj, r[3]] }; else if (!Object.keys(day).length) why = 'gap'; }
+        for (const d of cal.filter(d => d > b.bars.at(-1)[0] && d < (q?.date || last))) { const day = await dayOf(d), r = day[id]; if (r) b = { bars: [...b.bars, [d, ...r]], adj: [...b.adj, r[3]] }; else if (!Object.keys(day).length) { why = 'gap'; lost = official(id, c); } }
         if (ev.some(e => e.date >= c.at)) why = 'ex'; else if (c.at < addDays(today, -30 - hash(id) % 15)) why = 'old'; else if (jumped(withQuote(b, q), 1)) why = 'jump'; else if (!c.dv || !c.sp) why = 'div';
       }
       const again = b && redo(id, c, b, listed) && meter.left >= 3; if (again) why ||= 'redo'; // 用舊方法換過的，重抓來源再換一次
@@ -76,7 +76,7 @@ async function real() {
         if (Date.now() - t0 > YAHOO_MS) skip++;
         else try {
           const y = await P.yahoo(id + ((q?.mk || mk[id]) === '上櫃' ? '.TWO' : '.TW'), 10); if (!y.bars.length) throw new Error('沒有資料');
-          await writeCache(f, { ...c, none: undefined, at: today, dv: y.div, sp: c?.fm ? addSp(c.sp, y.sp.filter(s => s[0] > c.fm)) : y.sp, k: toK(done(c?.fm && b ? carry(tidy(y, cal), b) : keepOld(tidy(y, cal), b))) }); got++; if (again && await F.job.bars(id, { ...done(tidy(y, cal)), sp: y.sp })) anew++; continue;
+          await writeCache(f, { ...c, none: undefined, at: today, ...(lost ? { gap: today } : {}), /* 先用來源補的那幾天，之後再換成官方的 */ dv: y.div, sp: c?.fm ? addSp(c.sp, y.sp.filter(s => s[0] > c.fm)) : y.sp, k: toK(done(c?.fm && b ? carry(tidy(y, cal), b) : keepOld(tidy(y, cal), b))) }); got++; if (again && await F.job.bars(id, { ...done(tidy(y, cal)), sp: y.sp })) anew++; continue;
         } catch (e) { bad++; if (!b) { if (raw.core.has(id)) failures.push({ name: f, error: e.message }); await writeCache(f, { none: today }); continue; } }
       }
       if (b && !OFFLINE) await writeCache(f, { ...c, k: toK(done(b)) });
