@@ -2,6 +2,7 @@
 export const VERSION = '1.0.0';
 import { unpack, alignChip } from './core/kbars.js';
 import { ID } from './core/backup.js';
+import * as A from './core/alarm.js';
 import { fmURL, parseInstStock, parseMarginHist, parseRevHist, parseFinHist } from './core/finmind.js';
 
 export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -55,8 +56,8 @@ export const lists = {
   has(id) { return this.ids().includes(id); },
   toggle(id) { const v = this.all(); if (this.has(id)) { for (const g of v.g) g.ids = g.ids.filter(x => x !== id); } else v.g[v.cur]?.ids.push(id); this.save(v); return this.has(id); },
 };
-// 到價提醒：{ id, op: 'up' | 'dn', p, at }。資料一天更新一次，所以是打開網頁時用收盤價檢查
-export const alarms = { all: () => store.get('al', []), add(a) { return store.set('al', [...this.all().filter(x => !(x.id === a.id && x.p === a.p)), a].slice(-100)); }, del(i) { return store.set('al', this.all().filter((_, k) => k !== i)); }, hit: (a, c) => c != null && (a.op === 'up' ? c >= a.p : c <= a.p) };
+// 提醒：{ id, op, p, at }，種類見 core/alarm.js。資料一天更新幾次，所以是打開網頁時用收盤資料檢查
+export const alarms = { all: () => store.get('al', []), add(a) { return store.set('al', [...this.all().filter(x => !(x.id === a.id && x.op === a.op && x.p === a.p)), a].slice(-100)); }, del(i) { return store.set('al', this.all().filter((_, k) => k !== i)); }, hit: A.hit, say: A.say, now: A.now, gap: A.gap, OPS: A.OPS };
 // 從哪一份清單點進來的，讓個股頁可以切換上一檔、下一檔
 export const trail = { set(ids) { try { sessionStorage.setItem('dd.trail', JSON.stringify(ids.slice(0, 300))); } catch { /* 無法存取時略過 */ } }, get() { try { return JSON.parse(sessionStorage.getItem('dd.trail')) || []; } catch { return []; } } };
 
@@ -67,6 +68,8 @@ async function day(kind, id, asOf, fn) {
   const key = `fm.${kind}.${id}`, c = store.get(key, null); if (c?.d === asOf) return c.v; if (!settings().fm || PACK) return null;
   const v = await fn(); const old = store.keys().filter(k => k.startsWith('fm.')); if (old.length > 40) for (const k of old.slice(0, 20)) store.del(k); store.set(key, { d: asOf, v }); return v;
 }
+// 個股新聞：FinMind 一次給一天，所以查最近幾天要分幾次
+export const newsLive = (id, asOf) => day('n', id, new Date().toISOString().slice(0, 10), async () => { const days = Array.from({ length: 5 }, (_, i) => ago(new Date(Date.now() + 288e5).toISOString().slice(0, 10), i)), r = await Promise.all(days.map(d => fm('TaiwanStockNews', id, d).catch(() => null))); if (r.every(x => !x)) throw new Error('查不到'); const seen = new Set(); return r.flatMap(x => x || []).filter(x => /^https?:\/\//.test(x.link || '') && x.title && !seen.has(x.title) && seen.add(x.title)).sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 30).map(x => ({ d: String(x.date).slice(0, 16), t: String(x.title).slice(0, 140), s: String(x.source || '').slice(0, 30), h: x.link })); });
 export const chipLive = async (id, bars, asOf) => { const r = await day('c', id, asOf, async () => { const from = ago(asOf, 560), [a, b] = await Promise.all([fm('TaiwanStockInstitutionalInvestorsBuySell', id, from), fm('TaiwanStockMarginPurchaseShortSale', id, from)]); return { inst: parseInstStock(a), mg: parseMarginHist(b) }; }); if (!r?.inst?.length) return null; const i = alignChip(bars, r.inst, true, 3), m = alignChip(bars, r.mg, false, 2), lots = a => a.map(v => v == null ? null : Math.round(v / 1000)); return { last: r.inst.at(-1)[0], ...(i ? { f: lots(i[0]), t: lots(i[1]), d: lots(i[2]) } : {}), ...(m ? { m: m[0], sh: m[1] } : {}) }; };
 export const finLive = (id, asOf) => day('f', id, asOf, async () => { const [a, b] = await Promise.all([fm('TaiwanStockMonthRevenue', id, ago(asOf, 1900)), fm('TaiwanStockFinancialStatements', id, ago(asOf, 2000))]), yi = v => v == null ? null : Math.round(v / 1e6) / 100; return { rev: parseRevHist(a).map(r => [r[0], yi(r[1])]), fin: parseFinHist(b).map(r => [r[0], ...r.slice(1, 5).map(yi), r[5]]) }; });
 

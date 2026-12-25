@@ -41,14 +41,21 @@ jobs:
         env:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
           NODE_OPTIONS: --max-old-space-size=4096
-      # 後面的步驟就算失敗，已經抓到的歷史也要留下來
+      # 不合格就在這裡停下來，網站維持前一次的內容
+      - run: npm run verify
+      # 選用：有設定 NTFY_TOPIC 才會送手機推播（做法在網頁的「設定」）
+      - if: github.ref == 'refs/heads/main'
+        run: node scripts/notify.mjs
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          DD_ALERTS: ${{ secrets.DD_ALERTS }}
+          SITE_URL: ${{ vars.SITE_URL }}
+      # 前面的步驟就算失敗，已經抓到的歷史也要留下來
       - if: always() && steps.fetch.outcome != 'skipped'
         uses: actions/cache/save@v4
         with:
           path: cache
           key: data-${{ github.run_id }}-${{ github.run_attempt }}
-      # 不合格就在這裡停下來，網站維持前一次的內容
-      - run: npm run verify
       # 還沒開啟 Pages 時不算失敗，在摘要說明下一步
       - id: pages
         if: github.ref == 'refs/heads/main'
@@ -63,6 +70,11 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: web
+      - if: failure() && github.ref == 'refs/heads/main'
+        run: node scripts/notify.mjs --fail
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
   deploy:
     needs: data
     if: needs.data.outputs.publish == 'true'

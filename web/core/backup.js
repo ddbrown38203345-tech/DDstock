@@ -1,5 +1,6 @@
 // 備份與還原：只收認得的欄位，並逐項檢查格式，避免壞掉或惡意的備份檔弄壞畫面。
 import { cleanConds } from './screen.js';
+import { clean as cleanAlarm } from './alarm.js';
 export const ID = /^[\w.^=-]{1,12}$/;
 const num = v => Number.isFinite(+v) && +v > 0, str = (v, n) => String(v ?? '').slice(0, n), isObj = v => v && typeof v === 'object' && !Array.isArray(v), day = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
 const flat = (v, depth = 0) => typeof v === 'number' ? (Number.isFinite(v) ? v : 0) : typeof v === 'boolean' ? v : typeof v === 'string' ? (/^[\w.\- ]{0,40}$/.test(v) ? v : '') : Array.isArray(v) && depth < 2 ? v.slice(0, 60).map(x => flat(x, depth + 1)) : isObj(v) && depth < 2 ? Object.fromEntries(Object.entries(v).slice(0, 40).filter(([k]) => /^[\w.]{1,20}$/.test(k)).map(([k, x]) => [k, flat(x, depth + 1)])) : null;
@@ -18,7 +19,7 @@ const RULES = {
   skip: v => Array.isArray(v) ? v.map(String).filter(x => /^[\w.^=-]{1,12}\|\d{4}-\d{2}-\d{2}$/.test(x)).slice(-300) : null,
   wls: v => { const g = Array.isArray(v?.g) ? v.g.slice(0, 12).map(x => ({ n: str(x?.n, 12) || '自選', ids: ids(x?.ids) })) : []; return g.length ? { cur: Math.min(Math.max(0, Math.floor(+v.cur) || 0), g.length - 1), g } : null; },
   wl: v => ids(v), pos: v => Array.isArray(v) ? v.slice(0, 200).filter(p => ID.test(p?.id || '') && num(p.shares) && num(p.cost)).map(p => ({ id: p.id, shares: +p.shares, cost: +p.cost, stop: num(p.stop) ? +p.stop : null })) : null,
-  al: v => Array.isArray(v) ? v.slice(0, 100).filter(a => ID.test(a?.id || '') && ['up', 'dn'].includes(a.op) && num(a.p)).map(a => ({ id: a.id, op: a.op, p: +a.p, at: day(a.at) ? a.at : '' })) : null,
+  al: v => arr(v, 100, a => cleanAlarm(a, ID, day)), cal: v => isObj(v) ? { scope: ['mine', 'all', 'mk'].includes(v.scope) ? v.scope : 'all', off: Array.isArray(v.off) ? v.off.map(String).filter(x => /^[a-z]{2,8}$/.test(x)).slice(0, 10) : [] } : null,
   cap: v => num(v) ? +v : 0, hi: v => v ? 1 : 0, calc: v => isObj(v) ? { id: ID.test(v.id || '') ? v.id : '', name: str(v.name, 20), entry: +v.entry || '', stop: +v.stop || '', risk: +v.risk || 1, max: +v.max || 20 } : null,
   set: flat, watch: flat, scr: v => arr(v, 60, s => uid.test(s?.i || '') && s.n ? { i: s.i, n: text(s.n, 20), c: cleanConds(s.c), s: /^\w{1,8}$/.test(s.s || '') ? s.s : 'score', r: +s.r === 1 ? 1 : -1, th: /^\w{1,10}$/.test(s.th || '') ? s.th : 'mkt', d: day(s.d) ? s.d : '', u: stamp(s.u), ...dead(s) } : null), replay: v => isObj(v) ? { id: ID.test(v.id || '') ? v.id : '', date: day(v.date) ? v.date : '', price: num(v.price) ? +v.price : '' } : null,
 };

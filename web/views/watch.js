@@ -11,7 +11,7 @@ export default async function (box) {
   <div class="chips" id="gs" style="margin-top:14px"></div><div class="row" id="gt" style="margin-top:10px;gap:8px"></div>
   <form class="card row" id="add" style="margin-top:12px"><label for="ai" class="sr">股票代號或名稱</label><input id="ai" list="sl" placeholder="輸入代號或名稱加入這個群組" autocomplete="off" style="flex:1 1 200px"><datalist id="sl">${Object.values(by).filter(r => r.score != null).map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</datalist><button class="main">加入</button></form>
   <div id="out" style="margin-top:12px"></div>
-  <h2>到價提醒</h2><p class="mute">資料一天更新一次，所以是你打開網頁時用最新收盤價檢查，不會在盤中跳通知。要新增提醒，請到個股頁按「到價提醒」。</p><div id="al" style="margin-top:10px"></div>`;
+  <h2 id="alh">提醒</h2><p class="mute">每天收盤資料更新後檢查，打開網頁就會看到。要新增，請到個股頁按「設提醒」。想收到手機通知，到<a href="#set">設定</a>看做法。</p><div id="al" style="margin-top:10px"></div>`;
 
   const rowsOf = g => { const r = g.ids.map(id => by[id]).filter(Boolean), v = x => st.sort === 'act' ? ORDER[x.act] ?? 0 : x[st.sort] ?? -Infinity; return st.sort ? r.sort((a, b) => (v(a) - v(b)) * st.dir || 0) : r; };
   function draw() {
@@ -28,7 +28,7 @@ export default async function (box) {
     }
   }
   function drawAl() {
-    const A = alarms.all(); $('#al', box).innerHTML = !A.length ? '<p class="card">還沒有設定提醒。</p>' : `<div class="card scroll"><table><thead><tr><th>股票</th><th>條件</th><th>收盤</th><th>狀態</th><th></th></tr></thead><tbody>${A.map((a, i) => { const r = by[a.id], hit = alarms.hit(a, r?.c); return `<tr><td><a href="${go(a.id)}"><b>${esc(r?.name || a.id)}</b></a></td><td>${a.op === 'up' ? '漲到' : '跌到'} ${px(a.p)}</td><td class="num">${px(r?.c)}</td><td>${hit ? '<b class="serious">已到價</b>' : r ? `還差 ${Math.abs((a.p / r.c - 1) * 100).toFixed(1)}%` : '沒有資料'}</td><td><button data-ad="${i}">刪除</button></td></tr>`; }).join('')}</tbody></table></div>`;
+    const A = alarms.all(); $('#al', box).innerHTML = !A.length ? '<p class="card">還沒有設定提醒。</p>' : `<div class="card scroll"><table><thead><tr><th>股票</th><th>條件</th><th>收盤</th><th>狀態</th><th></th></tr></thead><tbody>${A.map((a, i) => { const r = by[a.id], hit = alarms.hit(a, r); return `<tr><td><a href="${go(a.id)}"><b>${esc(r?.name || a.id)}</b></a></td><td>${esc(alarms.say(a))}</td><td class="num">${px(r?.c)}</td><td>${hit ? `<b class="serious">已發生</b><br><small>${esc(alarms.now(a, r))}</small>` : r ? alarms.gap(a, r) : '沒有資料'}</td><td><button data-ad="${i}">刪除</button></td></tr>`; }).join('')}</tbody></table></div>`;
   }
   const ask = (label, value, fn) => { const f = document.createElement('form'); f.className = 'card row'; f.innerHTML = `<label for="nm" style="flex:1 1 200px">${label}<input id="nm" maxlength="12" value="${esc(value)}"></label><button class="main">存起來</button><button type="button">取消</button>`; $('#gt', box).replaceChildren(f); $('#nm', f).select(); f.onsubmit = e => { e.preventDefault(); const v = $('#nm', f).value.trim(); if (v) fn(v); draw(); }; $('button[type=button]', f).onclick = draw; };
   box.addEventListener('click', e => {

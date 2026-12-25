@@ -1,0 +1,17 @@
+// 提醒的判斷與說法。網頁和每天自動推播的程式共用，所以是純函式。
+// 提醒：{ id 代號, op 種類, p 數值, at 設定日 }；r 是總表的一列（c 收盤、chg 漲跌 %、vr 量比、d20 d60 d240 離均線 %）
+const MA = { 20: '月線', 60: '季線', 240: '年線' }, n = v => (+v).toLocaleString('en-US', { maximumFractionDigits: 2 });
+export const OPS = {
+  up: { name: '股價漲到', unit: '元', hit: (r, p) => r.c != null && r.c >= p, say: p => `漲到 ${n(p)}`, now: r => `收盤 ${n(r.c)}` },
+  dn: { name: '股價跌到', unit: '元', hit: (r, p) => r.c != null && r.c <= p, say: p => `跌到 ${n(p)}`, now: r => `收盤 ${n(r.c)}` },
+  pu: { name: '單日漲幅達到', unit: '%', v: 5, hit: (r, p) => r.chg != null && r.chg >= p, say: p => `單日漲 ${n(p)}% 以上`, now: r => `今天漲 ${n(r.chg)}%` },
+  pd: { name: '單日跌幅達到', unit: '%', v: 5, hit: (r, p) => r.chg != null && r.chg <= -p, say: p => `單日跌 ${n(p)}% 以上`, now: r => `今天跌 ${n(-r.chg)}%` },
+  vol: { name: '爆量：成交量是平常的', unit: '倍', v: 2, hit: (r, p) => r.vr != null && r.vr >= p, say: p => `成交量達平常 ${n(p)} 倍`, now: r => `今天的量是平常 ${n(r.vr)} 倍` },
+  ma: { name: '收盤跌破均線', unit: '日', v: 60, hit: (r, p) => r['d' + p] != null && r['d' + p] < 0, say: p => `跌破${MA[p]}`, now: (r, p) => `收盤低於${MA[p]} ${n(-r['d' + p])}%` },
+};
+export const hit = (a, r) => !!(r && Object.hasOwn(OPS, a.op) && OPS[a.op].hit(r, a.p));
+export const say = a => OPS[a.op]?.say(a.p) || '';
+export const now = (a, r) => OPS[a.op]?.now(r, a.p) || '';
+// 還差多少（只有價位型算得出來）
+export const gap = (a, r) => ['up', 'dn'].includes(a.op) && r?.c ? `還差 ${Math.abs((a.p / r.c - 1) * 100).toFixed(1)}%` : '還沒發生';
+export const clean = (a, ID, day) => ID.test(a?.id || '') && Object.hasOwn(OPS, a.op) && Number.isFinite(+a.p) && +a.p > 0 && (a.op !== 'ma' || MA[+a.p]) ? { id: a.id, op: a.op, p: +a.p, at: day(a.at) ? a.at : '' } : null;

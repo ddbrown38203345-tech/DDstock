@@ -2,6 +2,6 @@
 import { $ } from '../util.js';
 import { install } from '../pwa.js';
 export default function (box) {
-  box.innerHTML = `<h1>更多</h1><div class="links" style="margin-top:14px">${[['us', '美股', '國際指數、追蹤的美股和技術燈號'], ['check', '這些判斷準不準', '用二十多年歷史檢驗紅綠燈、徵兆和機率'], ['gloss', '名詞解釋', 'KD、乖離率、融資、移動停利等，用白話說明'], ['set', '設定與備份', '漲跌顏色、備份還原自選與持股、清除資料'], ['about', '關於', '資料來源與授權、方法出處、隱私、免責聲明']].map(([k, t, d]) => `<a href="#${k}"><b>${t}</b><small>${d}</small></a>`).join('')}</div><div id="ins" style="margin-top:14px"></div>`;
+  box.innerHTML = `<h1>更多</h1><div class="links" style="margin-top:14px">${[['cal', '行事曆', '除權息、法說會、股東會、處置、期貨結算與休市'], ['us', '美股', '國際指數、追蹤的美股和技術燈號'], ['check', '這些判斷準不準', '用二十多年歷史檢驗紅綠燈、徵兆和機率'], ['gloss', '名詞解釋', 'KD、乖離率、融資、移動停利等，用白話說明'], ['set', '設定與備份', '漲跌顏色、備份還原自選與持股、清除資料'], ['about', '關於', '資料來源與授權、方法出處、隱私、免責聲明']].map(([k, t, d]) => `<a href="#${k}"><b>${t}</b><small>${d}</small></a>`).join('')}</div><div id="ins" style="margin-top:14px"></div>`;
   return install($('#ins', box));
 }

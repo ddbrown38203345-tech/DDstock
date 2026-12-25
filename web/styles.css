@@ -73,6 +73,12 @@ details>summary{cursor:pointer;padding:10px 0;min-height:44px}
 .rules{display:grid;gap:16px 24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}.rules label{color:var(--ink);font-size:16px;margin-bottom:4px}.rules input{max-width:120px}.kpis.in>*{background:var(--card2)}
 dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;border:1px solid #4a4a4a;border-radius:var(--r);background:var(--card);color:var(--ink);padding:18px}dialog::backdrop{background:#000b}dialog .slide{margin-inline:-18px;padding-inline:18px}
 
+code{background:var(--box2,#262626);padding:2px 6px;border-radius:6px;overflow-wrap:anywhere;font-size:.92em}
+/* ── 行事曆與新聞 ── */
+.days{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-top:14px;align-items:start}.days h3{display:flex;justify-content:space-between;align-items:baseline}.days ul,.next,.news{list-style:none;margin:6px 0 0;padding:0}.days li{padding:6px 0;overflow-wrap:anywhere}
+.next li{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;padding:8px 0;align-items:baseline;border-bottom:1px solid var(--line)}.next li:last-child,.news li:last-child{border:0}.next b{white-space:nowrap}.next b small{display:block;font-weight:400}.news li{padding:10px 0;border-bottom:1px solid var(--line)}.news small{display:block}
+.kv2{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:10px 16px}.kv2 dt{font-weight:600}.kv2 dd{margin:0;color:var(--mute)}
+
 /* ── 選股條件 ── */
 .conds{list-style:none;margin:8px 0 0;padding:0}.conds li{display:grid;grid-template-columns:minmax(0,1fr) auto 92px auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.conds li:last-child{border:0}.conds small{display:block}.cv{display:flex;gap:6px;align-items:center}.cv select{width:auto;padding:0 6px}.cv input{width:84px}.cl{text-align:right;color:var(--mute);font-size:14px}
 .pickf{display:grid;gap:8px;margin-top:8px}.pickf button{display:grid;justify-items:start;justify-content:start;text-align:left;white-space:normal;padding:10px 14px;gap:0}
