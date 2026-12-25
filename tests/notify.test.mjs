@@ -5,7 +5,8 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { hit, say, now, clean, gap, refit } from '../web/core/alarm.js';
+import { hit, say, now, clean, gap, refit, refitMemo } from '../web/core/alarm.js';
+import { merge } from '../web/core/merge.js';
 import { ID } from '../web/core/backup.js';
 import { decide, parseAlerts } from '../scripts/notify.mjs';
 
@@ -32,4 +33,9 @@ test('設好停損之後股票才分割或減資：價位換算成現在的股�
   assert.equal(refit(160, '2026-01-05', r, '2026-06-17'), 160, '分割日還沒到'); assert.equal(refit(8, '2026-01-05', { c: 18.4, sp: [['2026-11-05', 1.8449]] }, on), 14.76, '減資');
   const m = { asOf: on, light: { level: 2, name: '黃燈', title: '', max: 60, since: 5, score: 50 }, signals: [], index: { close: 1, chg: 0 } }, st = [{ id: '0050', p: 160, at: '2026-01-05' }], al = [{ id: '0050', op: 'dn', p: 160, at: '2026-01-05' }, { id: '0050', op: 'pd', p: 5, at: '2026-01-05' }];
   assert.equal(decide({ market: m, rows: [r], st, al }).out.length, 1, '只有每天的燈號'); assert.equal(decide({ market: m, rows: [{ ...r, c: 39 }], st, al }).out.length, 3); assert.equal(parseAlerts(JSON.stringify({ st: [{ id: '0050', p: 160, at: '2026-01-05' }] })).st[0].at, '2026-01-05');
+});
+test('分割後自動換算的停損，不會蓋掉使用者在別台較晚改的', () => {
+  const r = { c: 40, sp: [['2026-06-18', 0.25]] }, on = '2026-12-25', at = d => Date.parse(d + 'T10:00:00+08:00'), old = { stop: 160, target: 300, why: '看好', u: at('2026-01-05') }, auto = refitMemo(old, r, on), S = (m, t) => ({ data: { memo: { 2327: m } }, t: { memo: t } });
+  assert.deepEqual([auto.stop, auto.target, auto.why], [40, 75, '看好']); assert.equal(refitMemo(auto, r, on), auto, '不會再換算第二次'); assert.equal(refitMemo(old, r, '2026-06-01'), old, '分割日還沒到');
+  const edit = { stop: 45, target: 90, why: '改過', u: at('2026-07-01') }; assert.equal(merge(S(auto, at(on)), S(edit, at('2026-07-01'))).out.data.memo[2327].stop, 45, '分割後改的算新'); assert.equal(merge(S(auto, at(on)), S(old, at('2026-01-05'))).out.data.memo[2327].stop, 40, '別台還是舊的就一起換算');
 });

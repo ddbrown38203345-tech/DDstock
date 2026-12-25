@@ -18,6 +18,11 @@ export function refit(p, at, r, today = new Date(Date.now() + 288e5).toISOString
   const ev = at ? (r?.sp || []).filter(e => e[0] > at && e[0] <= today) : [], k = ev.reduce((x, e) => x * e[1], 1), far = v => Math.abs(Math.log(v / r.c)); if (!(p > 0) || Math.abs(k - 1) < 1e-6) return p;
   return ev.every(e => Date.parse(e[0]) - Date.parse(at) <= 12 * 864e5) && r.c > 0 && far(p) < far(p * k) ? p : Math.round(p * k * 100) / 100;
 }
+// 個股計畫的停損和目標。修改時間記成分割那天：使用者之後在別台改的才算比較新，不會被自動換算蓋掉
+export function refitMemo(m, r, today = new Date(Date.now() + 288e5).toISOString().slice(0, 10)) {
+  const at = m.u ? new Date(m.u + 288e5).toISOString().slice(0, 10) : '', stop = refit(m.stop, at, r, today), target = refit(m.target, at, r, today);
+  return stop === m.stop && target === m.target ? m : { ...m, stop, target, u: Date.parse(r.sp.filter(e => e[0] <= today).at(-1)[0] + 'T00:00:00+08:00') };
+}
 export const isPrice = a => a.op === 'up' || a.op === 'dn';
 // 還差多少（只有價位型算得出來）
 export const gap = (a, r) => ['up', 'dn'].includes(a.op) && r?.c ? `還差 ${Math.abs((a.p / r.c - 1) * 100).toFixed(1)}%` : '還沒發生';

@@ -10,20 +10,22 @@ import { claudeStore } from './core/claude.js';
 // kind：off 還沒設定、wait 確認中、out 沒登入、in 已登入。ask：第一次連結時兩邊各有多少資料
 export const S = { kind: 'off', who: null, at: 0, err: '', ask: null, busy: false, claude: false };
 const subs = new Set(), tell = () => { for (const f of [...subs]) f(S); }; export const watch = f => { subs.add(f); f(S); return () => subs.delete(f); };
-let P = null, timer = 0, going = null, dirty = false;
+let P = null, timer = 0, going = null, dirty = false, miss = 0;
 export const conf = () => { const own = store.get('cloud', null); return ready(CLOUD) ? CLOUD : ready(own) ? own : null; };
 export const home = () => location.origin + location.pathname.replace(/index\.html$/, '');
 const rand = n => [...crypto.getRandomValues(new Uint8Array(n))].map(v => v.toString(16).padStart(2, '0')).join('');
 
 // ── 同步 ──
 const later = ms => { clearTimeout(timer); timer = setTimeout(() => { timer = 0; run(); }, ms); };
+// 連不上，或別台正在同步（關掉到一半的頁面最多會占住 30 秒）：5 秒後再試，還是不行就越隔越久，最久一分鐘
+const again = () => later(Math.min(6e4, 5e3 * 2 ** miss++));
 export function run(choice) {
   if (S.kind !== 'in' || !P) return Promise.resolve(); if (going) { dirty = true; return going; } clearTimeout(timer); timer = 0; S.busy = true; S.err = ''; tell(); const me = S.who.uid;
   going = (async () => {
     try {
       const r = await syncOnce({ store, P, uid: me, choice: choice || (S.claude && !store.get('sync', null) ? 'both' : undefined) }); if (S.who?.uid !== me) return; if (r.state === 'gone') return quit('雲端那份已經在別的裝置刪除，這台停止同步。這台的資料都還在。', true);
-      S.ask = r.state === 'ask' ? { here: r.here, there: r.there } : null; if (r.state === 'ok') S.at = Date.now(); if (r.more) dirty = true; if (r.down.length) dispatchEvent(new CustomEvent('dd:synced', { detail: r.down }));
-    } catch (e) { console.warn('同步沒有完成：', e.message); if (e.out) quit(e.message); else { S.err = e.message; if (e.net) later(6e4); } }
+      S.ask = r.state === 'ask' ? { here: r.here, there: r.there } : null; if (r.state === 'ok') { S.at = Date.now(); miss = 0; } if (r.more) dirty = true; if (r.down.length) dispatchEvent(new CustomEvent('dd:synced', { detail: r.down }));
+    } catch (e) { console.warn('同步沒有完成：', e.message); if (e.out) quit(e.message); else { S.err = e.message; if (e.net) again(); } }
     finally { going = null; S.busy = false; tell(); if (dirty) { dirty = false; later(1500); } }
   })();
   return going;

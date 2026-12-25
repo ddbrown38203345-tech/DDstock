@@ -75,7 +75,7 @@ export const alarms = { all: () => store.get('al', []), add(a) { return store.se
 // 分割或減資之前設的停損、目標與提醒價位，換算成現在的股數。by：{ 代號: { name, sp, c } }
 export function refit(by) {
   const hit = new Set(), al = alarms.all().map(a => { const p = A.isPrice(a) ? A.refit(a.p, a.at, by[a.id]) : a.p; if (p === a.p) return a; hit.add(a.id); return { ...a, p, at: by[a.id].sp.at(-1)[0] }; }), memo = store.get('memo', {});
-  for (const [id, m] of Object.entries(memo)) { const at = m.u ? new Date(m.u + 288e5).toISOString().slice(0, 10) : '', stop = A.refit(m.stop, at, by[id]), target = A.refit(m.target, at, by[id]); if (stop !== m.stop || target !== m.target) { hit.add(id); memo[id] = { ...m, stop, target, u: Date.now() }; } }
+  for (const [id, m] of Object.entries(memo)) { const x = A.refitMemo(m, by[id]); if (x !== m) { hit.add(id); memo[id] = x; } }
   if (!hit.size) return; store.set('al', [...new Map(al.map(a => [`${a.id}|${a.op}|${a.p}`, a])).values()]); store.set('memo', memo); toast(`${[...hit].map(id => by[id].name || id).join('、')}分割或減資過，你設的停損和提醒價位已經換算好`);
 }
 // 從哪一份清單點進來的，讓個股頁可以切換上一檔、下一檔

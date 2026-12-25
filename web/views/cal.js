@@ -21,11 +21,13 @@ export default async function (box) {
   <h2>新股申購抽籤</h2><div class="card"><p>抽籤日期沒有可以自動取得的開放資料，請直接看證交所的公告。</p><p style="margin-top:10px"><a class="btn" href="https://www.twse.com.tw/zh/announcement/public.html" target="_blank" rel="noopener">看證交所申購公告</a></p></div>
   <p class="mute" style="margin-top:14px">除權息、股東會、停止融券和處置來自證交所與櫃買的公開資料。法說會從每天的重大訊息整理，只收得到公司有公告的場次，可能不完整。以公司公告為準。</p>`;
   function draw() {
-    store.set('cal', st); const base = live.filter(e => st.scope === 'all' || !e[2] || (st.scope === 'mine' && ids.has(e[2]))), v = base.filter(e => !st.off.includes(e[1])), far = new Date(Date.parse(today()) + 45 * 864e5).toISOString().slice(0, 10), soon = v.filter(e => e[0] <= far), late = v.filter(e => e[0] > far);
+    const base = live.filter(e => st.scope === 'all' || !e[2] || (st.scope === 'mine' && ids.has(e[2]))), v = base.filter(e => !st.off.includes(e[1])), far = new Date(Date.parse(today()) + 45 * 864e5).toISOString().slice(0, 10), soon = v.filter(e => e[0] <= far), late = v.filter(e => e[0] > far);
     const grid = a => { const by = {}; for (const e of a) (by[e[0]] ??= []).push(e); return `<h2 class="sr">日期</h2><div class="days">${Object.entries(by).map(([d, l]) => { const x = day(d); return `<section class="card"><h3>${x.date}<small>${x.when}</small></h3><ul>${l.map(e => line(e, C)).join('')}</ul></section>`; }).join('')}</div>`; };
     for (const b of $('#sc', box).children) b.setAttribute('aria-pressed', b.dataset.s === st.scope); $('#kd', box).innerHTML = Object.entries(C.kinds).map(([k, t]) => { const c = base.filter(e => e[1] === k).length; return `<button data-k="${k}" aria-pressed="${!st.off.includes(k)}" ${c ? '' : 'disabled'}>${esc(t)} ${c}</button>`; }).join('');
     $('#out', box).innerHTML = `${st.scope === 'mine' && !ids.size ? '<div class="card" style="margin-top:14px"><p>還沒有自選或持股，下面先列出大盤的重要日子。加入股票後，它們的除權息和法說會就會出現在這裡。</p></div>' : ''}${soon.length ? grid(soon) : '<p class="card" style="margin-top:14px">這個條件下，45 天內沒有事件。</p>'}${late.length ? `<details><summary>45 天之後還有 ${late.length} 件</summary>${grid(late)}</details>` : ''}`;
   }
-  $('#sc', box).onclick = e => { const s = e.target.dataset?.s; if (s) { st.scope = s; draw(); } }; $('#kd', box).onclick = e => { const k = e.target.closest('button')?.dataset.k; if (k) { st.off = st.off.includes(k) ? st.off.filter(x => x !== k) : [...st.off, k]; draw(); $(`[data-k="${k}"]`, box)?.focus(); } };
+  // 按過才存：光是打開這頁就存，會用預設值蓋掉別台設好的
+  const keep = () => { store.set('cal', st); draw(); };
+  $('#sc', box).onclick = e => { const s = e.target.dataset?.s; if (s) { st.scope = s; keep(); } }; $('#kd', box).onclick = e => { const k = e.target.closest('button')?.dataset.k; if (k) { st.off = st.off.includes(k) ? st.off.filter(x => x !== k) : [...st.off, k]; keep(); $(`[data-k="${k}"]`, box)?.focus(); } };
   draw();
 }
