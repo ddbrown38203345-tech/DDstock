@@ -35,8 +35,8 @@ addEventListener('hashchange', () => { route(); $('#view').focus({ preventScroll
 // 頂端提示：示意資料 > 離線 > 有新資料 > 資料過舊 > 快照
 let info = null, fresh = false, stale = false;
 function notice() {
-  const e = $('#notice'); let t = '', b = null; const days = info ? (Date.now() - Date.parse(info.asOf + 'T14:00:00+08:00')) / 864e5 : 0;
-  if (info?.demo) t = '目前顯示的是示意資料（亂數產生），不是真實行情。'; else if (!navigator.onLine) t = `目前沒有網路，顯示的是${info ? ` ${info.asOf} ` : ''}存下來的資料。`; else if (fresh) { t = '有新的資料。'; b = ['載入', () => location.reload()]; } else if (stale) { t = '已從雲端帶回其他裝置的修改。'; b = ['更新畫面', () => route()]; } else if (info && days > 5 && !PACK) t = `資料停在 ${info.asOf}，已經超過 5 天沒有更新，請先不要拿來判斷進出。`; else if (!KEPT && cloud.S.kind !== 'in') t = '這個瀏覽器不允許儲存，關掉頁面後，自選和持股紀錄會不見。'; else if (PACK) t = `這是 ${info?.asOf || ''} 收盤的快照，只收追蹤名單的股票，不會自動更新。`;
+  const e = $('#notice'); let t = '', b = null; const old = info && (Date.now() - Date.parse(info.asOf + 'T14:00:00+08:00')) / 864e5 > 5 && !(new Date(Date.now() + 288e5).toISOString().slice(0, 10) < info.nextOpen); // 連假還沒開市不算過舊
+  if (info?.demo) t = '目前顯示的是示意資料（亂數產生），不是真實行情。'; else if (!navigator.onLine) t = `目前沒有網路，顯示的是${info ? ` ${info.asOf} ` : ''}存下來的資料。`; else if (fresh) { t = '有新的資料。'; b = ['載入', () => location.reload()]; } else if (stale) { t = '已從雲端帶回其他裝置的修改。'; b = ['更新畫面', () => route()]; } else if (old) t = PACK ? `這份快照停在 ${info.asOf}，已經超過 5 天，而且不會自動更新，請先不要拿來判斷進出。` : `資料停在 ${info.asOf}，已經超過 5 天沒有更新，請先不要拿來判斷進出。`; else if (!KEPT && cloud.S.kind !== 'in') t = '這個瀏覽器不允許儲存，關掉頁面後，自選和持股紀錄會不見。'; else if (PACK) t = `這是 ${info?.asOf || ''} 收盤的快照，只收追蹤名單的股票，不會自動更新。`;
   e.hidden = !t; e.textContent = t; if (b) { const x = document.createElement('button'); x.textContent = b[0]; x.onclick = b[1]; e.append(x); }
 }
 addEventListener('online', notice); addEventListener('offline', notice);
