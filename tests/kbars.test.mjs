@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { pack, unpack, adjust, exDays, resample, roll, padLeft, byDate, carry, indexOf, slotOf, periodKey, dayNo, dayStr, later, asNow, epsNow, alignChip } from '../web/core/kbars.js';
+import { pack, unpack, adjust, exDays, resample, roll, padLeft, byDate, carry, indexOf, slotOf, periodKey, dayNo, dayStr, later, asNow, epsNow, moves, alignChip } from '../web/core/kbars.js';
 import { boll, bias, williams, obv, dmi, drawdown, sma, ema, macd } from '../web/core/indicators.js';
 import { walk, rng, weekdaysBack } from '../lib/demo.mjs';
 const tick = b => b.map(r => [r[0], ...r.slice(1, 5).map(v => Math.round(v * 100) / 100), Math.round(r[5] / 1000) * 1000]);
@@ -38,4 +38,11 @@ test('分割過的股票：以前的法人張數和每股盈餘換算成現在�
   const sp = [['2025-08-14', 0.25]], bars = [['2025-08-01', 1, 1, 1, 1, 1], ['2025-08-20', 1, 1, 1, 1, 1], ['2025-08-21', 1, 1, 1, 1, 1]]; assert.deepEqual(alignChip(bars, [['2025-08-01', 100], ['2025-08-20', 100], ['2025-08-21', null]], false, 1, sp), [[400, 100, null]]); assert.deepEqual(alignChip(bars, [['2025-08-01', 100]], true, 1), [[100, null, null]]);
   // 淨利 50、舊股數 5 → 每股 10 元；現在 20 股。第二季的財報已經用新股數算
   const q = [[20251, 0, 0, 0, 50, 10], [20252, 0, 0, 0, 60, 3], [20253, 0, 0, 0, 40, 2], [20244, 0, 0, 0, -10, -2]]; assert.deepEqual(epsNow(q, sp, 20).map(r => r[5]), [2.5, 3, 2, -0.5]); assert.deepEqual(epsNow(q, [], 20), q); assert.equal(epsNow([[20251, 0, 0, 0, 50, null]], sp, 20)[0][5], null); assert.equal(epsNow([[20251, 0, 0, 0, null, 10]], sp, null)[0][5], 2.5, '沒有股數可以比就照分割換算');
+});
+test('配股兩成以上也要換算每股盈餘，不然會像獲利突然腰斬；小額配股照公布的', () => {
+  const div = [['2025-08-01', 1, 0.1], ['2026-09-02', 0, 1.9828], ['2025-09-03', 0, 0.25]]; assert.deepEqual(moves([['2025-09-01', 0.8]], div).map(e => [e[0], +e[1].toFixed(4)]), [['2025-09-01', 0.8], ['2026-09-02', 0.3353]], '小額不算；和分割同一件事的不重複'); assert.deepEqual(moves(null, null), []);
+  // 緯穎 2026 年：第一、二季用舊股數，第三季（配股後）用新股數。億元與億股
+  const q = [[20261, 0, 0, 0, 141.1, 75.95], [20262, 0, 0, 0, 149.7, 80.43], [20263, 0, 0, 0, 233.6, 41.46]], r = epsNow(q, moves([], div), 5.58).map(x => x[5]); assert.deepEqual(r, [25.46, 26.96, 41.46]); assert.ok(Math.abs(r.reduce((a, b) => a + b) - 94.04) < 0.3, '加起來接近官方的累計 94.04 元');
+  // 第二季財報在 8 月公布，7 月的配股已經算進去；隔年又配一次，只換算後面那次。股數 10 → 12.5 → 15.625
+  assert.deepEqual(epsNow([[20251, 0, 0, 0, 100, 10], [20252, 0, 0, 0, 100, 8], [20262, 0, 0, 0, 100, 6.4]], [['2025-07-15', 0.8], ['2026-07-15', 0.8]], 15.625).map(x => x[5]), [6.4, 6.4, 6.4]);
 });

@@ -15,3 +15,5 @@ export function parseFinHist(rows) {
   const m = {}; for (const r of rows) { const y = +r.date.slice(0, 4), q = +r.date.slice(5, 7) / 3; (m[y * 10 + q] ??= {})[r.type] = r.value; }
   return Object.entries(m).map(([k, v]) => [+k, v.Revenue ?? null, v.GrossProfit ?? null, v.OperatingIncome ?? null, v.EquityAttributableToOwnersOfParent ?? v.IncomeAfterTaxes ?? v.IncomeAfterTax ?? null, v.EPS ?? null]).filter(r => r[5] != null || r[1] != null).sort((a, b) => a[0] - b[0]);
 }
+// 銀行的單季損益沒有「營收」這一欄，用那三個月的月營收加起來補（和官方公布的累計相同）。兩邊單位要一樣
+export const withRev = (q, rev) => { const m = new Map(rev); return q.map(r => { const v = [2, 1, 0].map(i => m.get(Math.floor(r[0] / 10) * 100 + r[0] % 10 * 3 - i)); return r[1] == null && v.every(x => x > 0) ? [r[0], v[0] + v[1] + v[2], ...r.slice(2)] : r; }); };

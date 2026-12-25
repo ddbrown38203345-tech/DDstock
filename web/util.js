@@ -5,7 +5,7 @@ import { LOCKED, open } from './lock.js';
 import { ID } from './core/backup.js';
 import * as A from './core/alarm.js';
 import { syncable } from './core/merge.js';
-import { fmURL, parseInstStock, parseMarginHist, parseRevHist, parseFinHist } from './core/finmind.js';
+import { fmURL, parseInstStock, parseMarginHist, parseRevHist, parseFinHist, withRev } from './core/finmind.js';
 
 export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -94,7 +94,7 @@ async function day(kind, id, asOf, fn) {
 // 個股新聞：FinMind 一次給一天，所以查最近幾天要分幾次
 export const newsLive = (id, asOf) => day('n', id, new Date().toISOString().slice(0, 10), async () => { const days = Array.from({ length: 5 }, (_, i) => ago(new Date(Date.now() + 288e5).toISOString().slice(0, 10), i)), r = await Promise.all(days.map(d => fm('TaiwanStockNews', id, d).catch(() => null))); if (r.every(x => !x)) throw new Error('查不到'); const seen = new Set(); return r.flatMap(x => x || []).filter(x => /^https?:\/\//.test(x.link || '') && x.title && !seen.has(x.title) && seen.add(x.title)).sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 30).map(x => ({ d: String(x.date).slice(0, 16), t: String(x.title).slice(0, 140), s: String(x.source || '').slice(0, 30), h: x.link })); });
 export const chipLive = async (id, bars, asOf, sp) => { const r = await day('c', id, asOf, async () => { const from = ago(asOf, 560), [a, b] = await Promise.all([fm('TaiwanStockInstitutionalInvestorsBuySell', id, from), fm('TaiwanStockMarginPurchaseShortSale', id, from)]); return { inst: parseInstStock(a), mg: parseMarginHist(b) }; }); if (!r?.inst?.length) return null; const i = alignChip(bars, r.inst, true, 3, sp), m = alignChip(bars, r.mg, false, 2, sp), lots = (a, k = 1000) => a.map(v => v == null ? null : Math.round(v / k)); return { last: r.inst.at(-1)[0], ...(i ? { f: lots(i[0]), t: lots(i[1]), d: lots(i[2]) } : {}), ...(m ? { m: lots(m[0], 1), sh: lots(m[1], 1) } : {}) }; };
-export const finLive = (id, asOf) => day('f', id, asOf, async () => { const [a, b] = await Promise.all([fm('TaiwanStockMonthRevenue', id, ago(asOf, 1900)), fm('TaiwanStockFinancialStatements', id, ago(asOf, 2000))]), yi = v => v == null ? null : Math.round(v / 1e6) / 100; return { rev: parseRevHist(a).map(r => [r[0], yi(r[1])]), fin: parseFinHist(b).map(r => [r[0], ...r.slice(1, 5).map(yi), r[5]]) }; });
+export const finLive = (id, asOf) => day('f', id, asOf, async () => { const [a, b] = await Promise.all([fm('TaiwanStockMonthRevenue', id, ago(asOf, 1900)), fm('TaiwanStockFinancialStatements', id, ago(asOf, 2000))]), yi = v => v == null ? null : Math.round(v / 1e6) / 100; const rev = parseRevHist(a); return { rev: rev.map(r => [r[0], yi(r[1])]), fin: withRev(parseFinHist(b), rev).map(r => [r[0], ...r.slice(1, 5).map(yi), r[5]]) }; });
 
 // ── 小工具 ──
 let timer; export function toast(t) { $('#toast')?.remove(); clearTimeout(timer); const e = document.createElement('div'); e.id = 'toast'; e.setAttribute('role', 'status'); e.textContent = t; document.body.append(e); timer = setTimeout(() => e.remove(), 3200); }

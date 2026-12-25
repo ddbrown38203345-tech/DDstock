@@ -32,8 +32,15 @@ export function unpack(k) {
 }
 // 分割與減資（sp：[[日期, 價格變成幾倍], …]）：d 這天之後還會變成幾倍。K 線裡的價格已經換算成現在的股數，除以這個數就是當天實際成交的價格
 export const later = (sp, d) => (sp || []).reduce((k, e) => e[0] > d ? k * e[1] : k, 1);
-// 分割或減資之前的每股盈餘換算成現在的股數。財報有時已經自己回頭調整過，用「淨利 ÷ 每股盈餘」得到的股數判斷。q：[[年*10+季, 營收, 毛利, 營業利益, 淨利, 每股盈餘], …]；shares 的單位和淨利相同
-export const epsNow = (q, sp, shares) => !sp?.length ? q : q.map(r => { const k = later(sp, `${Math.floor(r[0] / 10)}-${String(r[0] % 10 * 3).padStart(2, '0')}-31`), sh = r[4] / r[5]; return k === 1 || !r[5] || sh > 0 && shares > 0 && Math.abs(Math.log(sh / shares)) < Math.abs(Math.log(sh / k / shares)) ? r : [...r.slice(0, 5), Math.round(r[5] * k * 100) / 100]; });
+// 會讓每股盈餘不能直接比較的股數變動：分割、減資，加上每股配 min 股以上的配股（配很多時效果和分割一樣）。div：[[日期, 現金, 每股配幾股, …], …]
+export const moves = (sp, div, min = 0.2) => [...(sp || []), ...(div || []).filter(d => d[2] > 0 && d[2] >= min && !(sp || []).some(s => Math.abs(dayNo(s[0]) - dayNo(d[0])) < 15)).map(d => [d[0], 1 / (1 + d[2])])];
+// r 那一季的每股盈餘換算成現在的股數要乘幾倍。股數變動之後才公布的財報（季底後約 100 天內）可能已經自己調整過，所以用「淨利 ÷ 每股盈餘」得到的股數判斷，哪個倍數換算後最接近現在就用哪個
+// r：[年*10+季, 營收, 毛利, 營業利益, 淨利, 每股盈餘]；ev：[[日期, 價格變成幾倍], …]；shares 的單位和淨利相同
+export const epsK = (r, ev, shares) => {
+  const m = `${Math.floor(r[0] / 10)}-${String(r[0] % 10 * 3).padStart(2, '0')}-`, k = later(ev, m + '31'), sh = r[4] / r[5]; if (k === 1 || !r[5]) return 1;
+  const far = x => Math.abs(Math.log(sh / x / shares)); return sh > 0 && shares > 0 ? [k, later(ev, dayStr(dayNo(m + '28') + 102)), 1].reduce((a, b) => far(b) < far(a) ? b : a) : k;
+};
+export const epsNow = (q, ev, shares) => q.map(r => { const k = epsK(r, ev, shares); return k === 1 ? r : [...r.slice(0, 5), Math.round(r[5] * k * 100) / 100]; });
 // 使用者填的買進價可能是分割前的原價，也可能已經換算過：和那天的收盤比，接近哪個就是哪個。回傳換算成現在的股數要乘上的倍數
 export function asNow(K, d, p) { const k = later(K?.sp, d); if (k === 1 || !(p > 0)) return 1; const c = K.bars.find(b => b[0] >= d)?.[4]; return c > 0 && Math.abs(Math.log(p * k / c)) < Math.abs(Math.log(p / c)) ? k : 1; }
 // 還原權息：把過去的價格依配息配股往下調，報酬率才連續

@@ -5,7 +5,7 @@ import { bars, bars as bars_ } from '../charts.js';
 import { probs, warnBox, checks, scores, rowsTable, jumpBar, jump, modeSwitch, easyNote } from './parts.js';
 import { isCyclic } from '../core/stock.js';
 import { missing } from '../core/ledger.js';
-import { epsNow } from '../core/kbars.js';
+import { epsNow, moves } from '../core/kbars.js';
 import { mine } from '../book.js';
 import { line, day } from './cal.js';
 import { txForm, planForm, noteForm } from './forms.js';
@@ -31,9 +31,9 @@ ${a.reasons.chip.map(r => '- ' + r[1]).join('\n')}${s.warn.length ? '\n' + s.war
 const ym = v => `${Math.floor(v / 100)}/${String(v % 100).padStart(2, '0')}`, yq = v => `${Math.floor(v / 10)} Q${v % 10}`;
 
 // 月營收與單季獲利的歷史圖
-function fundCharts(el, s, sp = []) {
-  const rev = s.rev.map((r, i, a) => { const p = a.find(x => x[0] === r[0] - 100)?.[1]; return [r[0], r[1], p > 0 ? (r[1] / p - 1) * 100 : null]; }).slice(-36), fin = s.fin.slice(-16), cut = fin.length && sp.some(e => +e[0].slice(0, 4) * 10 + Math.ceil(+e[0].slice(5, 7) / 3) > fin[0][0]);
-  el.innerHTML = `${rev.length > 3 ? `<h3>每月營收（億元）</h3><div class="row"><small>紅色是比去年同月多，綠色是比去年同月少，灰色是沒有去年可以比</small></div><div data-c="rev"></div>` : ''}${fin.length > 1 ? `<h3 style="margin-top:14px">單季每股盈餘（元）</h3>${cut ? '<small>這檔分割或減資過，以前的每股盈餘已換算成現在的股數。</small>' : ''}<div data-c="eps"></div><details><summary>看每一季的數字</summary><div class="scroll"><table><thead><tr><th>季</th><th>營收（億）</th><th>毛利率</th><th>營益率</th><th>淨利（億）</th><th>EPS</th></tr></thead><tbody>${[...fin].reverse().map(r => `<tr><td>${yq(r[0])}</td><td class="num">${n(r[1], 1)}</td><td class="num">${r[1] && r[2] != null ? n(r[2] / r[1] * 100, 1) + '%' : '—'}</td><td class="num">${r[1] && r[3] != null ? n(r[3] / r[1] * 100, 1) + '%' : '—'}</td><td class="num ${cls(r[4])}">${n(r[4], 1)}</td><td class="num ${cls(r[5])}">${n(r[5], 2)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}${rev.length <= 3 && fin.length <= 1 ? '<p class="mute">這檔還沒有多年的財報歷史。</p>' : ''}`;
+function fundCharts(el, s, ev) {
+  const rev = s.rev.map((r, i, a) => { const p = a.find(x => x[0] === r[0] - 100)?.[1]; return [r[0], r[1], p > 0 ? (r[1] / p - 1) * 100 : null]; }).slice(-36), fin = s.fin.slice(-16), cut = fin.length && ev.some(e => +e[0].slice(0, 4) * 10 + Math.ceil(+e[0].slice(5, 7) / 3) > fin[0][0]);
+  el.innerHTML = `${rev.length > 3 ? `<h3>每月營收（億元）</h3><div class="row"><small>紅色是比去年同月多，綠色是比去年同月少，灰色是沒有去年可以比</small></div><div data-c="rev"></div>` : ''}${fin.length > 1 ? `<h3 style="margin-top:14px">單季每股盈餘（元）</h3>${cut ? '<small>這檔分割、減資或大量配股過，以前的每股盈餘已換算成現在的股數，會和當時公布的不同。</small>' : ''}<div data-c="eps"></div><details><summary>看每一季的數字</summary><div class="scroll"><table><thead><tr><th>季</th><th>營收（億）</th><th>毛利率</th><th>營益率</th><th>淨利（億）</th><th>EPS</th></tr></thead><tbody>${[...fin].reverse().map(r => `<tr><td>${yq(r[0])}</td><td class="num">${n(r[1], 1)}</td><td class="num">${r[1] && r[2] != null ? n(r[2] / r[1] * 100, 1) + '%' : '—'}</td><td class="num">${r[1] && r[3] != null ? n(r[3] / r[1] * 100, 1) + '%' : '—'}</td><td class="num ${cls(r[4])}">${n(r[4], 1)}</td><td class="num ${cls(r[5])}">${n(r[5], 2)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}${rev.length <= 3 && fin.length <= 1 ? '<p class="mute">這檔還沒有多年的財報歷史。</p>' : ''}`;
   const a = $('[data-c=rev]', el), b = $('[data-c=eps]', el);
   if (a) bars(a, rev, { h: 170, label: '每月營收長條圖', x: r => ym(r[0]), color: r => r[2] == null ? '#777' : r[2] >= 0 ? 'var(--up)' : 'var(--dn)', tip: r => `<b>${n(r[1], 1)} 億</b>　${ym(r[0])}　年增 ${pc(r[2])}` });
   if (b) bars(b, fin.map(r => [r[0], r[5], r]), { h: 150, label: '單季每股盈餘長條圖', x: r => yq(r[0]), tip: r => `<b>${n(r[1], 2)} 元</b>　${yq(r[0])}　淨利 ${n(r[2][4], 1)} 億` });
@@ -98,7 +98,7 @@ export default async function (box, id) {
   if (thin && settings().fm) { note(chipNote(null) + '正在向 FinMind 查這檔的法人資料…'); chipLive(code, K.bars, s.asOf, K.sp).then(r => { if (gone) return; if (!r) return note(chipNote(s.instDate)); chip = r; chart.update({ chip: r, panels: ['vol', 'f', 't'] }); drawInst($('#iw [aria-pressed=true]', box)?.dataset.k || 'f'); note(chipNote(r.last)); }).catch(() => { if (!gone) note(chipNote(s.instDate) + '這次查不到法人資料，可能是 FinMind 的免費次數用完了，一小時後再試。'); }); }
   const dv = $('#dv', box); if (dv) divTable(dv, s.div);
   const nw = $('#nw button', box); if (nw) nw.onclick = async () => { const e = $('#nw', box); if (!settings().fm) return toast('請先到設定打開 FinMind 查詢'); e.innerHTML = '<p class="mute">查詢中…</p>'; try { const r = await newsLive(code, s.asOf); if (gone) return; e.innerHTML = r?.length ? `<h3 style="margin-top:12px">近 5 天新聞</h3><ul class="news">${r.map(x => `<li><a href="${esc(x.h)}" target="_blank" rel="noopener">${esc(x.t)}</a><small>${esc(x.d)}　${esc(x.s)}</small></li>`).join('')}</ul><small>標題由 FinMind 彙整，內容以原網站為準。新聞常在漲完之後才出現，不要只因為好消息就買。</small>` : '<p class="mute">近 5 天沒有查到這檔的新聞。</p>'; } catch { if (!gone) e.innerHTML = '<p class="mute">這次查不到，可能是 FinMind 的免費次數用完了，一小時後再試，或用下面的 Yahoo 股市連結。</p>'; } };
-  const fd = $('#fd', box); if (fd) { fundCharts(fd, s, K.sp); if (!s.histOk && s.fin.length < 4 && settings().fm && !PACK) { const io = new IntersectionObserver(e => { if (!e.some(x => x.isIntersecting)) return; io.disconnect(); finLive(code, s.asOf).then(r => { if (!gone && r?.rev?.length) fundCharts(fd, { rev: r.rev, fin: epsNow(r.fin, K.sp, s.cap / close) }, K.sp); }).catch(() => {}); }); io.observe(fd); } }
+  const fd = $('#fd', box); if (fd) { const ev = moves(K.sp, s.div); fundCharts(fd, s, ev); if (!s.histOk && s.fin.length < 4 && settings().fm && !PACK) { const io = new IntersectionObserver(e => { if (!e.some(x => x.isIntersecting)) return; io.disconnect(); finLive(code, s.asOf).then(r => { if (!gone && r?.rev?.length) fundCharts(fd, { rev: r.rev, fin: epsNow(r.fin, ev, s.cap / close) }, ev); }).catch(() => {}); }); io.observe(fd); } }
 
   // ── 我的分析 ──
   const my = $('#my', box); async function drawMy() {
