@@ -3,6 +3,7 @@ import { $, $$, esc, load, loadK, n, px, pc, delta, money, act, flags, go, cls, 
 import { kchart } from '../kchart.js';
 import { QUAD } from '../core/themes.js';
 import { probs, rowsTable, sortRows, headCells, turn } from './parts.js';
+import { askBox } from '../ai.js';
 
 const COLS = [['act', '燈號', r => act(r.act, 1) || '—', r => ({ buy: 4, hold: 3, watch: 2, avoid: 1 })[r.act]], ['c', '收盤', r => px(r.c)], ['chg', '今日', r => delta(r.chg)], ['r5', '5 日', r => delta(r.r5, 1)], ['r20', '20 日', r => delta(r.r20, 1)], ['r60', '60 日', r => delta(r.r60, 1)], ['score', '綜合', r => n(r.score)], ['risk', '風險', r => n(r.risk)], ['pe', '本益比', r => r.pe == null ? (r.ind === 'ETF' ? '—' : '虧損／無') : n(r.pe, 1)], ['rc', '營收年增', r => pc(r.rc)], ['gm', '毛利率', r => r.gm == null ? '—' : n(r.gm, 1) + '%'], ['cap', '市值（億）', r => n(r.cap)], ['f5', '外資 5 日', r => money(r.f5)], ['t5', '投信 5 日', r => money(r.t5)]];
 
@@ -24,6 +25,7 @@ export default async function (box, id) {
   <section><h2>接下來的風險與機率</h2><div class="card">${probs(s.fc, '<br><small>用族群平均走勢估算。單一個股的波動會比族群更大。</small>')}</div></section>
   ${s.us.length || s.rel.length ? `<section><h2>跟誰連動</h2><div class="card">${s.us.length ? `<h3>美股</h3><table><tbody>${s.us.map(u => `<tr data-go="${go(u.id)}"><td><a href="${go(u.id)}"><b>${esc(u.name)}</b> <small>${esc(u.id)}</small></a></td><td>${delta(u.chg)}</td><td><small>20 日</small> ${delta(u.r20, 1)}</td></tr>`).join('')}</tbody></table>` : ''}${s.rel.length ? `<h3 style="margin-top:10px">相關族群</h3><div class="chips" style="margin-top:8px">${s.rel.map(r => { const x = tt.themes.find(t => t.id === r.id); return `<a class="btn" href="#t-${r.id}">${esc(r.name)} ${x ? delta(x.r20, 1) : ''}</a>`; }).join('')}</div>` : ''}</div></section>` : ''}</div>
   <h2>成分股比一比</h2><div id="mt"></div><small>點欄名可以排序。綜合分數越高越好，風險分數越低越穩。法人金額單位億元。${miss ? `有 ${miss} 檔今天沒有行情。` : ''}</small>
+  <section id="ai"></section>
   <h2>每家公司在做什麼</h2><div class="card"><dl class="kv co">${s.mem.map(([x, d]) => `<dt><a href="${go(x)}">${esc(by[x]?.name || x)}</a> <small>${esc(x)}</small></dt><dd>${esc(d)}</dd>`).join('')}</dl></div>`;
   const table = () => { const v = sortRows(mem, COLS, st); trail.set(v.map(r => r.id)); $('#mt', box).innerHTML = `<div class="card scroll"><table><thead><tr><th>股票</th>${headCells(COLS, st)}</tr></thead><tbody>${v.map(r => `<tr data-go="${go(r.id)}"><td><a href="${go(r.id)}"><b>${esc(r.name)}</b> ${flags(r.w)}<br><small>${esc(r.id)} ${esc(r.ind)}</small></a></td>${COLS.map(c => `<td class="num">${c[2](r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`; };
   $('#mt', box).addEventListener('click', e => { const b = e.target.closest('[data-sort]'); if (b) { turn(st, b.dataset.sort); table(); $(`[data-sort="${b.dataset.sort}"]`, box)?.focus(); } }); table();
@@ -31,5 +33,14 @@ export default async function (box, id) {
   $('#wl', box).onclick = () => { const W = lists.all(), name = s.name.slice(0, 12), g = W.g.find(x => x.n === name); if (g) g.ids = [...new Set([...g.ids, ...mem.map(r => r.id)])]; else { if (W.g.length >= 12) return toast('自選群組已經有 12 個，請先刪掉一個'); W.g.push({ n: name, ids: mem.map(r => r.id) }); } toast(lists.save(W) ? `已建立自選群組「${name}」` : '瀏覽器不允許儲存'); };
   const m = ix ? new Map(ix.bars.map(b => [b[0], b[4]])) : null; let carry = null; const ref = m ? K.bars.map(b => carry = m.get(b[0]) ?? carry) : null, nav = d => location.replace('#t-' + order[(order.indexOf(id) + d + order.length) % order.length]);
   const chart = kchart($('#k', box), { key: 'T_' + id, kind: 'theme', title: `${s.name}（族群平均）`, bars: K.bars, chip: K.chip, ref, dp: 2, volName: '成交金額', volUnit: ' 億元', units: { vol: ' 億', flow: ' 億' }, nav, defaults: ['wt', 'f', 't'] });
+  askBox($('#ai', box), { title: '請 Claude 查這個族群最近的消息', note: '最近一個月的產業新聞、報價和政策，為什麼漲跌，接下來要盯什麼。', label: `整理${s.name}`, web: true, make: () => `請說明台股「${s.name}」族群（${s.note}）最近的狀況：先用三句話說明這個族群靠什麼賺錢、主要公司怎麼分工，再查最近一個月的重大新聞、產品報價、法說會與政策，解釋近期漲跌的原因，最後列出接下來要盯的三件事，以及什麼情況代表看錯了。
+
+以下是我手上的資料（${s.asOf}），請以此為準並指出和你查到的不一致之處：
+- 近 5、20、60 日漲跌：${pc(s.r5)}、${pc(s.r20)}、${pc(s.r60)}${s.quad ? `；狀態：${s.quad}（${QUAD[s.quad].tip}）` : ''}
+- 近 5 日外資 ${n(s.f5, 1)} 億、投信 ${n(s.t5, 1)} 億；成分股 ${n(s.above)}% 站上季線
+- 本益比中位數 ${n(s.pe, 1)}、今年累計營收年增中位數 ${pc(s.rc)}、近四季虧損 ${s.loss ?? '無資料'} 檔
+- 成分股：${mem.slice(0, 15).map(r => `${r.name} ${r.id}`).join('、')}
+
+請分開寫「事實」和「推論」。` });
   return () => chart.destroy();
 }

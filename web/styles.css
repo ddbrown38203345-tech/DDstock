@@ -99,6 +99,7 @@ code{background:var(--box2,#262626);padding:2px 6px;border-radius:6px;overflow-w
 .meter{height:12px;border-radius:6px;background:#0005;overflow:hidden}.meter i{display:block;height:100%;background:#fff;border-radius:6px}
 .bar{height:8px;border-radius:4px;background:var(--card2);overflow:hidden}.bar i{display:block;height:100%;border-radius:4px;background:var(--blue)}
 .blocks{display:grid;gap:10px}.blocks>div{display:grid;grid-template-columns:52px 1fr 36px;gap:10px;align-items:center}
+.answer:empty,.answer+p:empty{display:none}.answer{margin-top:14px;overflow-wrap:anywhere}.answer h4{margin:16px 0 4px;font-size:17px}.answer p{margin:6px 0}.answer ul{margin:4px 0;padding-left:1.3em}.answer li{margin:4px 0}.answer[aria-busy]{opacity:.85}
 .brief{margin:0;padding-left:1.2em}.brief li{margin:6px 0}
 .sig{display:grid;gap:8px}.sig article{background:var(--card);border-radius:10px;padding:12px 14px}.sig h3{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}

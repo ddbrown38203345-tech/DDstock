@@ -7,6 +7,7 @@ import { isCyclic } from '../core/stock.js';
 import { mine } from '../book.js';
 import { line, day } from './cal.js';
 import { txForm, planForm, noteForm } from './forms.js';
+import { askBox } from '../ai.js';
 
 const prompt = (s, m) => { const f = s.fund, a = s.a; return `台股 ${s.name}（${s.id}）是做什麼的？請包括公司的業務、近幾年的營收與獲利狀況、未來的發展，以及公司最大的護城河是什麼。
 如果近期有重大新聞或重要合作也一併告訴我。
@@ -74,6 +75,7 @@ export default async function (box, id) {
   ${s.themes.length ? `<h2>所屬族群</h2><div class="links">${s.themes.map(t => `<a href="#t-${esc(t.id)}"><b>${esc(t.name)}</b><small>${esc(t.note)}</small></a>`).join('')}</div>` : ''}
   ${EV.length ? `<h2>接下來的重要日子</h2><div class="days">${EV.slice(0, 6).map(e => { const x = day(e[0]); return `<section class="card"><h3>${x.date}<small>${x.when}</small></h3><ul>${line([e[0], e[1], null, e[3]], C)}</ul></section>`; }).join('')}</div>` : ''}
   ${s.news.length || !usd ? `<h2 data-sec="news">新聞與公告</h2><div class="card">${s.news.length ? `<h3>公司公告（公開資訊觀測站）</h3><ul class="brief">${s.news.map(x => `<li>${esc(x.date || '')} ${esc(x.title)}</li>`).join('')}</ul>` : ''}${usd || PACK ? '' : '<div id="nw"><button>查近 5 天的新聞</button> <small>由你的瀏覽器向 FinMind 查詢，只會送出股票代號</small></div>'}</div>` : ''}
+  <section id="ai"></section>
   <h2>想看更深入</h2><div class="card">${usd || etf || !a ? '' : '<p>把下面的指令複製給任何 AI 聊天工具，它會照你習慣的問法分析，並附上這一頁的最新數字。</p><p style="margin:10px 0"><button id="cp" class="main">複製 AI 分析指令</button></p><details><summary>先看看內容</summary><pre id="pt" style="white-space:pre-wrap;font:inherit"></pre></details>'}<div class="row" style="margin-top:10px">${(usd ? [['Yahoo Finance', `https://finance.yahoo.com/quote/${encodeURIComponent(code)}`]] : [['新聞（Yahoo 股市）', `https://tw.stock.yahoo.com/quote/${code}/news`], ['財報（Goodinfo）', `https://goodinfo.tw/tw/StockDetail.asp?STOCK_ID=${code}`], ['公開資訊觀測站', 'https://mops.twse.com.tw/']]).map(([t, h]) => `<a class="btn" href="${esc(h)}" target="_blank" rel="noopener">${t}</a>`).join('')}</div></div>
   ${easyNote('報價、技術、籌碼、基本面和配息的細節')}<p class="row pro" style="margin-top:20px;gap:8px 12px"><span class="mute">覺得資訊太多？</span>${modeSwitch()}</p>`;
 
@@ -109,6 +111,6 @@ export default async function (box, id) {
   $('#bell', box).onclick = e => { const b = $('#bf', box); b.hidden = !b.hidden; e.currentTarget.setAttribute('aria-expanded', !b.hidden); if (!b.hidden) bo.focus(); }; $('#bf', box).onsubmit = e => { e.preventDefault(); const [op, ma] = kind(); addAlarm(ma || +bp.value, op); }; $('#bl', box).onclick = e => { const i = e.target.closest('[data-ad]')?.dataset.ad; if (i != null) { alarms.del(+i); drawBell(); chart.update({ lines: marks() }); toast('已刪除提醒'); } };
   $$('[data-n]', box).forEach(b => b.onclick = () => nav(+b.dataset.n));
   const c = $('#calc', box); if (c) c.onclick = () => { store.set('calc', { ...store.get('calc', {}), id: code, name: s.name, entry: +a.close.toFixed(2), stop: +L.stop.toFixed(2) }); location.hash = '#risk'; };
-  const cp = $('#cp', box); if (cp) { const t = prompt(s, m); $('#pt', box).textContent = t; cp.onclick = () => copy(t, '已複製，貼到任何 AI 聊天視窗就能用'); }
+  const cp = $('#cp', box); if (cp) { const t = prompt(s, m); $('#pt', box).textContent = t; cp.onclick = () => copy(t, '已複製，貼到任何 AI 聊天視窗就能用'); askBox($('#ai', box), { title: '請 Claude 整理財報與新聞', note: '公司在做什麼、近幾年營收與獲利、未來發展、護城河、最近的重大新聞，最後說這個價位怎麼看。', label: `分析 ${s.name}`, make: () => t, web: true, save: async b => noteForm('note', { id: code, t: `Claude 分析 ${s.name}`.slice(0, 40), b: b.slice(0, 5000) }, await all(), drawMy) }); }
   const off = jump(box); return () => { gone = true; off(); chart.destroy(); };
 }
