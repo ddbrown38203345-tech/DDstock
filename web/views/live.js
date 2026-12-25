@@ -12,7 +12,7 @@ export default async function (box) {
 
   function setup() {
     box.innerHTML = `${head}<p class="lead">平常的資料一天更新幾次，盤中不會跳動。想看即時價、五檔和分時走勢，可以接上你自己的富果行情金鑰。這裡只看行情，不會下單。</p>
-    <div class="card" style="margin-top:14px"><h2 style="margin-top:0">設定一次就好</h2><ol class="steps"><li><b>申請行情 API 金鑰。</b>到<a href="${DOCS}" target="_blank" rel="noopener">富果開發者網站</a>登入，在金鑰申請頁新增一把「行情」金鑰。基本方案免費，需不需要開戶以它的網站為準。</li><li><b>貼在下面，按「測試並儲存」。</b>連得上才會存起來。</li></ol>
+    <div class="card" style="margin-top:14px"><h2 style="margin-top:0">設定一次就好</h2><ol class="steps"><li><b>申請行情 API 金鑰。</b>到<a href="${DOCS}" target="_blank" rel="noopener">富果開發者網站</a>註冊會員並登入，新增一把「行情」金鑰。基本方案免費。</li><li><b>貼在下面，按「測試並儲存」。</b>連得上才會存起來。</li></ol>
     <form id="f" class="fields" style="grid-template-columns:minmax(0,1fr)"><label for="k">富果行情金鑰<input id="k" type="password" autocomplete="off" spellcheck="false" required></label><button class="main">測試並儲存</button></form><p id="r" role="status" style="margin-top:10px"></p>
     <small>金鑰只存在這個瀏覽器，不會上傳、不會放進備份，也不會跟著帳號同步。共用電腦請不要存。免費方案一次只能看 ${LIMIT} 個即時項目，持股較多時會每 30 秒輪流更新。</small></div>
     <div class="card"><h2 style="margin-top:0">不想申請的話</h2><p>在任何個股頁按「盤中即時價（證交所）」，會打開證交所的官方即時報價。大盤可以看<a href="https://mis.twse.com.tw/stock/index.jsp" target="_blank" rel="noopener">證交所基本市況</a>。</p></div>`;
@@ -29,7 +29,7 @@ export default async function (box) {
     ${ids.length ? `<div class="card scroll" style="margin-top:12px"><table><thead><tr><th>股票</th><th>現價</th><th>今天</th><th>離停損</th><th>損益</th><th>時間</th></tr></thead><tbody>${ids.map(id => `<tr data-go="${go(id)}" id="q-${esc(id)}"><td><a href="${go(id)}"><b>${esc(by[id]?.name || id)}</b><br><small>${esc(id)}${H[id] ? '・持股' : ''}</small></a></td>${'<td class="num">—</td>'.repeat(5)}</tr>`).join('')}</tbody></table></div>` : `<div class="card" style="margin-top:12px"><p>還沒有持股或自選股。先到<a href="#hold">我的持股</a>記一筆，或在個股頁按「加入自選」。</p></div>`}
     <div class="card" style="margin-top:12px"><h2 style="margin-top:0">盤中碰到停損怎麼辦</h2><p>先不要慌，也不要攤平。規則看的是收盤價：收盤還在停損價以下，就照計畫賣出。如果只是盤中刺一下又拉回來，不用動作。</p><small>股票一秒會跳好幾次，一直盯著看容易做錯決定。開盤和收盤前各看一次就夠了。</small></div>
     <details><summary>金鑰與連線</summary><div class="card"><p>行情來自富果，用你自己的金鑰連線，只在這個瀏覽器顯示。${ids.length > LIMIT - 2 ? `免費方案一次只能看 ${LIMIT} 個項目，所以名單每 30 秒輪流更新一次。` : ''}均線和爆量的提醒要等收盤資料才會檢查。下單前以券商報價為準。</p><p style="margin-top:10px"><button id="rm">移除金鑰</button></p></div></details>`;
-    showTab(box); const st = $('#st', box), J = join(f => { st.innerHTML = `${status(f)}${f.state === 'on' && ses() === 'shut' ? '，現在不是交易時間，顯示最後一次的價格' : ''}`; $('#re', box).hidden = f.state !== 'gone'; if (f.state === 'on') run(); }), stopIx = liveIndex($('#ix', box), { TWII: T?.bars, TPEX: O?.bars });
+    showTab(box); const st = $('#st', box), J = join(f => { st.innerHTML = `${status(f)}${f.state === 'on' && ses() === 'shut' ? '，現在不是交易時間，顯示最後一次的價格' : ''}`; $('#re', box).hidden = !['gone', 'busy'].includes(f.state); if (f.state === 'on') run(); }), stopIx = liveIndex($('#ix', box), { TWII: T?.bars, TPEX: O?.bars });
     let busy = false, last = 0, timer = 0, keep = null;
     function draw(q) {
       Q[q.id] = q; watchPrice(q, by[q.id]?.name || q.id); const r = document.getElementById('q-' + q.id); if (!r || !box.contains(r)) return; const p = q.p ?? q.trial, chg = q.ref ? (p / q.ref - 1) * 100 : null, stop = mine.memo(q.id).stop, room = stop && q.p ? (q.p / stop - 1) * 100 : null, h = H[q.id], old = q.day && q.day < dayOf(Date.now()), c = r.cells;

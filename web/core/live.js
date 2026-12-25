@@ -1,6 +1,6 @@
 // 盤中即時行情的規則與連線流程（不碰畫面，Node 也能測試）。
 // 使用者用自己的富果金鑰，由瀏覽器直接連到富果，本站不經手也不轉傳行情。
-// 訊息格式依富果官方套件：npm @fugle/marketdata 1.8.0、crates.io fugle-marketdata-core 0.7.3
+// 訊息格式與錯誤代碼依官方文件：https://developer.fugle.tw/docs/data/websocket-api/getting-started
 export const WS = 'wss://api.fugle.tw/marketdata/v1.0/stock/streaming', LIMIT = 5;
 export const SYM = { TWII: 'IX0001', TPEX: 'IX0043' };
 export const keyOk = k => /^[\w+/=.-]{20,400}$/.test(k || '');
@@ -44,7 +44,7 @@ export function crossed(q, { stop = null, target = null, alarms = [], hit = () =
 }
 
 // 連線：驗證 → 訂閱 → 收資料；斷線會隔一段時間再連，連不上幾次就停，不會一直打擾對方伺服器
-// state：off 沒連、link 連線中、on 已連線、retry 等待重連、bad 金鑰被拒、gone 放棄重連
+// state：off 沒連、link 連線中、on 已連線、retry 等待重連、bad 金鑰被拒、busy 金鑰正在別處連線、gone 放棄重連
 export class Feed {
   constructor({ Socket, key, limit = LIMIT, say = () => {}, delays = [1e3, 2e3, 5e3, 1e4, 2e4, 3e4], quiet = 45e3 }) { Object.assign(this, { Socket, key, limit, say, delays, quiet, state: 'off', why: '', tries: 0, ws: null, wish: new Map(), sent: new Map() }); }
   set(state, why = '') { this.state = state; this.why = why; this.say(this); }
@@ -61,7 +61,10 @@ export class Feed {
   send(o) { try { this.ws?.send(JSON.stringify(o)); } catch { /* 正在關閉，onclose 會處理 */ } }
   take(m) {
     if (m.event === 'authenticated') { this.tries = 0; this.set('on'); this.sync(); }
-    else if (m.event === 'error') { const t = String(m.data?.message ?? m.message ?? '').slice(0, 200); if (this.state === 'link') this.close('bad', t); else { this.why = t; this.say(this); } }
+    else if (m.event === 'error') {
+      // 連線數滿了、金鑰無效、方案不支援：照原樣重試也沒有用，直接停下來。伺服器暫時異常會自己斷線，交給重連處理
+      const t = String(m.data?.message ?? m.message ?? '').slice(0, 200); if (/number of connections/i.test(t)) this.close('busy'); else if (/does not support/i.test(t)) this.close('bad', '這個方案不包含台股即時行情'); else if (/credentials/i.test(t)) this.close('bad'); else if (/unavailable|internal server/i.test(t)) this.why = t; else if (this.state === 'link') this.close('bad', t); else { this.why = t; this.say(this); }
+    }
     else if (m.event === 'subscribed') { for (const x of [].concat(m.data ?? m)) { const k = `${x?.channel}:${x?.symbol}`; if (x?.id && this.sent.has(k)) this.sent.set(k, x.id); } this.sync(); }
     else if (m.event === 'snapshot' || m.event === 'data') for (const f of this.wish.get(`${m.channel}:${m.data?.symbol}`) || []) f(m.data);
   }

@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { readFile } from 'node:fs/promises';
-import { exFactor, tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, mergeRev, mergeFin, unsplit, still, suspect, rebuild, carry } from '../lib/series.mjs';
+import { exFactor, tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, mergeRev, mergeFin, unsplit, still, suspect, rebuild, carry, fixDiv } from '../lib/series.mjs';
 import * as P from '../lib/providers.mjs'; import { getText } from '../lib/http.mjs';
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 const B = { bars: [['2026-12-18', 10, 11, 9, 10, 5], ['2026-12-22', 10, 11, 9, 10, 5], ['2026-12-23', 10, 11, 9, 10, 0]], adj: [9, 9, 10] };
@@ -71,4 +71,12 @@ test('有完整的官方除權息表：以官方為準，來源多算或算錯�
 });
 test('除息當天剛好沒有成交：還原算在下一個成交日，不會漏掉', () => {
   const rows = [row(0, 50), row(1, 50), row(4, 48.5)], y = { bars: [row(0, 50), row(1, 50), row(2, 50, 0), row(3, 50, 0), row(4, 48.5)], adj: [50, 50, 50, 50, 48.5] }, r = rebuild(y, rows, { [D(2)]: 0.96 }, true); same(r.adj, [48, 48, 48, 48, 48.5]); same(rebuild(y, rows, { [D(2)]: 0.96, [D(4)]: 0.5 }, true).adj, [24, 24, 24, 24, 48.5], '中間有兩次');
+});
+test('歷年配息：以官方參考價為準，去掉不存在的配股和減資退款，掛牌前的保留', () => {
+  const bars = [82, 78.5, 99.1, 92.6, 50, 46].map((c, i) => row(i, c)), ex = { [D(1)]: 77.19 / 82, [D(3)]: 84.19 / 99.1 }, o = { upto: D(5) };
+  assert.deepEqual(fixDiv([[D(1), 4.806, 0.1306], [D(3), 4.8, 0.12], [D(5), 4.58, 0]], ex, bars, o), [[D(1), 4.806, 0], [D(3), 4.8, 0.12]], '官方表沒有的整筆拿掉');
+  assert.deepEqual(fixDiv([[D(3), 4.8, 0.05]], ex, bars, o), [[D(3), 4.8, 0.1201]], '配股比例不對就換成官方反推的');
+  assert.deepEqual(fixDiv([[D(1), 4.25, 0]], ex, bars, o), [[D(1), 4.81, 0]], '現金被縮小就換成官方的');
+  assert.deepEqual(fixDiv([[D(1), 1, 0.1], [D(5), 0, 0.05]], ex, bars, { from: D(2), upto: D(4) }), [[D(1), 1, 0.1], [D(5), 0, 0.05]], '掛牌前和還沒涵蓋的日期不動');
+  const dv = [[D(1), 1, 0.1]]; assert.equal(fixDiv(dv, null, bars, o), dv); assert.equal(fixDiv(null, ex, bars, o), null);
 });

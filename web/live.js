@@ -5,11 +5,11 @@ import { Feed, SYM, candles, clock, crossed, dayOf, indexOf, keyOk, quote, sessi
 import { intraday } from './charts.js';
 import { mine } from './book.js';
 
-export const hasKey = () => !PACK && keyOk(store.get('fg', '')), DOCS = 'https://developer.fugle.tw/docs/key/';
+export const hasKey = () => !PACK && keyOk(store.get('fg', '')), DOCS = 'https://developer.fugle.tw/account/keys';
 // 股價照實際的檔位顯示，不四捨五入到看不出跳動
 export const tick = v => v == null ? '—' : n(v, v % 1 ? 2 : 0);
-const WHY = { off: '沒有連線', link: '連線中…', on: '已連線', retry: '斷線了，正在重新連線…', bad: '富果不接受這把金鑰', gone: '連不上，已經停止嘗試' };
-export const status = f => `<span class="dot" style="background:var(--${{ on: 'good', bad: 'crit', gone: 'crit' }[f.state] || 'warn'})"></span> ${WHY[f.state]}${f.why ? `：${esc(f.why)}` : ''}`;
+const WHY = { off: '沒有連線', link: '連線中…', on: '已連線', retry: '斷線了，正在重新連線…', bad: '富果不接受這把金鑰', busy: '這把金鑰正在別的分頁或裝置連線。免費方案一次只能連一個，先關掉另一邊', gone: '連不上，已經停止嘗試' };
+export const status = f => `<span class="dot" style="background:var(--${{ on: 'good', bad: 'crit', gone: 'crit', busy: 'crit' }[f.state] || 'warn'})"></span> ${WHY[f.state]}${f.why ? `：${esc(f.why)}` : ''}`;
 
 // ── 一條共用的連線：有頁面要用才開，都離開了就關 ──
 let feed = null; const users = new Set();
@@ -20,10 +20,10 @@ export function join(say = () => {}) {
 // 換金鑰或移除金鑰時，舊的連線要關掉
 export function reset() { const f = feed; feed = null; f?.close(); }
 // 手機切回來時，如果已經斷線就馬上重連，不用等
-addEventListener('visibilitychange', () => { if (!document.hidden && feed && ['retry', 'gone'].includes(feed.state)) { feed.close(); feed.open(); } });
+addEventListener('visibilitychange', () => { if (!document.hidden && feed && ['retry', 'gone', 'busy'].includes(feed.state)) { feed.close(); feed.open(); } });
 
 // 試一把金鑰：成功回傳空字串，失敗回傳原因
-export const tryKey = key => new Promise(done => { let over = false; const end = t => { if (over) return; over = true; clearTimeout(timer); f.close(); done(t); }, f = new Feed({ Socket: WebSocket, key, delays: [], say: x => { if (x.state === 'on') end(''); if (x.state === 'bad') end(`富果不接受這把金鑰${x.why ? `（${x.why}）` : ''}，請確認有完整複製。`); if (x.state === 'gone') end('連不上富果，請檢查網路後再試一次。'); } }), timer = setTimeout(() => end('等了 12 秒沒有回應，請稍後再試。'), 12e3); f.open(); });
+export const tryKey = key => new Promise(done => { let over = false; const end = t => { if (over) return; over = true; clearTimeout(timer); f.close(); done(t); }, f = new Feed({ Socket: WebSocket, key, delays: [], say: x => { if (x.state === 'on') end(''); if (x.state === 'bad') end(`富果不接受這把金鑰${x.why ? `（${x.why}）` : ''}，請確認有完整複製。`); if (x.state === 'busy') end('這把金鑰正在別的分頁或裝置連線。免費方案一次只能連一個，先關掉另一邊再試。'); if (x.state === 'gone') end('連不上富果，請檢查網路後再試一次。'); } }), timer = setTimeout(() => end('等了 12 秒沒有回應，請稍後再試。'), 12e3); f.open(); });
 
 // 碰到停損、目標或自己設的提醒時說一次；有允許通知的話，網頁在背景也看得到。同一件事一天只說一次
 const told = new Set(), line = []; let speaking = 0;

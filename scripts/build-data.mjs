@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import * as P from '../lib/providers.mjs';
 import { cached, readCache, writeCache, failures } from '../lib/http.mjs';
 import { compose, qualify } from '../lib/compose.mjs';
-import { tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, unsplit, still, suspect, rebuild, carry } from '../lib/series.mjs';
+import { tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, unsplit, still, suspect, rebuild, carry, fixDiv } from '../lib/series.mjs';
 import { pack, unpack } from '../web/core/kbars.js';
 import { THEMES, US } from '../lib/universe.mjs';
 import { INDEX } from '../web/core/indices.js';
@@ -74,7 +74,7 @@ async function real() {
         if (Date.now() - t0 > YAHOO_MS) skip++;
         else try {
           const y = await P.yahoo(id + ((q?.mk || mk[id]) === '上櫃' ? '.TWO' : '.TW'), 10); if (!y.bars.length) throw new Error('沒有資料');
-          await writeCache(f, { at: today, patched: c?.patched, fm: c?.fm, sus: c?.sus, dv: y.div, k: toK(done(c?.fm && b ? carry(tidy(y, cal), b) : keepOld(tidy(y, cal), b))) }); got++; continue;
+          await writeCache(f, { at: today, patched: c?.patched, fm: c?.fm, sus: c?.sus, xr: c?.xr, dv: y.div, k: toK(done(c?.fm && b ? carry(tidy(y, cal), b) : keepOld(tidy(y, cal), b))) }); got++; continue;
         } catch (e) { bad++; if (!b) { if (raw.core.has(id)) failures.push({ name: f, error: e.message }); await writeCache(f, { none: today }); continue; } }
       }
       if (b && !OFFLINE) await writeCache(f, { ...c, k: toK(done(b)) });
@@ -110,13 +110,15 @@ async function real() {
   // K 線校正：還原後的漲跌超過漲跌停，代表來源漏天或還原錯誤，用 FinMind 整理的官方逐日成交重建十年歷史。all：沒有異常的也核對，額度有剩才做
   const onOf = Object.fromEntries(raw.list.map(r => [r.id, r.on])), opened = new Set(cal), since = id => onOf[id] ? addDays(onOf[id], 12) : '', recent = id => since(id) > addDays(last, -400) ? since(id) : addDays(last, -400);
   const fixBars = async (list, all) => {
+    // 逐檔核對時，近三年有配股紀錄的先做：來源最常在這裡出錯
+    if (all) { const hot = new Set(); for (const id of list) { const c = await readCache(`k/${id}`); if (c?.fm && !c.xr || c?.dv?.some(d => d[2] > 0 && d[0] > addDays(today, -1100))) hot.add(id); } list = [...list.filter(id => hot.has(id)), ...list.filter(id => !hot.has(id))]; }
     let n = 0; for (const id of list) {
-      if ((all ? quota : spare) < 3) break; if (!/^[1-9]/.test(id)) continue; const c = await readCache(`k/${id}`); if (!c?.k || all && c.fm) continue;
+      if ((all ? quota : spare) < 3) break; if (!/^[1-9]/.test(id)) continue; const c = await readCache(`k/${id}`); if (!c?.k || all && c.xr) continue;
       const u = toB(c.k), b = { bars: u.bars, adj: still(u.bars, u.adj) || u.adj }, bad = suspect(b, recent(id)); if (!all && (!bad || c.sus === bad)) continue;
       const rows = (await fm(() => P.priceStock(id, b.bars[0][0]), !all))?.filter(r => r[0] < cal[0] || opened.has(r[0])); if (!rows) break;
       const ex = await fm(() => P.exRef(id, b.bars[0][0]), !all); if (!ex) break; const refs = { ...Object.fromEntries(raw.splits.filter(s => s[1] === id).map(s => [s[0], s[2]])), ...ex }; let r = rebuild(b, rows, refs, true);
       if (suspect(r, since(id))) { const cut = await fm(() => P.cutRef(id, b.bars[0][0]), !all); if (cut) r = rebuild(b, rows, { ...refs, ...cut }, true); }
-      await writeCache(`k/${id}`, { ...c, fm: today, sus: suspect(r, recent(id)), k: toK(r) }); n++;
+      await writeCache(`k/${id}`, { ...c, fm: today, xr: ex, sus: suspect(r, recent(id)), k: toK(r) }); n++;
     }
     if (n) log(`  K 線：用官方逐日成交校正 ${n} 檔；FinMind 額度剩 ${quota + spare}`);
   };
@@ -128,7 +130,7 @@ async function real() {
 
   // 計算時才逐檔讀進來，避免一次把全市場十年資料放進記憶體
   const read = f => { try { return JSON.parse(readFileSync(join(CACHE, f + '.json'), 'utf8')); } catch { return null; } };
-  raw.ids = ids; raw.exAll = exAll; raw.bar = id => { const c = read(`k/${id}`); if (!c?.k?.d0) return null; const u = unpack(c.k), adj = u.bars.map((r, i) => r[4] * u.factor[i]), flat = still(u.bars, adj), fix = unsplit(u.bars, flat || adj) || flat; return fix ? { bars: u.bars, adj: fix, factor: fix.map((v, i) => v / u.bars[i][4]), k: pack(u.bars, { adj: fix, lot: 1000 }), div: c.dv || null } : { bars: u.bars, adj, factor: u.factor, k: c.k, div: c.dv || null }; }; raw.chip = id => read(`c/${id}`) || {}; raw.finHist = id => read(`fin/${id}`) || {};
+  raw.ids = ids; raw.exAll = exAll; raw.bar = id => { const c = read(`k/${id}`); if (!c?.k?.d0) return null; const u = unpack(c.k), adj = u.bars.map((r, i) => r[4] * u.factor[i]), flat = still(u.bars, adj), fix = unsplit(u.bars, flat || adj) || flat, div = fixDiv(c.dv, c.xr, u.bars, { from: onOf[id] || '', upto: c.fm }) || null; return fix ? { bars: u.bars, adj: fix, factor: fix.map((v, i) => v / u.bars[i][4]), k: pack(u.bars, { adj: fix, lot: 1000 }), div } : { bars: u.bars, adj, factor: u.factor, k: c.k, div }; }; raw.chip = id => read(`c/${id}`) || {}; raw.finHist = id => read(`fin/${id}`) || {};
   raw.instLeft = left; raw.failures = failures; return raw;
 }
 

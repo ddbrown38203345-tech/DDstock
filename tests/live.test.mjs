@@ -30,7 +30,14 @@ class Fake { static all = []; static key = 'good'; constructor(url) { this.url =
 const make = (o = {}) => { Fake.all = []; const log = [], f = new Feed({ Socket: Fake, key: 'good', say: x => log.push(x.state), delays: [5, 5, 5], quiet: 60, ...o }); f.log = log; return f; };
 
 test('連線：驗證成功後才訂閱，收到的報價送給要的人', async () => { const f = make(), r = []; f.want('aggregates', '2330', d => r.push(quote(d).p)); f.open(); await tick(5); const s = Fake.all[0]; assert.equal(s.url, WS); assert.deepEqual(s.got[0], { event: 'auth', data: { apikey: 'good' } }); assert.deepEqual(s.got[1], { event: 'subscribe', data: { channel: 'aggregates', symbol: '2330' } }); assert.deepEqual(r, [1010]); assert.equal(f.state, 'on'); s.push({ event: 'data', id: 'x', channel: 'aggregates', data: { ...Q, closePrice: 1020 } }); s.push('不是 JSON'); s.push('null'); s.push({ event: 'heartbeat', data: { time: 1 } }); s.push({ event: 'data', channel: 'aggregates', data: { symbol: '9999' } }); assert.deepEqual(r, [1010, 1020]); f.close(); assert.ok(s.shut); assert.equal(f.state, 'off'); });
-test('連線：金鑰被拒就停下來，說明原因，不會一直重試', async () => { const f = make({ key: 'wrong' }); f.open(); await tick(40); assert.equal(f.state, 'bad'); assert.equal(f.why, 'Invalid authentication credentials'); assert.equal(Fake.all.length, 1); });
+test('連線：金鑰被拒就停下來，說明原因，不會一直重試', async () => { const f = make({ key: 'wrong' }); f.open(); await tick(40); assert.equal(f.state, 'bad'); assert.equal(f.why, ''); assert.equal(Fake.all.length, 1); });
+test('連線：官方文件列的錯誤各有處理，只有伺服器暫時異常才重連', async () => {
+  const go = async m => { const f = make(); f.open(); await tick(5); Fake.all[0].push({ event: 'error', ...m }); const now = f.state; if (/unavailable/.test(m.data.message)) Fake.all[0].onclose(); await tick(25); const r = [now, f.state, f.why, Fake.all.length]; f.close(); return r; };
+  assert.deepEqual(await go({ code: 1003, data: { message: 'Maximum number of connections reached' } }), ['busy', 'busy', '', 1]);
+  assert.deepEqual(await go({ code: 1000, data: { message: 'Your plan does not support this product type' } }), ['bad', 'bad', '這個方案不包含台股即時行情', 1]);
+  const r = await go({ code: 1011, data: { message: 'Auth service unavailable' } }); assert.equal(r[1], 'on', '會自己連回來'); assert.equal(r[3], 2);
+  assert.deepEqual((await go({ code: 1001, data: { message: 'Subscription limit exceeded' } })).slice(1), ['on', 'Subscription limit exceeded', 1], '訂閱滿了不斷線');
+});
 test('連線：斷線會自己重連並重新訂閱；一直連不上就放棄', async () => {
   const f = make(), r = []; f.want('indices', 'IX0001', d => r.push(d.symbol)); f.open(); await tick(5); Fake.all[0].onclose(); assert.equal(f.state, 'retry'); await tick(25); assert.equal(f.state, 'on'); assert.equal(Fake.all.length, 2); assert.equal(r.length, 2); f.close();
   class Dead { constructor() { Dead.n = (Dead.n || 0) + 1; queueMicrotask(() => this.onclose?.()); } send() {} close() {} } const g = make({ Socket: Dead }); g.open(); await tick(80); assert.equal(g.state, 'gone'); assert.equal(Dead.n, 4); await tick(40); assert.equal(Dead.n, 4); });
