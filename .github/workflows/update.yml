@@ -1,4 +1,4 @@
-# 每個交易日自動抓資料、計算，並發布到 GitHub Pages。
+# 每個交易日自動抓資料、計算、檢查，合格才發布到 GitHub Pages。只跑固定的程式，不使用 AI。
 # 第一次使用：Settings → Pages → Source 選「GitHub Actions」，再到 Actions 頁手動執行一次。
 name: 更新看盤資料
 on:
@@ -6,52 +6,74 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '43 9 * * 1-5'    # 台灣 17:43，盤後法人資料公布後
+    - cron: '43 9 * * 1-5'    # 台灣 17:43，收盤價與三大法人公布後
+    - cron: '23 13 * * 1-5'   # 台灣 21:23，融資融券公布後
     - cron: '47 22 * * 1-5'   # 台灣隔天 06:47，美股收盤後
 permissions:
   contents: read
-  pages: write
-  id-token: write
+  pages: read
 concurrency:
-  group: pages
+  group: data-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  build:
+  data:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+    timeout-minutes: 75
+    outputs:
+      publish: ${{ steps.pages.outputs.on }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm test
-      # 保留抓過的歷史資料，之後每天只補新的一天
-      - uses: actions/cache@v4
+      # 抓過的歷史留在快取，之後每天只補新的一天
+      - uses: actions/cache/restore@v4
         with:
           path: cache
-          key: data-${{ github.run_id }}
+          key: data-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: data-
-      - run: npm run data
+      - id: fetch
+        run: npm run data
         env:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
-      # 還沒開啟 Pages 時不算失敗：資料先存進快取，並在摘要說明下一步
+          NODE_OPTIONS: --max-old-space-size=4096
+      # 後面的步驟就算失敗，已經抓到的歷史也要留下來
+      - if: always() && steps.fetch.outcome != 'skipped'
+        uses: actions/cache/save@v4
+        with:
+          path: cache
+          key: data-${{ github.run_id }}-${{ github.run_attempt }}
+      # 不合格就在這裡停下來，網站維持前一次的內容
+      - run: npm run verify
+      # 還沒開啟 Pages 時不算失敗，在摘要說明下一步
       - id: pages
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh api "repos/${{ github.repository }}/pages" --silent 2>/dev/null; then echo "on=true" >> "$GITHUB_OUTPUT"; else
-            echo "::warning::資料已更新，但 GitHub Pages 還沒開啟，所以沒有發布。請到 Settings → Pages → Source 選 GitHub Actions，再重新執行一次。"
-            echo "資料已更新，但 **GitHub Pages 還沒開啟**。請到 Settings → Pages → Source 選 **GitHub Actions**，再重新執行一次。" >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::資料已更新，但 GitHub Pages 還沒開啟，所以沒有發布。"
+            echo "資料已更新，但 **GitHub Pages 還沒開啟**。要發布的話：Settings → Pages → Source 選 **GitHub Actions**，再重新執行一次。" >> "$GITHUB_STEP_SUMMARY"
           fi
-      - if: steps.pages.outputs.on == 'true'
-        uses: actions/configure-pages@v5
       - if: steps.pages.outputs.on == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: web
+  deploy:
+    needs: data
+    if: needs.data.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
       - id: deploy
-        if: steps.pages.outputs.on == 'true'
         uses: actions/deploy-pages@v4

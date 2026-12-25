@@ -27,7 +27,31 @@ export const isCyclic = ({ theme, industry, pe, revYoY }) => (theme ? CYC_THEME.
 const sumN = (a, k, n) => a.slice(-n).reduce((s, r) => s + (r[k] || 0), 0);
 export function streak(inst, k) { let n = 0; for (let i = inst.length - 1; i >= 0; i--) { const v = Math.sign(inst[i][k] || 0); if (!v) break; if (!n) n = v; else if (Math.sign(n) === v) n += v; else break; } return n; }
 
-export function analyze({ bars, inst = [], fund = {}, margin = null, index = null, level = 2 }) {
+// 交易所公告的風險狀態。avoid：直接避開；cap：最多只給「觀察」
+const FLAG = { stop: { avoid: true, name: '停止交易' }, alter: { avoid: true, name: '變更交易（全額交割）' }, punish: { avoid: true, name: '處置股票' }, near: { name: '快被列為處置股' }, notice: { name: '注意股票' } };
+export const flagName = k => FLAG[k]?.name || k;
+const active = (flags, date) => (flags || []).filter(f => FLAG[f.k] && !(f.k === 'punish' && f.to && date && f.to <= date));
+
+// 買之前要先知道的事：交易所警示、財務體質、質押、內部人賣股、除權息、流動性。回傳 [嚴重度, 標題, 說明]
+export function cautions({ flags = [], fund = {}, exdiv = [], asOf = '', turnover = null, etf = false } = {}) {
+  const o = [], on = active(flags, asOf), get = k => on.find(f => f.k === k), md = d => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
+  if (get('stop')) o.push(['critical', '停止交易', '目前暫停買賣，買不到也賣不掉。']);
+  if (get('alter')) o.push(['critical', '變更交易（全額交割）', '買進前要先付清全額現金，通常是財務或資訊揭露出問題的公司。']);
+  const p = get('punish'); if (p) o.push(['critical', '處置股票', `${md(p.from)}～${md(p.to)} 期間${p.min ? `大約每 ${p.min} 分鐘才成交一次` : '改成分盤交易'}，想停損時很可能賣不掉。`]);
+  if (get('near')) o.push(['serious', '快被列為處置股', '再符合一次異常標準就會被處置，之後會很難進出。']);
+  const t = get('notice'); if (t) o.push(['serious', '注意股票', `交易所公告：${t.note || '近期漲跌或成交量異常'}`]);
+  if (!etf) {
+    if (fund.debt > 70 && fund.industry !== '金融保險業') o.push(['warning', '負債比偏高', `負債占資產 ${fund.debt.toFixed(0)}%，景氣差或升息時壓力大。`]);
+    if (fund.cur != null && fund.cur < 100 && fund.industry !== '金融保險業') o.push(['warning', '短期償債能力偏弱', `流動比 ${fund.cur.toFixed(0)}%，一年內要還的錢比手上能動用的多。`]);
+    if (fund.pledge >= 50) o.push(['warning', '董監事質押比例高', `董監事把 ${fund.pledge.toFixed(0)}% 的持股拿去借錢，股價大跌時可能被迫賣股。`]);
+    if (fund.insider?.shares) o.push(['warning', '內部人申報賣股', `${fund.insider.who.slice(0, 2).join('、') || '內部人'}申報要轉讓約 ${Math.round(fund.insider.shares / 1000).toLocaleString('en-US')} 張。`]);
+  }
+  if (turnover != null && turnover < 1e7) o.push(['warning', '成交量太小', `近 20 日平均一天只成交 ${Math.round(turnover / 1e4).toLocaleString('en-US')} 萬元，要賣的時候可能沒有人接。`]);
+  const e = exdiv.find(x => x.date > asOf); if (e) o.push(['info', e.sub ? '即將現金增資除權' : e.stock ? '即將除權息' : '即將除息', `${md(e.date)}${e.cash ? ` 配發現金 ${+e.cash.toFixed(3)} 元` : ''}${e.sub ? ' 發行新股，股本會變大' : ''}。當天參考價會往下調，不是真的下跌。`]);
+  return o;
+}
+
+export function analyze({ bars, inst = [], fund = {}, margin = null, index = null, level = 2, flags = [] }) {
   const x = enrich(bars), i = bars.length - 1, c = x.close[i];
   if (i < 65) return { ok: false, reason: '上市時間太短，資料不足' };
   const up60 = x.ma60[i] > x.ma60[i - 10], d20 = (c / x.ma20[i] - 1) * 100, d60 = (c / x.ma60[i] - 1) * 100, atrPct = x.atr[i] / c * 100;
@@ -39,7 +63,7 @@ export function analyze({ bars, inst = [], fund = {}, margin = null, index = nul
     [x.ma20[i] > x.ma60[i], 15, `月線在季線之${x.ma20[i] > x.ma60[i] ? '上' : '下'}`],
     [c > x.ma60[i], 20, `股價在季線之${c > x.ma60[i] ? '上' : '下'}（${pct(d60)}）`],
     [up60, 15, `季線${up60 ? '往上' : '往下'}`],
-    ...(ix60 == null ? [] : [[r60 > ix60, 15, `近 60 日${r60 > ix60 ? '贏過' : '輸給'}大盤 ${Math.abs(r60 - ix60).toFixed(0)} 個百分點`]]),
+    ...(ix60 == null ? [] : [[r60 > ix60, 15, Math.abs(r60 - ix60) < 0.5 ? '近 60 日和大盤差不多' : `近 60 日${r60 > ix60 ? '贏過' : '輸給'}大盤 ${Math.abs(r60 - ix60).toFixed(0)} 個百分點`]]),
     [x.macd.hist[i] > 0, 10, `MACD 柱狀體${x.macd.hist[i] > 0 ? '為正，動能向上' : '為負，動能向下'}`],
     [x.kd.k[i] > x.kd.d[i], 10, `KD：K ${x.kd.k[i].toFixed(0)}／D ${x.kd.d[i].toFixed(0)}`],
   ];
@@ -47,7 +71,8 @@ export function analyze({ bars, inst = [], fund = {}, margin = null, index = nul
   // 籌碼
   let chip = null, C = [];
   if (inst.length >= 5) {
-    const v5 = x.volume.slice(-5).reduce((a, b) => a + b, 0) || 1, n20 = Math.min(20, inst.length), v20 = x.volume.slice(-n20).reduce((a, b) => a + b, 0) || 1;
+    // 法人資料可能比股價晚一天，成交量用同樣的日子加總，比重才不會算錯
+    const vol = new Map(bars.slice(-60).map(b => [b[0], b[5] || 0])), vs = k => inst.slice(-k).reduce((a, r) => a + (vol.get(r[0]) || 0), 0) || 1, n20 = Math.min(20, inst.length), v5 = vs(5), v20 = vs(n20);
     const fr5 = sumN(inst, 1, 5) / v5 * 100, fr20 = sumN(inst, 1, n20) / v20 * 100, tr5 = sumN(inst, 2, 5) / v5 * 100, tr20 = sumN(inst, 2, n20) / v20 * 100;
     const m = (v, w) => clamp(50 + v / w * 50, 0, 100);
     chip = m(fr20, 12) * 0.35 + m(fr5, 15) * 0.2 + m(tr20, 6) * 0.3 + m(tr5, 8) * 0.15;
@@ -85,12 +110,15 @@ export function analyze({ bars, inst = [], fund = {}, margin = null, index = nul
     mixed: ['方向不明，等訊號', '均線糾結或正在轉折，等站穩月線與季線再決定。', 'watch'],
   }[state];
   let act = S[2], title = S[0]; if (act === 'buy' && level <= 1) { act = 'watch'; title = '個股條件可以，但大盤燈號不佳，先觀察'; }
+  // 交易所警示優先於技術面
+  let why = S[1]; const warn = active(flags, bars[i][0]), bad = warn.find(f => FLAG[f.k].avoid);
+  if (bad) { act = 'avoid'; title = `${FLAG[bad.k].name}，先避開`; why = '交易所已對這檔股票採取限制措施，流動性和風險都和平常不同，先不要碰。'; } else if (warn.length && act === 'buy') { act = 'watch'; title = `${FLAG[warn[0].k].name}，先觀察`; }
   // 價位
   const stop = clamp(c - 2.5 * x.atr[i], c * 0.88, c * 0.96), h22 = Math.max(...x.high.slice(-22)), trail = h22 - 3 * x.atr[i];
   const parts = [[tech, 35], [chip, 25], [basic, 40]].filter(p => p[0] != null), score = parts.reduce((s, p) => s + p[0] * p[1], 0) / parts.reduce((s, p) => s + p[1], 0);
   return {
     ok: true, close: c, chg: (c / x.close[i - 1] - 1) * 100, r5: (c / x.close[i - 5] - 1) * 100, r20, r60, d20, d60, rsi: x.rsi[i], k: x.kd.k[i], d: x.kd.d[i], atr: x.atr[i], atrPct, vol, mdd: mdd * 100,
-    score, tech, chip, basic, risk, riskLabel: risk >= 65 ? '高' : risk >= 40 ? '中' : '低', state, act, title, why: S[1],
+    score, tech, chip, basic, risk, riskLabel: risk >= 65 ? '高' : risk >= 40 ? '中' : '低', state, act, title, why,
     levels: { stop, trail, buyLow: x.ma20[i] - x.atr[i], buyHigh: x.ma20[i] + x.atr[i] * 0.5, target: c + 2 * (c - stop), ma20: x.ma20[i], ma60: x.ma60[i] },
     reasons: { tech: T.map(t => [t[0], t[2]]), chip: C.map(t => [t[0], t[2]]) }, qualify: q,
   };

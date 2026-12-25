@@ -1,33 +1,53 @@
-import { $, $$, esc, load, go, px, PACK } from './util.js';
-import home from './views/home.js';
-import flow from './views/flow.js';
-import pick from './views/pick.js';
-import stock from './views/stock.js';
-import risk from './views/risk.js';
-import us from './views/us.js';
-import check from './views/check.js';
+// 進入點：換頁、搜尋、頂端提示、離線與更新
+import { $, $$, esc, load, go, px, all, PACK, VERSION, applySettings } from './util.js';
+import { INDEX } from './core/indices.js';
+import { register } from './pwa.js';
 
-const V = { home, flow, pick, risk, us, check }; let clean = null, seq = 0;
-async function route() {
-  const me = ++seq, h = location.hash.slice(1) || 'home', id = /^s-(us-)?([\w.-]+)$/.exec(h), view = $('#view');
-  const tab = id ? (id[1] ? 'us' : 'pick') : V[h] ? h : 'home'; $$('#tabs a').forEach(a => a.dataset.t === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  clean?.(); clean = null; const box = document.createElement('div'); box.innerHTML = '<p class="loading">讀取資料中…</p>'; view.replaceChildren(box); scrollTo(0, 0);
-  try { const c = id ? await stock(box, (id[1] ? 'US_' : '') + id[2]) : await V[tab](box); if (me !== seq) c?.(); else clean = c || null; }
-  catch (e) { console.error(e); if (me === seq) box.innerHTML = `<div class="card"><h2>這一頁的資料讀不到</h2><p>${esc(e.message)}</p><p class="mute">如果是第一次使用，請先執行 npm run data 產生資料。</p><p><a class="btn" href="#home">回速報</a></p></div>`; }
+applySettings();
+// 用到才載入，首頁不必等 K 線元件
+const V = { home: () => import('./views/home.js'), watch: () => import('./views/watch.js'), flow: () => import('./views/flow.js'), pick: () => import('./views/pick.js'), risk: () => import('./views/risk.js'), more: () => import('./views/more.js'), us: () => import('./views/us.js'), check: () => import('./views/check.js'), gloss: () => import('./views/gloss.js'), set: () => import('./views/settings.js'), about: () => import('./views/about.js') }, SUB = { us: 'more', check: 'more', gloss: 'more', set: 'more', about: 'more' };
+let clean = null, seq = 0, tab = 'home', stamp = 0, last = null; const seen = new Map();
+function parse() {
+  let h = 'home'; try { h = decodeURIComponent(location.hash.slice(1)) || h; } catch { /* 網址打錯就回速報 */ } const s = /^s-(us-)?([\w.^=-]+)$/.exec(h), i = INDEX.find(x => h === 'i-' + x.k);
+  if (s) return { load: () => import('./views/stock.js'), arg: (s[1] ? 'US_' : '') + s[2], tab: s[1] && tab === 'home' ? 'more' : tab }; if (i) return { load: () => import('./views/indexpage.js'), arg: i.k, tab: 'index' };
+  const k = V[h] ? h : 'home'; return { load: V[k], tab: SUB[k] || k };
 }
-addEventListener('hashchange', route);
+async function route() {
+  const me = ++seq, r = parse(), view = $('#view'); if (last != null) seen.set(last, scrollY);
+  // 每個瀏覽紀錄給一個編號：按上一頁時回到原本捲到的位置
+  const back = history.state?.n != null; if (!back) history.replaceState({ n: ++stamp }, ''); last = history.state.n; stamp = Math.max(stamp, last);
+  tab = r.tab; $$('#tabs a').forEach(a => a.dataset.t === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  clean?.(); clean = null; const box = document.createElement('div'); box.innerHTML = '<p class="loading" role="status">讀取資料中…</p>'; view.replaceChildren(box); scrollTo(0, 0);
+  try { const c = await (await r.load()).default(box, r.arg); if (me !== seq) { c?.(); return; } clean = c || null; if (back && seen.get(last)) scrollTo(0, seen.get(last)); }
+  catch (e) { console.error(e); if (me !== seq) return; box.innerHTML = `<div class="card"><h1 style="font-size:22px">這一頁讀不到</h1><p style="margin-top:8px">${navigator.onLine ? '資料檔讀取失敗，可能正在更新，請稍後再試。' : '目前沒有網路，而且這一頁之前沒有開過，所以沒有存檔可以看。'}</p><p class="mute">${esc(e.message)}</p><p class="row" style="margin-top:10px"><button class="main">再試一次</button><a class="btn" href="#home">回速報</a></p></div>`; $('button', box).onclick = route; }
+  const h = $('h1', box); document.title = `${h ? h.textContent.replace(/\s+/g, ' ').trim() : 'DD 看盤'}｜DD 看盤`;
+}
+addEventListener('hashchange', () => { route(); $('#view').focus({ preventScroll: true }); }); history.scrollRestoration = 'manual';
+
+// 頂端提示：示意資料 > 離線 > 有新資料 > 資料過舊 > 快照
+let info = null, fresh = false;
+function notice() {
+  const e = $('#notice'); let t = '', b = null; const days = info ? (Date.now() - Date.parse(info.asOf + 'T14:00:00+08:00')) / 864e5 : 0;
+  if (info?.demo) t = '目前顯示的是示意資料（亂數產生），不是真實行情。'; else if (!navigator.onLine) t = `目前沒有網路，顯示的是${info ? ` ${info.asOf} ` : ''}存下來的資料。`; else if (fresh) { t = '有新的資料。'; b = ['載入', () => location.reload()]; } else if (info && days > 5 && !PACK) t = `資料停在 ${info.asOf}，已經超過 5 天沒有更新，請先不要拿來判斷進出。`; else if (PACK) t = `這是 ${info?.asOf || ''} 收盤的快照，只收追蹤名單的股票，不會自動更新。`;
+  e.hidden = !t; e.textContent = t; if (b) { const x = document.createElement('button'); x.textContent = b[0]; x.onclick = b[1]; e.append(x); }
+}
+addEventListener('online', notice); addEventListener('offline', notice);
+// 網頁放著沒關時，回來看就檢查有沒有新的一天
+let looked = Date.now(); addEventListener('visibilitychange', async () => { if (document.hidden || PACK || Date.now() - looked < 6e5) return; looked = Date.now(); try { const r = await (await fetch('data/market.json', { cache: 'no-cache' })).json(); if (info && r.generatedAt !== info.generatedAt) { fresh = true; notice(); } } catch { /* 離線時略過 */ } });
 
 (async () => {
-  try {
-    const m = await load('market'); $('#asof').textContent = `資料日 ${m.asOf}`; const days = (Date.now() - Date.parse(m.asOf + 'T14:00:00+08:00')) / 864e5, no = $('#notice');
-    if (PACK) { no.hidden = false; no.textContent = `這是 ${m.asOf} 收盤的快照，不會自動更新。`; }
-    if (m.demo) { no.hidden = false; no.textContent = '目前顯示的是示意資料（亂數產生），不是真實行情。'; } else if (days > 5) { no.hidden = false; no.textContent = `資料停在 ${m.asOf}，已經超過 5 天沒有更新，請先不要拿來判斷進出。`; }
-  } catch { /* 由各頁顯示錯誤 */ }
-  route();
-  // 搜尋
+  try { info = await load('market'); $('#asof').textContent = `資料日 ${info.asOf}`; } catch { /* 由各頁顯示錯誤 */ }
+  notice(); route();
+  // 搜尋：股票、美股與指數
   const q = $('#q'), hits = $('#hits'); let list = null;
-  const find = async () => { const t = q.value.trim().toUpperCase(); if (!t) { hits.hidden = true; return; } list ??= await Promise.all([load('stocks'), load('us')]).then(([a, b]) => [...a.rows, ...b.rows]); const r = list.filter(s => s.id.startsWith(t) || s.name.toUpperCase().includes(t)).sort((a, b) => (b.id === t) - (a.id === t) || (b.amt || 0) - (a.amt || 0)).slice(0, 12); hits.hidden = false; hits.innerHTML = r.map(s => `<li><a href="${go(s.id)}"><span><b>${esc(s.name)}</b> ${esc(s.id)}</span><span class="num">${px(s.c)}</span></a></li>`).join('') || '<li class="mute" style="padding:10px">找不到這檔股票</li>'; };
-  q.addEventListener('input', find); q.addEventListener('focus', find); $('#search').addEventListener('submit', e => { e.preventDefault(); const a = $('#hits a'); if (a) location.hash = a.getAttribute('href'); hits.hidden = true; q.blur(); });
-  document.addEventListener('click', e => { if (!e.target.closest('#search') || e.target.closest('#hits a')) hits.hidden = true; const tr = e.target.closest('tr[data-go]'); if (tr && !e.target.closest('a,button')) location.hash = tr.dataset.go; });
-  if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top === window) navigator.serviceWorker.register('sw.js').catch(() => {});
+  const find = async () => {
+    const t = q.value.trim().toUpperCase(); if (!t) { hits.hidden = true; return; } list ??= [...INDEX.map(x => ({ id: x.k, name: x.name, href: '#i-' + x.k, amt: 1e6 })), ...Object.values(await all().catch(() => ({}))).map(r => ({ ...r, href: go(r.id) }))]; if (q.value.trim().toUpperCase() !== t) return;
+    const r = list.filter(s => s.id.toUpperCase().startsWith(t) || s.name.toUpperCase().includes(t)).sort((a, b) => (b.id === t) - (a.id === t) || b.name.startsWith(t) - a.name.startsWith(t) || (b.amt || 0) - (a.amt || 0)).slice(0, 12); hits.hidden = false; hits.innerHTML = r.map(s => `<li><a href="${s.href}"><span><b>${esc(s.name)}</b> ${esc(s.id)}</span><span class="num">${s.c == null ? '指數' : px(s.c)}</span></a></li>`).join('') || '<li class="mute" style="padding:10px">找不到這檔股票</li>';
+  };
+  const close = () => { hits.hidden = true; }; q.addEventListener('input', find); q.addEventListener('focus', find); $('#search').addEventListener('submit', async e => { e.preventDefault(); await find(); const a = $('#hits a'); if (a) { location.hash = a.getAttribute('href'); q.value = ''; } close(); q.blur(); });
+  $('#search').addEventListener('keydown', e => { const A = $$('#hits a'), i = A.indexOf(document.activeElement); if (e.key === 'Escape') { close(); q.focus(); } else if (e.key === 'ArrowDown' && A.length) { e.preventDefault(); A[Math.min(A.length - 1, i + 1)].focus(); } else if (e.key === 'ArrowUp' && i >= 0) { e.preventDefault(); i ? A[i - 1].focus() : q.focus(); } });
+  document.addEventListener('click', e => { if (e.target.closest('#hits a')) { q.value = ''; close(); } else if (!e.target.closest('#search')) close(); const tr = e.target.closest('tr[data-go]'); if (tr && !e.target.closest('a,button,select,input')) location.hash = tr.dataset.go; });
+  // 「/」快速搜尋
+  addEventListener('keydown', e => { if (e.key === '/' && !e.target.closest?.('input,textarea,select')) { e.preventDefault(); q.focus(); } });
+  register();
 })();

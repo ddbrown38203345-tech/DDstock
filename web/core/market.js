@@ -55,7 +55,7 @@ export const BLOCKS = [
   { id: 'trend', name: '趨勢', w: 40, tip: '指數和月線、季線、年線的關係' },
   { id: 'intl', name: '國際', w: 20, tip: '費半、VIX、台幣' },
   { id: 'money', name: '外資', w: 15, tip: '外資 5 日與 20 日買賣超占大盤成交比重' },
-  { id: 'breadth', name: '廣度', w: 15, tip: '追蹤股票中站上季線的比例' },
+  { id: 'breadth', name: '廣度', w: 15, tip: '全市場股票中站上季線的比例' },
   { id: 'chips', name: '籌碼', w: 10, tip: '外資期貨部位與散戶融資' },
 ];
 const map = (v, lo, hi) => clamp((v - lo) / (hi - lo) * 100, 0, 100);

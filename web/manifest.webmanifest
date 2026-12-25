@@ -1,1 +1,49 @@
-{ "name": "DD 看盤", "short_name": "DD 看盤", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#131313", "theme_color": "#131313", "lang": "zh-Hant", "icons": [ { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }, { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" } ] }
+{
+ "id": "./",
+ "name": "DDstock 看盤與風控",
+ "short_name": "DDstock",
+ "description": "用紅綠燈說明今天能不能進場，把風險控制放在第一位的台股看盤網頁。",
+ "lang": "zh-Hant",
+ "dir": "ltr",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "any",
+ "categories": [
+  "finance"
+ ],
+ "background_color": "#131313",
+ "theme_color": "#131313",
+ "icons": [
+  {
+   "src": "icon.svg",
+   "sizes": "any",
+   "type": "image/svg+xml"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ],
+ "shortcuts": [
+  {
+   "name": "我的自選",
+   "url": "./#watch"
+  },
+  {
+   "name": "大盤 K 線",
+   "url": "./#i-TWII"
+  },
+  {
+   "name": "風控試算",
+   "url": "./#risk"
+  }
+ ]
+}

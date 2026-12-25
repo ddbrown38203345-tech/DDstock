@@ -1,0 +1,50 @@
+// 發布前的資料檢查：有一項「不合格」就結束並回傳錯誤，讓自動更新停下來，網站維持前一次的正確內容。
+// 用法：npm run verify（檢查 web/data）。黃色提醒不會擋發布，只記下來。
+import { appendFileSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { unpack } from '../web/core/kbars.js';
+import { INDEX } from '../web/core/indices.js';
+
+export function verify(dir, { cache = null, now = Date.now() } = {}) {
+  const out = [], add = (lv, name, note = '') => out.push({ lv, name, note }), must = (ok, name, note) => add(ok ? 'ok' : 'bad', name, note), hope = (ok, name, note) => add(ok ? 'ok' : 'warn', name, note);
+  const read = (f, root = dir) => { try { return JSON.parse(readFileSync(`${root}/${f}.json`, 'utf8')); } catch { return null; } }, near = (a, b, r) => a != null && b != null && Math.abs(a - b) <= Math.abs(b) * r, isNum = Number.isFinite;
+  const M = read('market'), S = read('stocks'), T = read('themes'), U = read('us'), C = read('check'); must(M && S && T && U && C, '主要檔案都讀得到'); if (!M || !S) return out;
+  must(!M.demo, '是真實資料，不是示意資料');
+
+  // 新鮮度：用交易日曆算落後幾個交易日（連假不算落後）
+  const today = new Date(now + 8 * 3600e3).toISOString().slice(0, 10), hour = new Date(now + 8 * 3600e3).getUTCHours(), cal = (cache && read('tradingDates', cache)?.data) || [];
+  if (cal.some(d => d > M.asOf)) { const late = cal.filter(d => d > M.asOf && (d < today || d === today && hour >= 17)).length; must(late <= 1, '大盤資料是最近的交易日', `資料日 ${M.asOf}，落後 ${late} 個交易日`); } else hope((now - Date.parse(M.asOf)) / 864e5 < 6, '大盤資料是最近幾天的', `資料日 ${M.asOf}（沒有交易日曆可以核對）`);
+  hope(S.asOf === M.asOf, '個股和大盤是同一天', `${S.asOf} / ${M.asOf}`);
+
+  // 大盤：和證交所公布的收盤核對
+  const twii = read('k/IX_TWII'), b = twii ? unpack(twii.k).bars : []; must(b.length > 1500 && b.at(-1)[0] === M.asOf, '加權指數歷史完整', `${b.length} 天`); must(isNum(M.index?.close) && Math.abs(M.index.chg) <= 10.01, '加權指數漲跌在漲跌幅限制內', `${M.index?.close}（${M.index?.chg?.toFixed(2)}%）`);
+  const off = cache && read('indexMonth', cache)?.data?.find(r => r[0] === M.asOf); if (off) must(near(M.index.close, off[4], 1e-5), '加權指數和證交所公布的收盤相同', `${M.index.close} / ${off[4]}`);
+  must(M.light?.level >= 0 && M.light.level <= 3 && M.light.score >= 0 && M.light.score <= 100, '紅綠燈有結果', `${M.light?.score?.toFixed(0)} 分`); const live = (M.signals || []).filter(s => s.on != null).length; must(live >= 12, '市場徵兆大多有資料', `${live}/${M.signals?.length}`); hope(live === M.signals?.length, '市場徵兆全部有資料', `${live}/${M.signals?.length}`);
+  must((M.fc || []).filter(f => f.ok).length >= 5 && M.fc.every(f => !f.ok || (f.ddP >= 0 && f.ddP <= 1 && f.p10 < f.p50 && f.p50 < f.p90)), '各天期的機率與範圍合理');
+
+  // 個股總表
+  const col = Object.fromEntries(S.cols.map((c, i) => [c, i])), rows = S.rows, g = (r, k) => r[col[k]], stk = rows.filter(r => g(r, 'ind') !== 'ETF'); must(stk.length > 1500, '個股數量足夠', `${stk.length} 檔`); must(rows.every(r => r.length === S.cols.length && g(r, 'c') > 0), '每一檔都有收盤價');
+  const wild = stk.filter(r => Math.abs(g(r, 'chg') || 0) > 10.5); must(wild.length < stk.length * 0.01, '個股漲跌在漲跌幅限制內', wild.length ? `例外 ${wild.length} 檔（多為新上市或減資）：${wild.slice(0, 5).map(r => g(r, 'id')).join('、')}` : '');
+  const rate = k => stk.filter(r => g(r, k) != null).length / stk.length; must(rate('pe') > 0.5, '本益比大多有資料', `${(rate('pe') * 100).toFixed(0)}%`); must(rate('ni') > 0.8, '獲利大多有資料', `${(rate('ni') * 100).toFixed(0)}%`); hope(M.instN / M.total > 0.5, '三大法人涵蓋過半', `${M.instN}/${M.total}`);
+
+  // K 線：追蹤名單每一檔、其他抽查
+  const ids = new Set(readdirSync(`${dir}/k`).map(f => f.slice(0, -5))), core = rows.filter(r => g(r, 'core')), has = core.filter(r => ids.has(g(r, 'id'))); must(core.length >= 200 && has.length >= core.length * 0.95, '追蹤名單都有 K 線', `${has.length}/${core.length}`); hope(ids.size > 1800, '全市場都有 K 線', `${ids.size} 檔`);
+  const pick = [...has, ...rows.filter(r => !g(r, 'core') && ids.has(g(r, 'id'))).filter((_, i) => i % 8 === 0)], bad = { shape: [], last: [], gap: [], jump: [] };
+  for (const r of pick) {
+    const id = g(r, 'id'), k = read(`k/${id}`), { bars, factor } = unpack(k?.k), e = bars.at(-1); if (!e || !bars.every((x, i) => x[3] > 0 && x[2] >= Math.max(x[1], x[4]) && x[3] <= Math.min(x[1], x[4]) && x[5] >= 0 && (!i || x[0] > bars[i - 1][0]))) { bad.shape.push(id); continue; }
+    if (e[0] === S.asOf && !near(e[4], g(r, 'c'), 6e-4)) bad.last.push(id); if (e[0] < S.asOf) bad.gap.push(id);
+    const adj = bars.slice(-250).map((x, i, a) => x[4] * factor[bars.length - a.length + i]); if (adj.some((v, i) => i > 5 && Math.abs(v / adj[i - 1] - 1) > 0.25)) bad.jump.push(id);
+  }
+  const N = pick.length, list = a => a.length ? `${a.length} 檔：${a.slice(0, 8).join('、')}` : ''; must(N > 200, 'K 線抽查的檔數足夠', `${N} 檔`); must(!bad.shape.length, 'K 棒的高低與日期順序正確', list(bad.shape)); must(bad.last.length <= N * 0.01, '最後一根 K 棒和官方收盤相同', list(bad.last)); must(bad.gap.length <= N * 0.08, 'K 線都更新到最新一天', list(bad.gap)); hope(!bad.jump.length, '近一年沒有未還原的分割或減資', list(bad.jump));
+
+  // 指數、族群、美股、檔案大小
+  const miss = INDEX.filter(x => !ids.has('IX_' + x.k)).map(x => x.name); must(miss.length <= 3, '國際指數大多有資料', miss.join('、')); must(T.themes?.filter(t => t.score != null).length >= 10, '族群輪動有結果'); hope(U.rows?.length >= 25, '美股有資料', `${U.rows?.length} 檔`);
+  const big = ['market', 'stocks', 'themes', 'us', 'check'].map(f => [f, statSync(`${dir}/${f}.json`).size]).filter(([, s]) => s > 2.5e6); must(!big.length, '檔案大小正常', big.map(([f, s]) => `${f} ${(s / 1e6).toFixed(1)}MB`).join('、'));
+  for (const f of M.failures || []) add('warn', `${f.name} 這次沒有更新`, f.stale ? `沿用 ${f.stale.slice(0, 16)}` : '相關欄位會空白'); return out;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const r = verify(process.env.OUT_DIR || 'web/data', { cache: process.env.CACHE_DIR || 'cache' }), bad = r.filter(x => x.lv === 'bad'), warn = r.filter(x => x.lv === 'warn'), mark = { ok: '✔', warn: '△', bad: '✘' };
+  for (const x of r) console.log(`${mark[x.lv]} ${x.name}${x.note ? `：${x.note}` : ''}`); const sum = bad.length ? `不合格 ${bad.length} 項，這次不發布` : `資料檢查通過${warn.length ? `，另有 ${warn.length} 項提醒` : ''}`; console.log(`\n${sum}`);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${sum}\n\n${r.map(x => `- ${mark[x.lv]} ${x.name}${x.note ? `：${x.note}` : ''}`).join('\n')}\n`); if (bad.length) process.exit(1);
+}

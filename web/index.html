@@ -3,8 +3,11 @@
 <head>
 <meta charset="utf-8">
 <title>DD 看盤</title>
-<meta name="claude:search" content="台股與美股看盤和風控網頁。首頁用紅綠燈、下跌與轉強徵兆、各天期大跌機率說明今天能不能進場；另有資金流向、選股、個股 K 線與籌碼、部位試算和持股體檢。深色畫面，紅漲綠跌，像手機上的看盤軟體。">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="台股與美股看盤和風控網頁：用紅綠燈說明今天能不能進場，並提供日週月 K 線、三大法人、資金流向、選股與部位試算。">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.finmindtrade.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#131313">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -12,17 +15,19 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<a id="skip" class="btn" href="#view">跳到內容</a>
+<div class="shell">
 <header id="top">
   <a class="brand" href="#home"><img src="icon.svg" alt="" width="28" height="28"><b>DD 看盤</b></a>
-  <form id="search" role="search"><input id="q" type="search" placeholder="輸入股號或名稱" autocomplete="off" aria-label="搜尋股票"><ul id="hits" hidden></ul></form>
+  <form id="search" role="search"><input id="q" type="search" placeholder="輸入股號或名稱" autocomplete="off" enterkeyhint="search" aria-label="搜尋股票或指數" aria-controls="hits"><ul id="hits" hidden></ul></form>
   <span id="asof"></span>
 </header>
+<nav id="tabs" aria-label="主選單"><a href="#home" data-t="home">速報</a><a href="#watch" data-t="watch">自選</a><a href="#i-TWII" data-t="index">大盤</a><a href="#flow" data-t="flow">資金</a><a href="#pick" data-t="pick">選股</a><a href="#risk" data-t="risk">風控</a><a href="#more" data-t="more">更多</a></nav>
+</div>
 <div id="notice" hidden></div>
 <main id="view" tabindex="-1"><p class="loading">讀取資料中…</p></main>
-<nav id="tabs" aria-label="主選單">
-  <a href="#home" data-t="home">速報</a><a href="#flow" data-t="flow">資金</a><a href="#pick" data-t="pick">選股</a><a href="#risk" data-t="risk">風控</a><a href="#us" data-t="us">美股</a><a href="#check" data-t="check">準不準</a>
-</nav>
-<footer>本網頁依固定規則整理公開資料，是輔助判斷的工具，不是投資建議，也不保證獲利。下單前請自行確認價格與公告。</footer>
+<footer>本網頁依固定規則整理公開資料，是輔助判斷的工具，不是投資建議，也不保證獲利。下單前請自行確認價格與公告。<a href="#about">資料來源、隱私與免責聲明</a></footer>
+<noscript><p style="padding:16px">這個網頁需要開啟 JavaScript 才能使用。</p></noscript>
 <script type="module" src="app.js"></script>
 </body>
 </html>

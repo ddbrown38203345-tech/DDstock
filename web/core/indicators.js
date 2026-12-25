@@ -78,6 +78,33 @@ function extreme(a, n, keep) {
 export const highest = (a, n) => extreme(a, n, (x, y) => x > y);
 export const lowest = (a, n) => extreme(a, n, (x, y) => x < y);
 
+// 布林通道：中線 ± k 倍標準差（母體標準差，和台股軟體一致）
+export function boll(close, n = 20, k = 2) {
+  const mid = sma(close, n), up = new Array(close.length).fill(null), dn = new Array(close.length).fill(null);
+  for (let i = n - 1; i < close.length; i++) { let q = 0; for (let j = i - n + 1; j <= i; j++) q += (close[j] - mid[i]) ** 2; const s = Math.sqrt(q / n); up[i] = mid[i] + k * s; dn[i] = mid[i] - k * s; }
+  return { mid, up, dn };
+}
+// 乖離率：離平均成本多遠（%）
+export const bias = (close, n = 20) => sma(close, n).map((m, i) => m == null ? null : (close[i] / m - 1) * 100);
+// 威廉指標：0 最強、−100 最弱
+export function williams(high, low, close, n = 14) { const h = highest(high, n), l = lowest(low, n); return close.map((c, i) => h[i] == null ? null : h[i] === l[i] ? -50 : (h[i] - c) / (h[i] - l[i]) * -100); }
+// 能量潮：上漲日加量、下跌日減量
+export function obv(close, volume) { let v = 0; return close.map((c, i) => { if (i) v += c > close[i - 1] ? volume[i] : c < close[i - 1] ? -volume[i] : 0; return v; }); }
+// 趨向指標 DMI：+DI、−DI 看方向，ADX 看趨勢強不強（Wilder 平滑）
+export function dmi(high, low, close, n = 14) {
+  const len = close.length, pdi = new Array(len).fill(null), mdi = new Array(len).fill(null), adx = new Array(len).fill(null); let tr = 0, p = 0, m = 0, sum = 0, a = null;
+  for (let i = 1; i < len; i++) {
+    const u = high[i] - high[i - 1], d = low[i - 1] - low[i], pm = u > d && u > 0 ? u : 0, mm = d > u && d > 0 ? d : 0, t = Math.max(high[i] - low[i], Math.abs(high[i] - close[i - 1]), Math.abs(low[i] - close[i - 1]));
+    if (i <= n) { tr += t; p += pm; m += mm; } else { tr += t - tr / n; p += pm - p / n; m += mm - m / n; }
+    if (i < n) continue; pdi[i] = tr ? p / tr * 100 : 0; mdi[i] = tr ? m / tr * 100 : 0;
+    const s = pdi[i] + mdi[i], dx = s ? Math.abs(pdi[i] - mdi[i]) / s * 100 : 0;
+    if (i < 2 * n - 1) sum += dx; else { a = a == null ? (sum + dx) / n : (a * (n - 1) + dx) / n; adx[i] = a; }
+  }
+  return { pdi, mdi, adx };
+}
+// 離前高多遠：從近 n 根的最高收盤算起的跌幅（%），看現在套牢多深
+export const drawdown = (close, n = 240) => { const out = new Array(close.length).fill(null); let q = [], head = 0; for (let i = 0; i < close.length; i++) { while (q.length > head && close[q[q.length - 1]] <= close[i]) q.pop(); q.push(i); if (q[head] <= i - n) head++; out[i] = (close[i] / close[q[head]] - 1) * 100; } return out; };
+
 // 日報酬（對數）標準差，未年化
 export function volatility(close, n = 20) {
   const out = new Array(close.length).fill(null);
