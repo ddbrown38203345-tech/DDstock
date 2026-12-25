@@ -35,6 +35,8 @@ label{display:grid;gap:4px;font-size:14px;color:var(--mute)}label input,label se
 .brand{display:flex;gap:8px;align-items:center;text-decoration:none;white-space:nowrap;font-size:18px}
 #search{position:relative;flex:1;max-width:340px}
 #asof{margin-left:auto;color:var(--mute);font-size:13px;white-space:nowrap}
+#me{position:relative;flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;font-size:15px;white-space:nowrap}#me i{position:absolute;right:3px;top:5px;width:11px;height:11px;border-radius:50%;background:var(--warn);border:2px solid var(--bg)}
+.av{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#3b4a63;color:#fff;font-weight:700}.av.big{width:48px;height:48px;font-size:21px}
 #hits{position:absolute;inset-inline:0;top:48px;margin:0;padding:4px;list-style:none;background:var(--card2);border:1px solid var(--line);border-radius:8px;max-height:60vh;overflow:auto}
 #hits a{display:flex;justify-content:space-between;gap:12px;padding:10px;text-decoration:none;border-radius:6px}#hits a:hover,#hits a:focus,#hits a.on{background:var(--line)}
 #notice{padding:10px 16px;background:#5a3b00;color:#fff;display:flex;gap:12px;align-items:center;flex-wrap:wrap}#notice button{min-height:36px;background:#fff;color:#111;border:0}
@@ -153,3 +155,6 @@ svg text{fill:var(--mute);font-size:12px}
 @media(max-height:480px) and (orientation:landscape){.kc.full .kc-head{display:none}.kc.full .kc-bar{flex-wrap:nowrap;overflow:visible}.kc.full [data-do=full]{display:inline-flex}.kc.full .kc-read,.kc.full .kc-ma{min-height:20px;line-height:20px;font-size:12px}}
 @media(prefers-reduced-motion:no-preference){a,button{transition:background .15s}}
 @media print{#tabs,#search,.kc-bar,#notice{display:none}body{background:#fff;color:#000}}
+/* 帳號 */
+.tick{list-style:none;padding:0;display:grid;gap:6px}.tick li{padding-left:24px;position:relative}.tick li::before{content:"✓";position:absolute;left:0;color:var(--good);font-weight:700}
+pre.code{background:var(--card2);border-radius:8px;padding:12px;overflow-x:auto;font-size:14px;margin:10px 0}

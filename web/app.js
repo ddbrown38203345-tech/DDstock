@@ -1,11 +1,14 @@
 // 進入點：換頁、搜尋、頂端提示、離線與更新
-import { $, $$, esc, load, go, px, all, PACK, VERSION, applySettings } from './util.js';
+import { $, $$, esc, load, go, px, all, PACK, KEPT, applySettings } from './util.js';
 import { INDEX } from './core/indices.js';
 import { register } from './pwa.js';
+import * as cloud from './cloud.js';
 
 applySettings();
+// 從 Google 登入回來：憑證先收起來，立刻從網址列拿掉
+const back = cloud.returning() ? location.hash : ''; if (back) history.replaceState(null, '', location.pathname + '#acct');
 // 用到才載入，首頁不必等 K 線元件
-const V = { home: () => import('./views/home.js'), watch: () => import('./views/watch.js'), flow: () => import('./views/flow.js'), inst: () => import('./views/inst.js'), map: () => import('./views/map.js'), pick: () => import('./views/pick.js'), hold: () => import('./views/hold.js'), log: () => import('./views/log.js'), plan: () => import('./views/plan.js'), risk: () => import('./views/risk.js'), more: () => import('./views/more.js'), cal: () => import('./views/cal.js'), us: () => import('./views/us.js'), check: () => import('./views/check.js'), gloss: () => import('./views/gloss.js'), set: () => import('./views/settings.js'), about: () => import('./views/about.js') }, SUB = { inst: 'flow', map: 'flow', log: 'hold', plan: 'hold', risk: 'hold', cal: 'more', us: 'more', check: 'more', gloss: 'more', set: 'more', about: 'more' };
+const V = { home: () => import('./views/home.js'), watch: () => import('./views/watch.js'), flow: () => import('./views/flow.js'), inst: () => import('./views/inst.js'), map: () => import('./views/map.js'), pick: () => import('./views/pick.js'), hold: () => import('./views/hold.js'), log: () => import('./views/log.js'), plan: () => import('./views/plan.js'), risk: () => import('./views/risk.js'), more: () => import('./views/more.js'), cal: () => import('./views/cal.js'), us: () => import('./views/us.js'), check: () => import('./views/check.js'), gloss: () => import('./views/gloss.js'), set: () => import('./views/settings.js'), about: () => import('./views/about.js'), acct: () => import('./views/acct.js') }, SUB = { inst: 'flow', map: 'flow', log: 'hold', plan: 'hold', risk: 'hold', cal: 'more', us: 'more', check: 'more', gloss: 'more', set: 'more', about: 'more', acct: 'more' };
 let clean = null, seq = 0, tab = 'home', stamp = 0, last = null; const seen = new Map();
 function parse() {
   let h = 'home'; try { h = decodeURIComponent(location.hash.slice(1)) || h; } catch { /* 網址打錯就回速報 */ } const s = /^s-(us-)?([\w.^=-]+)$/.exec(h), i = INDEX.find(x => h === 'i-' + x.k), t = /^t-([a-z]{2,10})$/.exec(h);
@@ -14,7 +17,7 @@ function parse() {
   const k = V[h] ? h : 'home'; return { load: V[k], tab: SUB[k] || k };
 }
 async function route() {
-  const me = ++seq, r = parse(), view = $('#view'); if (last != null) seen.set(last, scrollY);
+  const me = ++seq, r = parse(), view = $('#view'); stale = false; notice(); if (last != null) seen.set(last, scrollY);
   // 每個瀏覽紀錄給一個編號：按上一頁時回到原本捲到的位置
   const back = history.state?.n != null; if (!back) history.replaceState({ n: ++stamp }, ''); last = history.state.n; stamp = Math.max(stamp, last);
   tab = r.tab; $$('#tabs a').forEach(a => a.dataset.t === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
@@ -26,15 +29,19 @@ async function route() {
 addEventListener('hashchange', () => { route(); $('#view').focus({ preventScroll: true }); }); history.scrollRestoration = 'manual';
 
 // 頂端提示：示意資料 > 離線 > 有新資料 > 資料過舊 > 快照
-let info = null, fresh = false;
+let info = null, fresh = false, stale = false;
 function notice() {
   const e = $('#notice'); let t = '', b = null; const days = info ? (Date.now() - Date.parse(info.asOf + 'T14:00:00+08:00')) / 864e5 : 0;
-  if (info?.demo) t = '目前顯示的是示意資料（亂數產生），不是真實行情。'; else if (!navigator.onLine) t = `目前沒有網路，顯示的是${info ? ` ${info.asOf} ` : ''}存下來的資料。`; else if (fresh) { t = '有新的資料。'; b = ['載入', () => location.reload()]; } else if (info && days > 5 && !PACK) t = `資料停在 ${info.asOf}，已經超過 5 天沒有更新，請先不要拿來判斷進出。`; else if (PACK) t = `這是 ${info?.asOf || ''} 收盤的快照，只收追蹤名單的股票，不會自動更新。`;
+  if (info?.demo) t = '目前顯示的是示意資料（亂數產生），不是真實行情。'; else if (!navigator.onLine) t = `目前沒有網路，顯示的是${info ? ` ${info.asOf} ` : ''}存下來的資料。`; else if (fresh) { t = '有新的資料。'; b = ['載入', () => location.reload()]; } else if (stale) { t = '已從雲端帶回其他裝置的修改。'; b = ['更新畫面', () => route()]; } else if (info && days > 5 && !PACK) t = `資料停在 ${info.asOf}，已經超過 5 天沒有更新，請先不要拿來判斷進出。`; else if (!KEPT && cloud.S.kind !== 'in') t = '這個瀏覽器不允許儲存，關掉頁面後，自選和持股紀錄會不見。'; else if (PACK) t = `這是 ${info?.asOf || ''} 收盤的快照，只收追蹤名單的股票，不會自動更新。`;
   e.hidden = !t; e.textContent = t; if (b) { const x = document.createElement('button'); x.textContent = b[0]; x.onclick = b[1]; e.append(x); }
 }
 addEventListener('online', notice); addEventListener('offline', notice);
 // 網頁放著沒關時，回來看就檢查有沒有新的一天
 let looked = Date.now(); addEventListener('visibilitychange', async () => { if (document.hidden || PACK || Date.now() - looked < 6e5) return; looked = Date.now(); try { const r = await (await fetch('data/market.json', { cache: 'no-cache' })).json(); if (info && r.generatedAt !== info.generatedAt) { fresh = true; notice(); } } catch { /* 離線時略過 */ } });
+
+// 其他裝置的修改同步進來：沒在輸入、也不是在看線圖時直接重畫，否則讓使用者自己按
+addEventListener('dd:synced', () => { applySettings(); const a = document.activeElement; if (parse().arg == null && !(a?.closest('#view') && a.matches('input,textarea,select')) && !$('dialog[open]')) route(); else { stale = true; notice(); } });
+cloud.watch(S => { const e = $('#me'), n = S.claude ? '我' : S.who?.name || S.who?.email || ''; e.innerHTML = S.kind === 'in' ? `<span class="av">${esc([...n][0] || '我')}</span>${S.err || S.ask ? '<i></i>' : ''}` : S.kind === 'wait' ? '…' : '登入'; e.setAttribute('aria-label', S.kind === 'in' ? `帳號：${n}，${S.ask ? '需要你選擇怎麼合併' : S.err ? '同步沒有成功' : S.busy ? '同步中' : '已同步'}` : '登入與同步'); });
 
 (async () => {
   try { info = await load('market'); $('#asof').textContent = `資料日 ${info.asOf}`; } catch { /* 由各頁顯示錯誤 */ }
@@ -50,5 +57,5 @@ let looked = Date.now(); addEventListener('visibilitychange', async () => { if (
   document.addEventListener('click', e => { if (e.target.closest('#hits a')) { q.value = ''; close(); } else if (!e.target.closest('#search')) close(); const tr = e.target.closest('tr[data-go]'); if (tr && !e.target.closest('a,button,select,input')) location.hash = tr.dataset.go; });
   // 「/」快速搜尋
   addEventListener('keydown', e => { if (e.key === '/' && !e.target.closest?.('input,textarea,select')) { e.preventDefault(); q.focus(); } });
-  register();
+  register(); cloud.start(back);
 })();

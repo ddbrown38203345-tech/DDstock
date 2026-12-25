@@ -3,6 +3,7 @@ export const VERSION = '1.0.0';
 import { unpack, alignChip } from './core/kbars.js';
 import { ID } from './core/backup.js';
 import * as A from './core/alarm.js';
+import { syncable } from './core/merge.js';
 import { fmURL, parseInstStock, parseMarginHist, parseRevHist, parseFinHist } from './core/finmind.js';
 
 export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -44,14 +45,27 @@ export const loadK = async id => { const r = await load('k/' + id), { k, id: _, 
 export const all = async () => { const [a, b] = await Promise.all([load('stocks'), load('us').catch(() => ({ rows: [] }))]); return Object.fromEntries([...a.rows, ...b.rows].map(r => [r.id, r])); };
 
 // ── 只存在這個瀏覽器的資料 ──
-export const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('dd.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('dd.' + k, JSON.stringify(v)); return true; } catch { return false; } }, del(k) { try { localStorage.removeItem('dd.' + k); } catch { /* 無法存取時略過 */ } }, keys() { try { return Object.keys(localStorage).filter(k => k.startsWith('dd.')).map(k => k.slice(3)); } catch { return []; } } };
+// 瀏覽器不給存的時候（例如某些無痕模式），先放在記憶體，關掉頁面就沒了；KEPT 會是 false，頁面上方會提醒
+const LS = (() => { try { localStorage.setItem('dd._', '1'); localStorage.removeItem('dd._'); return localStorage; } catch { return null; } })(), mem = new Map();
+export const KEPT = !!LS;
+export const store = {
+  get(k, d) { try { return JSON.parse(LS ? LS.getItem('dd.' + k) : mem.get('dd.' + k)) ?? d; } catch { return d; } },
+  // raw：只寫入，不算使用者的修改（同步寫回時用）
+  raw(k, v) { try { const s = JSON.stringify(v); if (LS) LS.setItem('dd.' + k, s); else mem.set('dd.' + k, s); return true; } catch { return false; } },
+  // set：內容真的有變才寫，並記下修改時間，登入時會自動同步
+  set(k, v) { if (JSON.stringify(v) === JSON.stringify(this.get(k, null))) return true; if (!this.raw(k, v)) return false; if (syncable(k)) { this.raw('tm', { ...this.get('tm', {}), [k]: Date.now() }); this.saved?.(k); } return true; },
+  del(k) { if (LS) try { LS.removeItem('dd.' + k); } catch { /* 無法存取時略過 */ } else mem.delete('dd.' + k); },
+  keys() { return (LS ? Object.keys(LS) : [...mem.keys()]).filter(k => k.startsWith('dd.')).map(k => k.slice(3)); },
+  saved: null,
+};
 export const settings = () => ({ color: 'tw', fm: true, ...store.get('set', {}) });
 export function applySettings() { document.documentElement.dataset.color = settings().color; }
 
 // 自選分成幾個群組。舊版只有一個清單，第一次讀取時自動搬過來
 export const lists = {
-  all() { const v = store.get('wls', null); if (v?.g?.length) return v; const old = store.get('wl', []); return { cur: 0, g: [{ n: '我的自選', ids: Array.isArray(old) ? old : [] }] }; },
-  save(v) { return store.set('wls', v); },
+  all() { const v = store.get('wls', null), cur = store.get('wcur', 0); if (v?.g?.length) return { cur: v.g[cur] ? cur : 0, g: v.g }; const old = store.get('wl', []); return { cur: 0, g: [{ n: '我的自選', ids: Array.isArray(old) ? old : [] }] }; },
+  // 正在看哪一組是這台自己的事，不同步
+  save(v) { store.raw('wcur', v.cur || 0); return store.set('wls', { cur: 0, g: v.g }); },
   ids() { return [...new Set(this.all().g.flatMap(g => g.ids))]; },
   has(id) { return this.ids().includes(id); },
   toggle(id) { const v = this.all(); if (this.has(id)) { for (const g of v.g) g.ids = g.ids.filter(x => x !== id); } else v.g[v.cur]?.ids.push(id); this.save(v); return this.has(id); },

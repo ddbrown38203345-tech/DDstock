@@ -1,0 +1,28 @@
+// 同步流程：讀雲端 → 和這台合併 → 上傳 → 寫回這台。上傳時雲端剛好被別台改過，就重讀再合併一次
+import { merge, encode, decode, syncable, count, BASE } from './merge.js';
+
+export function snapshot(store) { const data = {}, t = {}, tm = store.get('tm', {}); for (const k of store.keys()) if (syncable(k)) { const v = store.get(k, null); if (v !== null) { data[k] = v; t[k] = tm[k] || 0; } } return { data, t }; }
+function put(store, out, keys) { const tm = store.get('tm', {}); for (const k of keys) { if (out.data[k] === undefined) { store.del(k); delete tm[k]; } else { if (!store.raw(k, out.data[k])) throw new Error('這台瀏覽器的儲存空間不夠，沒有同步完成'); tm[k] = out.t[k] || 0; } } store.raw('tm', tm); }
+const size = d => { const c = count(d); return c.tx + c.notes + c.scr + c.watch + c.al + c.memo; }, wait = ms => new Promise(ok => setTimeout(ok, ms));
+
+// store：{ get, raw（不觸發同步的寫入）, del, keys }。P：{ read(), write(text, rev) }
+// choice：第一次把這台接上雲端、兩邊又都有資料時，使用者選的做法（both 合併、cloud 用雲端、here 用這台）
+// 回傳 state：ok 完成、ask 要使用者選、gone 雲端那份已經在別處刪除
+export async function syncOnce({ store, P, uid, choice }) {
+  for (let i = 0; i < 5; i++) {
+    const cur = await P.read(), last = store.get('sync', null), linked = last?.uid === uid; if (!cur && linked) return { state: 'gone', down: [] };
+    // 兩邊都先經過同一套格式檢查再比較，避免格式細節不同而一直重傳
+    const mine = () => decode(encode(snapshot(store))), cloud = decode(cur?.text), local = mine(), both = !linked && size(local.data) > 0 && size(cloud.data) > 0;
+    if (both && !choice) return { state: 'ask', down: [], here: count(local.data), there: count(cloud.data) };
+    let r = merge(local, cloud, linked ? last.base : {}); if (both && choice === 'cloud') r = { out: cloud, up: false, down: [...new Set([...Object.keys(local.data), ...Object.keys(cloud.data)])] }; if (both && choice === 'here') r = { out: local, up: true, down: [] };
+    if (r.up || !cur) {
+      const text = encode(r.out); if (new TextEncoder().encode(text).length > 95e4) throw new Error('資料太多，超過雲端單一帳號的上限，請刪掉一些不需要的筆記');
+      try { await P.write(text, cur?.rev); } catch (e) { if (!e.conflict) throw e; await wait(150 * (i + 1)); continue; }
+    }
+    // 上傳要時間，這段時間使用者可能又改了東西，所以寫回前再和現在的內容合併一次
+    const now = mine(), late = JSON.stringify(now) !== JSON.stringify(local), m = late ? merge(now, r.out, choice === 'cloud' ? local.data : Object.fromEntries(BASE.map(k => [k, local.data[k]]))) : r;
+    put(store, m.out, m.down); store.raw('sync', { uid, at: Date.now(), base: Object.fromEntries(BASE.filter(k => r.out.data[k]).map(k => [k, r.out.data[k]])) });
+    return { state: 'ok', down: m.down, sent: r.up || !cur, more: late };
+  }
+  throw Object.assign(new Error('別的裝置正在同步，稍後會自動再試'), { net: true });
+}

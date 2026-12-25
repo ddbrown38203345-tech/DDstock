@@ -37,8 +37,8 @@ export default async function (box) {
     else if (d.s) { if (st.sort === d.s) { if (st.dir < 0) st.dir = 1; else { st.sort = ''; st.dir = -1; } } else { st.sort = d.s; st.dir = -1; } draw(); }
     else if (d.del) { W.g[W.cur].ids = W.g[W.cur].ids.filter(x => x !== d.del); lists.save(W); toast(`已移除 ${by[d.del]?.name || d.del}`); draw(); }
     else if (d.ad != null) { alarms.del(+d.ad); drawAl(); }
-    else if (d.x === 'new') { if (W.g.length >= 12) return toast('最多 12 個群組'); ask('新群組的名稱', '', v => { W.g.push({ n: v, ids: [] }); W.cur = W.g.length - 1; lists.save(W); }); }
-    else if (d.x === 'name') ask('群組名稱', W.g[W.cur].n, v => { W.g[W.cur].n = v; lists.save(W); });
+    else if (d.x === 'new') { if (W.g.length >= 12) return toast('最多 12 個群組'); ask('新群組的名稱', '', v => { if (W.g.some(x => x.n === v)) return toast('已經有同名的群組'); W.g.push({ n: v, ids: [] }); W.cur = W.g.length - 1; lists.save(W); }); }
+    else if (d.x === 'name') ask('群組名稱', W.g[W.cur].n, v => { if (W.g.some((x, i) => x.n === v && i !== W.cur)) return toast('已經有同名的群組'); W.g[W.cur].n = v; lists.save(W); });
     else if (d.x === 'drop') { if (!d.sure) { d.sure = 1; b.textContent = `確定刪除「${W.g[W.cur].n}」`; setTimeout(() => { if (b.isConnected) draw(); }, 4000); } else { W.g.splice(W.cur, 1); W.cur = 0; lists.save(W); draw(); } }
   });
   $('#add', box).onsubmit = e => { e.preventDefault(); const i = $('#ai', box), t = i.value.trim().toUpperCase(), r = by[t] || Object.values(by).find(x => x.name.toUpperCase() === t) || Object.values(by).find(x => t && x.name.toUpperCase().includes(t)); if (!r) return toast('找不到這檔股票'); const W = lists.all(), g = W.g[W.cur]; if (g.ids.includes(r.id)) toast(`${r.name} 已經在這個群組`); else { g.ids.push(r.id); if (lists.save(W)) toast(`已加入 ${r.name}`); else toast('瀏覽器不允許儲存，重新整理後會消失'); } i.value = ''; draw(); };

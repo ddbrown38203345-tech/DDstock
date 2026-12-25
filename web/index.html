@@ -6,7 +6,7 @@
 <meta name="description" content="台股與美股看盤和風控網頁：用紅綠燈說明今天能不能進場，並提供日週月 K 線、三大法人、資金流向、選股與部位試算。">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.finmindtrade.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.finmindtrade.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#131313">
 <link rel="manifest" href="manifest.webmanifest">
@@ -21,6 +21,7 @@
   <a class="brand" href="#home"><img src="icon.svg" alt="" width="28" height="28"><b>DD 看盤</b></a>
   <form id="search" role="search"><input id="q" type="search" placeholder="輸入股號或名稱" autocomplete="off" enterkeyhint="search" aria-label="搜尋股票或指數" aria-controls="hits"><ul id="hits" hidden></ul></form>
   <span id="asof"></span>
+  <a id="me" href="#acct">登入</a>
 </header>
 <nav id="tabs" aria-label="主選單"><a href="#home" data-t="home">速報</a><a href="#watch" data-t="watch">自選</a><a href="#i-TWII" data-t="index">大盤</a><a href="#flow" data-t="flow">族群</a><a href="#pick" data-t="pick">選股</a><a href="#hold" data-t="hold">持股</a><a href="#more" data-t="more">更多</a></nav>
 </div>

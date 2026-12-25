@@ -1,0 +1,47 @@
+// 雲端同步的合併規則。純函式：同一筆紀錄以較新的為準，不同的紀錄兩邊都留；刪除也算一次修改（x 標記），不會又跑回來。
+// 一份資料：{ data: { 鍵: 內容 }, t: { 鍵: 最後修改時間 } }，內容先經過 backup.js 的格式檢查
+import { readBackup, canSave } from './backup.js';
+
+// 只同步真正屬於使用者的內容；圖表顯示方式、試算草稿這類每台裝置不同的不同步
+const LOCAL = /^(?:(?:watch|calc|replay|hi|pos|wl)$|kc\.)/;
+export const syncable = k => canSave(k) && !LOCAL.test(k);
+// 刪除記號留半年，讓很久沒開的裝置也能跟著刪；之後清掉，免得越積越多
+const KEEP = 180 * 864e5;
+const byItem = (o, a, b) => { const m = new Map(), old = Date.now() - KEEP; for (const x of [...a, ...b]) { const y = m.get(x.i); if (!y || (x.u || 0) > (y.u || 0)) m.set(x.i, x); } return [...m.values()].filter(x => !x.x || (x.u || 0) > old).sort((p, q) => p.i < q.i ? -1 : p.i > q.i ? 1 : 0); };
+// 清單類：和上次同步時的內容（o）比，兩邊各自加了什麼、刪了什麼都套用。第一次同步時 o 是空的，等於兩邊都留。順序照 a
+const three = (o, a, b) => { const O = new Set(o), A = new Set(a), B = new Set(b); return [...a.filter(x => !O.has(x) || B.has(x)), ...b.filter(x => !A.has(x) && !O.has(x))]; };
+function groups(o, a, b) {
+  const ids = (v, n) => [...new Set((v?.g || []).filter(x => x.n === n).flatMap(x => x.ids))], names = v => [...new Set((v?.g || []).map(x => x.n))], all = three(names(o), names(a), names(b)), g = all.map(n => ({ n, ids: three(ids(o, n), ids(a, n), ids(b, n)) }));
+  // 一邊刪了整組、另一邊同時加了新的股票：新加的那幾檔要留著
+  for (const v of [a, b]) for (const n of names(v)) if (!g.some(x => x.n === n)) { const more = ids(v, n).filter(x => !ids(o, n).includes(x)); if (more.length) g.push({ n, ids: more }); }
+  if (!g.length) return a; for (const x of g.splice(12)) g[0].ids = [...new Set([...g[0].ids, ...x.ids])]; return { cur: 0, g };
+}
+const key = x => `${x.id}|${x.op}|${x.p}`;
+const HOW = {
+  tx: byItem, notes: byItem, scr: byItem, wls: groups, skip: (o, a, b) => three(o || [], a, b).slice(-300),
+  al: (o, a, b) => { const m = new Map([...b, ...a].map(x => [key(x), x])); return three((o || []).map(key), a.map(key), b.map(key)).map(k => m.get(k)).slice(-100); },
+  memo: (o, a, b) => { const r = { ...a }; for (const [k, v] of Object.entries(b)) if (!r[k] || (v.u || 0) > (r[k].u || 0)) r[k] = v; return r; },
+};
+// 規則的 a 是「比較新的那一份」，一樣新時用雲端的，每台裝置才會得到一樣的結果
+// 需要記住上次同步內容的鍵
+export const BASE = ['wls', 'al', 'skip'];
+const sorted = v => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v;
+const same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+
+// base：上次同步完成時的清單內容。回傳 { out 合併結果, down 要寫回這台的鍵, up 雲端是否要更新 }
+export function merge(local, cloud, base = {}) {
+  const out = { data: {}, t: {} }, down = [], L = local.data, C = cloud.data; let up = false;
+  for (const k of new Set([...Object.keys(L), ...Object.keys(C)])) {
+    if (!syncable(k)) continue; const a = L[k], b = C[k], ta = local.t?.[k] || 0, tb = cloud.t?.[k] || 0;
+    const v = a === undefined ? b : b === undefined ? a : HOW[k] ? HOW[k](base[k], ...(ta > tb ? [a, b] : [b, a])) : ta > tb ? a : b;
+    out.data[k] = v; out.t[k] = Math.max(ta, tb); if (a === undefined || !same(a, v)) down.push(k); if (b === undefined || !same(b, v)) up = true;
+  }
+  return { out, down, up };
+}
+// 雲端存的文字 ⇄ 資料。讀回來一樣要經過格式檢查
+export const encode = s => JSON.stringify({ app: 'ddstock', v: 1, at: new Date().toISOString(), data: s.data, t: s.t });
+export function decode(text) {
+  if (!text) return { data: {}, t: {} }; const r = readBackup(text); if (!r.ok) throw new Error('雲端的資料格式不對，為了安全先不同步'); const t = JSON.parse(text).t || {}, data = Object.fromEntries(Object.entries(r.data).filter(([k]) => syncable(k))); if (data.wls) data.wls.cur = 0;
+  return { data, t: Object.fromEntries(Object.entries(t).filter(([k, v]) => syncable(k) && Number.isFinite(+v)).map(([k, v]) => [k, Math.min(+v, Date.now() + 6e4)])) };
+}
+export const count = d => ({ tx: (d.tx || []).filter(x => !x.x).length, notes: (d.notes || []).filter(x => !x.x).length, scr: (d.scr || []).filter(x => !x.x).length, watch: new Set((d.wls?.g || []).flatMap(g => g.ids)).size, al: (d.al || []).length, memo: Object.values(d.memo || {}).filter(m => m.stop || m.target || m.why || m.s).length });
