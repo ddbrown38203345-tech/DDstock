@@ -1,4 +1,4 @@
-import { $, $$, esc, load, go, px } from './util.js';
+import { $, $$, esc, load, go, px, PACK } from './util.js';
 import home from './views/home.js';
 import flow from './views/flow.js';
 import pick from './views/pick.js';
@@ -20,6 +20,7 @@ addEventListener('hashchange', route);
 (async () => {
   try {
     const m = await load('market'); $('#asof').textContent = `資料日 ${m.asOf}`; const days = (Date.now() - Date.parse(m.asOf + 'T14:00:00+08:00')) / 864e5, no = $('#notice');
+    if (PACK) { no.hidden = false; no.textContent = `這是 ${m.asOf} 收盤的快照，不會自動更新。`; }
     if (m.demo) { no.hidden = false; no.textContent = '目前顯示的是示意資料（亂數產生），不是真實行情。'; } else if (days > 5) { no.hidden = false; no.textContent = `資料停在 ${m.asOf}，已經超過 5 天沒有更新，請先不要拿來判斷進出。`; }
   } catch { /* 由各頁顯示錯誤 */ }
   route();

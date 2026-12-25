@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { qualify, analyze, streak } from '../web/core/stock.js';
+import { qualify, analyze, streak, isCyclic } from '../web/core/stock.js';
 import { positionSize, recover, replay, portfolio, cost } from '../web/core/risk.js';
 import { rng, walk, weekdaysBack } from '../lib/demo.mjs';
 const good = { industry: '半導體業', pe: 18, epsTTM: 5, opIncome: 9e8, preTax: 1e9, netIncome: 8e8, rev: 5e8, revCumYoY: 12 };
@@ -30,3 +30,4 @@ test('持股體檢：停損、集中度、水位都會警示；損益含費稅',
   const r = portfolio([{ name: 'A', theme: 'ABF 載板', shares: 1000, cost: 100, price: 80, stop: 90 }, { name: 'B', theme: 'ABF 載板', shares: 1000, cost: 50, price: 60, stop: null, trail: 65 }], { capital: 2e5, exposureMax: 30 }), t = r.alerts.map(a => a.join()).join('\n');
   assert.equal(r.alerts[0][0], 'critical'); assert.match(t, /A 已跌破停損/); assert.match(t, /B 跌破移動停利/); assert.match(t, /B 沒有設停損/); assert.match(t, /ABF 載板/); assert.match(t, /持股水位 70%/); assert.equal(r.rows[0].pnl, -20000 - cost(100, 80, 1000));
 });
+test('循環股提醒：看族群、產業，或營收翻倍但本益比極低', () => { assert.ok(isCyclic({ theme: 'mem' })); assert.ok(isCyclic({ industry: '航運業' })); assert.ok(!isCyclic({ theme: 'robot', industry: '航運業' })); assert.ok(isCyclic({ theme: 'icd', pe: 4.6, revYoY: 301 })); assert.ok(!isCyclic({ theme: 'icd', pe: 13, revYoY: 10 })); assert.ok(!isCyclic({ theme: 'server', pe: null, revYoY: 200 })); });

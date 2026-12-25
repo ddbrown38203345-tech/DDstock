@@ -95,10 +95,11 @@ export function levels(s) {
   return { level: out, score: sc };
 }
 
-// 每條規則的歷史成績：出現後 20 天內最深跌超過 5%（或最高漲超過 5%）的機率，和平常比
+// 每條規則的歷史成績，和平常比。
+// 下跌徵兆：出現後 20 天內最深跌超過 5% 的機率；轉強徵兆：20 天後上漲、而且中途沒跌超過 5% 的機率
 export function signalStats(s, { h = 20, move = 0.05 } = {}) {
   const n = s.close.length, dn = [], up = [], ret = [];
-  for (let i = 0; i + h < n; i++) { let lo = Infinity, hi = 0; for (let j = i + 1; j <= i + h; j++) { lo = Math.min(lo, s.close[j]); hi = Math.max(hi, s.close[j]); } dn[i] = lo / s.close[i] - 1 <= -move; up[i] = hi / s.close[i] - 1 >= move; ret[i] = s.close[i + h] / s.close[i] - 1; }
+  for (let i = 0; i + h < n; i++) { let lo = Infinity; for (let j = i + 1; j <= i + h; j++) lo = Math.min(lo, s.close[j]); dn[i] = lo / s.close[i] - 1 <= -move; ret[i] = s.close[i + h] / s.close[i] - 1; up[i] = ret[i] > 0 && !dn[i]; }
   return Object.fromEntries(SIGNALS.map(g => {
     let on = 0, hit = 0, base = 0, tot = 0, r = 0, ep = 0, last = -Infinity;
     for (let i = 245; i + h < n; i++) {
@@ -108,8 +109,13 @@ export function signalStats(s, { h = 20, move = 0.05 } = {}) {
     }
     if (!tot || on < 20) return [g.id, { ok: false, ep }];
     const p = hit / on, b = base / tot, lift = p / b;
-    return [g.id, { ok: true, days: on, ep, p, base: b, lift, ret: r / on * 100, grade: ep < 8 ? '樣本少' : lift >= 1.2 ? '有參考性' : lift >= 1.0 ? '略有參考性' : '單看不準' }];
+    return [g.id, { ok: true, days: on, ep, p, base: b, lift, ret: r / on * 100, grade: ep < 8 ? '樣本少' : (g.side === 'risk' ? lift : (1 - b) / (1 - p)) >= 1.2 ? '有參考性' : lift >= 1.05 ? '略有參考性' : '單看不準' }];
   }));
+}
+
+// 各燈號之後 20 天的實際結果
+export function levelStats(s, lv, { h = 20, move = 0.05 } = {}) {
+  return LEVELS.map((L, k) => { let n = 0, r = 0, d = 0; for (let i = 0; i + h < s.close.length; i++) if (lv[i] === k) { let lo = Infinity; for (let j = i + 1; j <= i + h; j++) lo = Math.min(lo, s.close[j]); n++; r += s.close[i + h] / s.close[i] - 1; if (lo / s.close[i] - 1 <= -move) d++; } return { id: L.id, name: L.name, max: L.max, days: n, ret: n ? r / n * 100 : null, fall: n ? d / n : null }; });
 }
 
 // 依紅綠燈調整持股水位 vs 一直抱著，看風控到底換到什麼

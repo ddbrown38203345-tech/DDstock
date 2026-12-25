@@ -44,9 +44,7 @@ footer{max-width:1240px;margin:24px auto 0;padding:16px;color:var(--mute);font-s
 table{width:100%;border-collapse:collapse;font-size:15px}th,td{padding:10px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--mute);font-weight:400;font-size:14px}th:first-child,td:first-child{text-align:left}td a{text-decoration:none}
 .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
 tbody tr[data-go]{cursor:pointer}tbody tr[data-go]:hover{background:var(--card2)}
-.prob{display:grid;grid-template-columns:86px minmax(0,1fr) 58px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
-.prob .track{position:relative;height:18px;border-radius:4px;background:var(--dn);overflow:hidden}.prob .track i{position:absolute;inset:0 auto 0 0;background:var(--up);border-right:2px solid var(--card)}.prob .track u{position:absolute;top:0;bottom:0;width:2px;background:#fff}
-.prob b{text-align:right}.prob p{grid-column:1/-1;color:var(--mute);font-size:14px}
+.prob td{vertical-align:top}.prob td:nth-child(2){width:42%;text-align:left}.prob th:nth-child(2){text-align:left}.prob .track{display:block;position:relative;height:8px;border-radius:4px;background:var(--card2);margin:4px 0}.prob .track i{position:absolute;inset:0 auto 0 0;background:var(--orange);border-radius:4px}.prob .track u{position:absolute;top:-3px;bottom:-3px;width:2px;background:#fff}.prob small,.prob td{white-space:nowrap}.prob .row{flex-wrap:nowrap;gap:6px}
 .chips{display:flex;gap:8px;flex-wrap:wrap}.chips button{min-height:40px;padding:0 14px}.chips button[aria-pressed=true]{background:var(--ink);color:#111;border-color:var(--ink);font-weight:700}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.between{justify-content:space-between}
 .fields{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}label{display:grid;gap:4px;font-size:14px;color:var(--mute)}label input,label select{color:var(--ink);font-size:16px}label.ck{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:16px}

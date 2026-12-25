@@ -19,6 +19,11 @@ export function qualify(f = {}, rules = {}) {
   return { pass: list.every(x => x.ok === true), pe: list[0].ok === true, healthy: list.slice(1).every(x => x.ok === true), missing: list.some(x => x.ok == null), list };
 }
 
+// 景氣循環股：獲利到頂時本益比反而最低，「看起來便宜」常是陷阱
+const CYC_THEME = new Set(['abf', 'mem', 'ship', 'trad', 'passive']), CYC_IND = new Set(['航運業', '鋼鐵工業', '塑膠工業', '水泥工業', '造紙工業', '橡膠工業', '玻璃陶瓷', '油電燃氣業']);
+// 有追蹤族群的以族群為準（官方把航太廠也歸在航運業）；不在名單內、但營收翻倍而本益比不到 8 倍的，多半也是價格暴漲帶來的短期獲利，一樣要提醒
+export const isCyclic = ({ theme, industry, pe, revYoY }) => (theme ? CYC_THEME.has(theme) : CYC_IND.has(industry)) || (pe > 0 && pe < 8 && revYoY > 100);
+
 const sumN = (a, k, n) => a.slice(-n).reduce((s, r) => s + (r[k] || 0), 0);
 export function streak(inst, k) { let n = 0; for (let i = inst.length - 1; i >= 0; i--) { const v = Math.sign(inst[i][k] || 0); if (!v) break; if (!n) n = v; else if (Math.sign(n) === v) n += v; else break; } return n; }
 

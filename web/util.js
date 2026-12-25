@@ -12,7 +12,11 @@ export const act = a => a ? `<span class="tag ${esc(a)}">${ACT[a]}</span>` : '';
 export const go = id => /^\d/.test(id) ? `#s-${id}` : `#s-us-${id}`;
 
 const memo = {};
-export const load = name => memo[name] ??= fetch(`data/${name}.json`).then(r => { if (!r.ok) throw new Error(`讀不到 ${name}`); return r.json(); }).catch(e => { delete memo[name]; throw e; });
+// 快照版（npm run snapshot）把個股資料合併成少數幾包，頁面上的 dd-pack 記錄包數
+export const PACK = +(document.querySelector('meta[name="dd-pack"]')?.content || 0);
+const get = f => memo[f] ??= fetch(`data/${f}.json`).then(r => { if (!r.ok) throw new Error(`讀不到 ${f}`); return r.json(); }).catch(e => { delete memo[f]; throw e; });
+const packOf = id => [...id].reduce((s, c) => s + c.charCodeAt(0), 0) % PACK;
+export const load = name => memo['=' + name] ??= (PACK && name.startsWith('s/') ? get(`pack-${packOf(name.slice(2))}`).then(p => { const d = p[name.slice(2)]; if (!d) throw new Error(`讀不到 ${name}`); return d; }) : get(name)).catch(e => { delete memo['=' + name]; throw e; });
 export const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('dd.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('dd.' + k, JSON.stringify(v)); return true; } catch { return false; } } };
 let timer; export function toast(t) { $('#toast')?.remove(); clearTimeout(timer); const e = document.createElement('div'); e.id = 'toast'; e.role = 'status'; e.textContent = t; document.body.append(e); timer = setTimeout(() => e.remove(), 2600); }
 export async function copy(t) { try { await navigator.clipboard.writeText(t); toast('已複製，貼到任何 AI 聊天視窗就能用'); } catch { toast('瀏覽器不允許複製，請長按文字自行選取'); } }

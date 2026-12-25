@@ -9,7 +9,7 @@
     "start": "node server.mjs",
     "data": "node scripts/build-data.mjs",
     "demo": "node scripts/build-data.mjs --demo",
-    "bundle": "node scripts/bundle.mjs",
+    "snapshot": "node scripts/snapshot.mjs",
     "test": "node --test \"tests/*.test.mjs\""
   }
 }

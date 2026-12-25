@@ -1,6 +1,7 @@
 import { $, $$, esc, load, n, px, pc, delta, store, act, copy, toast, quotes, cls } from '../util.js';
 import { kline, bars } from '../charts.js';
 import { probs } from './home.js';
+import { isCyclic } from '../core/stock.js';
 
 const PROMPT = (s, m) => { const f = s.fund, a = s.a; return `台股 ${s.name}（${s.id}）是做什麼的？請包括公司的業務、近幾年的營收與獲利狀況、未來的發展，以及公司最大的護城河是什麼。
 如果近期有重大新聞或重要合作也一併告訴我。
@@ -19,7 +20,7 @@ ${a.reasons.chip.map(r => '- ' + r[1]).join('\n')}
 請分開寫「事實」和「你的推論」，並列出會讓你看錯的理由。`; };
 
 export default async function (box, id) {
-  const [s, m, ck] = await Promise.all([load('s/' + id).catch(() => null), load('market'), load('check')]), usd = !!s?.us, code = id.replace('US_', '');
+  const [s, m] = await Promise.all([load('s/' + id).catch(() => null), load('market')]), usd = !!s?.us, code = id.replace('US_', '');
   if (!s) { const r = (await load('stocks')).rows.find(x => x.id === code); box.innerHTML = `<h1>${esc(r?.name || code)}</h1><div class="card" style="margin-top:12px"><p>${r ? `收盤 ${px(r.c)}（${pc(r.chg)}），本益比 ${n(r.pe, 1)}，今年累計營收年增 ${pc(r.rc)}。` : '找不到這檔股票。'}</p><p class="mute">這檔不在完整分析的名單內（只收追蹤族群、成交熱門股，以及通過兩大條件且有流動性的股票）。</p></div>`; return; }
   if (!s.ok) { box.innerHTML = `<h1>${esc(s.name)} ${esc(code)}</h1><p class="card">${esc(s.reason)}</p>`; return; }
   const a = s.a, L = a.levels, f = s.fund, etf = s.etf, wl = () => store.get('wl', []), q = a.qualify, dp = v => usd || v < 1000 ? n(v, 2) : n(v);
@@ -32,11 +33,11 @@ export default async function (box, id) {
   <div class="row" style="margin-top:16px"><button id="wl"></button><button id="calc" class="main">算我該買幾股</button></div></section>
   <section class="card"><h3>如果要買，先看這四個價位</h3><table><tbody><tr><td>比較合理的買進區</td><td class="num">${dp(L.buyLow)} – ${dp(L.buyHigh)}</td></tr><tr><td>以現價買進的停損價</td><td class="num">${dp(L.stop)}（${pc((L.stop / a.close - 1) * 100)}）</td></tr><tr><td>已持有的移動停利價</td><td class="num">${dp(L.trail)}${a.close < L.trail ? '（已跌破）' : ''}</td></tr><tr><td>賺賠比 2 比 1 的目標</td><td class="num">${dp(L.target)}（${pc((L.target / a.close - 1) * 100)}）</td></tr></tbody></table><small>買進區＝月線附近；停損＝現價減 2.5 倍日常震幅（限制在 4% 到 12%）；移動停利＝近 22 日最高價減 3 倍日常震幅，只會往上調，不往下調。</small></section></div>
   <h2>K 線與大戶動向</h2><div class="card"><div class="chips" id="sub">${[...(s.inst.length ? [['inst', '外資／投信']] : []), ['kd', 'KD'], ['macd', 'MACD'], ['rsi', 'RSI']].map(([k, v], i) => `<button data-k="${k}" aria-pressed="${!i}">${v}</button>`).join('')}</div><div class="legend"><span><i style="background:#cfcfcf"></i>5 日線</span><span><i style="background:var(--blue)"></i>月線（20 日）</span><span><i style="background:var(--orange)"></i>季線（60 日）</span></div><div id="k" class="chart big"></div><small id="kn"></small></div>
-  <div class="cols">${etf || usd ? '' : `<section><h2>你的兩大條件</h2><div class="card"><p><b class="${q.pass ? 'good' : 'serious'}">${q.pass ? '兩大條件都通過' : q.missing ? '有資料缺漏，視為未通過' : '沒有通過'}</b></p><ul class="checks">${q.list.map(c => `<li><span class="${c.ok ? 'good' : 'serious'}">${c.ok ? '✓' : c.ok == null ? '?' : '✕'}</span><span>${esc(c.name)}</span><span>${esc(c.detail)}</span></li>`).join('')}</ul></div></section>`}
+  <div class="cols">${etf || usd ? '' : `<section><h2>你的兩大條件</h2><div class="card"><p><b class="${q.pass ? 'good' : 'serious'}">${q.pass ? '兩大條件都通過' : q.missing ? '有資料缺漏，視為未通過' : '沒有通過'}</b></p><ul class="checks">${q.list.map(c => `<li><span class="${c.ok ? 'good' : 'serious'}">${c.ok ? '✓' : c.ok == null ? '?' : '✕'}</span><span>${esc(c.name)}</span><span>${esc(c.detail)}</span></li>`).join('')}</ul>${isCyclic({ theme: s.themes[0]?.id, industry: s.industry, pe: s.fund.pe, revYoY: s.fund.revCumYoY }) ? '<p class="serious" style="margin-top:10px">留意景氣循環：這類股票獲利到頂時本益比反而最低，看起來便宜常是陷阱。</p>' : ''}</div></section>`}
   <section><h2>技術面</h2><div class="card"><ul class="checks">${lis(a.reasons.tech)}</ul></div></section>
   ${s.inst.length ? `<section><h2>籌碼面</h2><div class="card"><ul class="checks">${lis(a.reasons.chip)}</ul><div class="chips" id="iw" style="margin:12px 0"><button data-i="1" aria-pressed="true">外資</button><button data-i="2" aria-pressed="false">投信</button><button data-i="3" aria-pressed="false">自營商</button></div><div id="ib"></div><small>每日買賣超張數</small></div></section>` : ''}
   ${etf || usd ? '' : `<section><h2>基本面</h2><div class="card"><table><tbody>${[['本益比', n(f.pe, 1)], ['股價淨值比', n(f.pb, 2)], ['殖利率', f.yield == null ? '—' : n(f.yield, 2) + '%'], ['近四季 EPS（推算）', f.epsTTM > 0 ? n(f.epsTTM, 2) : '虧損或無資料'], [`${f.epsYear ? `${f.epsYear} 年第 ${f.epsQ} 季累計 EPS` : '累計 EPS'}`, n(f.eps, 2)], [`月營收${f.ym ? `（${f.ym.slice(0, -2)}/${f.ym.slice(-2)}）` : ''}`, f.rev == null ? '—' : n(f.rev / 1e8, 1) + ' 億'], ['月營收年增', pc(f.revYoY)], ['今年累計營收年增', pc(f.revCumYoY)], ['今年累計營業利益', f.opIncome == null ? '—' : n(f.opIncome / 1e8, 1) + ' 億'], ['今年累計稅後淨利', f.netIncome == null ? '—' : n(f.netIncome / 1e8, 1) + ' 億']].map(r => `<tr><td>${esc(r[0])}</td><td class="num">${esc(r[1])}</td></tr>`).join('')}</tbody></table></div></section>`}
-  <section><h2>接下來漲跌的機率</h2><div class="card">${probs(s.fc, usd ? null : ck.stock.map(x => ({ h: x.h, skill: x.skill })), '<small>用這檔股票自己最像現在的歷史日子統計，並扣掉它過去暴漲或暴跌的影響，換成大盤的長期漲幅，避免過度樂觀。</small>')}</div></section>
+  <section><h2>接下來的風險與機率</h2><div class="card">${probs(s.fc, '<br><small>用這檔自己的歷史走勢估算，並扣掉它過去的暴漲或暴跌，換成大盤的長期漲幅，避免過度樂觀。突發消息估不到。</small>')}</div></section>
   <section><h2>風險有多大</h2><div class="card"><table><tbody><tr><td>平常一天會震</td><td class="num">約 ${n(a.atrPct, 1)}%</td></tr><tr><td>一年的波動</td><td class="num">${n(a.vol)}%</td></tr><tr><td>近半年從高點最深跌</td><td class="num">${pc(a.mdd)}</td></tr><tr><td>離季線</td><td class="num">${pc(a.d60)}</td></tr></tbody></table></div></section></div>
   ${s.themes.map(t => `<div class="card" style="margin-top:12px"><b>${esc(t.name)}這個族群</b><p>${esc(t.note)}</p></div>`).join('')}
   ${s.news.length ? `<h2>公司公告（公開資訊觀測站）</h2><div class="card"><ul class="brief">${s.news.map(x => `<li>${esc(x.date || '')} ${esc(x.title)}</li>`).join('')}</ul></div>` : ''}
