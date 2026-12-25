@@ -12,6 +12,13 @@ export const OPS = {
 export const hit = (a, r) => !!(r && Object.hasOwn(OPS, a.op) && OPS[a.op].hit(r, a.p));
 export const say = a => OPS[a.op]?.say(a.p) || '';
 export const now = (a, r) => OPS[a.op]?.now(r, a.p) || '';
+// 設好價位之後股票才分割或減資：換算成現在的股數，不然會誤報跌破停損，或該提醒的不提醒。at：設定日；r.sp：[[日期, 價格變成幾倍], …]；r.c：現價。
+// 停止交易那幾天設的，分不出填的是舊價還是新價，就看哪個比較接近現價
+export function refit(p, at, r, today = new Date(Date.now() + 288e5).toISOString().slice(0, 10)) {
+  const ev = at ? (r?.sp || []).filter(e => e[0] > at && e[0] <= today) : [], k = ev.reduce((x, e) => x * e[1], 1), far = v => Math.abs(Math.log(v / r.c)); if (!(p > 0) || Math.abs(k - 1) < 1e-6) return p;
+  return ev.every(e => Date.parse(e[0]) - Date.parse(at) <= 12 * 864e5) && r.c > 0 && far(p) < far(p * k) ? p : Math.round(p * k * 100) / 100;
+}
+export const isPrice = a => a.op === 'up' || a.op === 'dn';
 // 還差多少（只有價位型算得出來）
 export const gap = (a, r) => ['up', 'dn'].includes(a.op) && r?.c ? `還差 ${Math.abs((a.p / r.c - 1) * 100).toFixed(1)}%` : '還沒發生';
 export const clean = (a, ID, day) => ID.test(a?.id || '') && Object.hasOwn(OPS, a.op) && Number.isFinite(+a.p) && +a.p > 0 && (a.op !== 'ma' || MA[+a.p]) ? { id: a.id, op: a.op, p: +a.p, at: day(a.at) ? a.at : '' } : null;

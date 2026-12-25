@@ -8,6 +8,50 @@ test('數字與民國日期', () => { assert.equal(P.num('1,234.5'), 1234.5); as
 
 const chart = (ts, o, meta = {}) => ({ chart: { result: [{ meta: { gmtoffset: 28800, ...meta }, timestamp: ts, indicators: { quote: [o], adjclose: [{ adjclose: o.adj || o.close }] } }] } });
 test('Yahoo：略過空值、換算當地日期、同日取最後一筆', () => { const t = Date.parse('2026-12-23T01:00:00Z') / 1000, x = P.parseYahoo(chart([t, t + 86400, t + 86400 + 3600], { open: [10, null, 11], high: [12, null, 13], low: [9, null, 10], close: [11, null, 12], volume: [5, null, 6], adj: [10.5, null, 12] })); assert.deepEqual(x.bars, [['2026-12-23', 10, 12, 9, 11, 5], ['2026-12-24', 11, 13, 10, 12, 6]]); assert.deepEqual(x.adj, [10.5, 12]); assert.equal(P.parseYahoo({}), null); });
+const yh = (c, { splits = [], divs = [], adj = c, v = 1000, meta = { currency: 'TWD' } } = {}) => { const t = i => Date.parse('2026-01-05T01:00:00Z') / 1000 + i * 86400, b = chart(c.map((_, i) => t(i)), { open: c, high: c, low: c, close: c, volume: c.map((_, i) => v[i] ?? v), adj }, meta); b.chart.result[0].events = { splits: Object.fromEntries(splits.map(([i, a, z]) => [t(i), { date: t(i), numerator: a, denominator: z }])), dividends: Object.fromEntries(divs.map(([i, amount]) => [t(i), { date: t(i), amount }])) }; return P.parseYahoo(b); }, day = i => new Date(Date.UTC(2026, 0, 5 + i)).toISOString().slice(0, 10), close = x => x.bars.map(r => Math.round(r[4] * 100) / 100);
+test('Yahoo：配股保留當年的成交價，分割換算成現在的股數，配息還原成當年公告的金額', () => {
+  // 原價 105 →（配股 5%）100 →（除息 2 元）98 →（一股變四股）24.5；Yahoo 給的全部往下調過
+  const x = yh([25, 25, 24.5, 24.5, 24.6], { splits: [[1, 105, 100], [3, 4, 1]], divs: [[2, 0.5]], adj: [24.5, 24.5, 24.5, 24.5, 24.6], meta: {} }); assert.deepEqual(close(x), [26.25, 25, 24.5, 24.5, 24.6]); assert.deepEqual(x.adj, [24.5, 24.5, 24.5, 24.5, 24.6], '還原價不變'); assert.equal(Math.round(x.bars[0][5] * 1.05), 1000);
+  assert.deepEqual(x.sp, [[day(3), 0.25]]); assert.deepEqual(x.div, [[day(1), 0, 0.05, 0], [day(2), 2, 0, 2]], '配息 2 元、除息前 100 元，殖利率 2%');
+});
+test('Yahoo：清單有分割、價格卻沒調整的會補上，日期差幾天也認得；單獨一天的壞資料不會被當成分割', () => {
+  const a = yh([400, 404, 101, 100, 102, 103], { splits: [[4, 4, 1]], meta: {} }); assert.deepEqual(close(a), [100, 101, 101, 100, 102, 103]); assert.deepEqual(a.adj, [100, 101, 101, 100, 102, 103]); assert.deepEqual(a.sp, [[day(2), 0.25]]); assert.equal(a.bars[0][5], 4000);
+  const b = yh([100, 101, 25, 99, 100, 101, 102], { splits: [[2, 4, 1]], meta: {} }); assert.deepEqual(close(b), [100, 101, 25, 99, 100, 101, 102]); assert.deepEqual(b.sp, [[day(2), 0.25]]);
+  const c = yh([10, 10, 9.6, 9.5], { splits: [[2, 1, 2]] }); assert.deepEqual(c.sp, [[day(2), 2]], '減資'); assert.deepEqual(close(c), [10, 10, 9.6, 9.5]); assert.deepEqual(yh([10, 11]).sp, []);
+});
+const r3 = l => l.map(v => Math.round(v * 1e3) / 1e3);
+test('Yahoo：同一天有現金又有配股，照交易所公式還原；剛好兩倍又有現金的是配股 10 元', () => {
+  // 100 元，配 4 元現金和 3 元股票：參考價 (100 − 4) ÷ 1.3＝73.846
+  const a = yh([76.923, 73.846, 74], { splits: [[1, 13, 10]], divs: [[1, 4]], adj: [70, 73.846, 74] }); assert.deepEqual(close(a), [100, 73.85, 74]); assert.deepEqual(r3(a.adj), [73.846, 73.846, 74]); assert.deepEqual(a.div, [[day(1), 4, 0.3, 4]]); assert.deepEqual(a.sp, []);
+  // 46.8 元配 4 元加 3 元股票後又跌 7%：不能因為跌得多就當成「沒有調整過」
+  assert.deepEqual(close(yh([36, 30.5, 32], { splits: [[1, 13, 10]], divs: [[1, 4]] })), [46.8, 30.5, 32]);
+  // 台股面額分割一定停牌換股票；沒有停牌的大倍數是配股
+  const q = o => yh([50, 50, 50, 50, 50, 50, 50, 51], { splits: [[1, 4, 1]], ...o }); assert.deepEqual(q().div, [[day(1), 0, 3, 0]]); assert.equal(close(q())[0], 200); for (const o of [{ v: [1000, 0, 0, 0, 0, 0, 0, 1000] }, { meta: { currency: 'USD' } }]) assert.deepEqual([q(o).div, q(o).sp], [[], [[day(1), 0.25]]]);
+  const b = yh([100, 95, 96], { splits: [[1, 2, 1]], divs: [[1, 10]] }); assert.deepEqual([close(b), r3(b.adj), b.sp, b.div], [[200, 95, 96], [95, 95, 96], [], [[day(1), 10, 1, 5]]]);
+});
+test('Yahoo：除權前一天那根被多除一次的，乘回去', () => {
+  // 每天都在漲跌停內：156 → 164.4 →（配 1 元現金、2.5 元股票，參考價 130.7）136
+  const a = yh([120, 124.8, 105.2, 136, 132.5], { splits: [[3, 5, 4]], divs: [[3, 1]], adj: [119, 123.8, 104.4, 136, 132.5] }); assert.deepEqual(close(a), [150, 156, 164.38, 136, 132.5]); assert.ok(Math.abs(a.adj[3] / a.adj[2] - 136 / ((164.375 - 1) / 1.25)) < 1e-3 && Math.abs(a.adj[2] / a.adj[1] - 164.375 / 156) < 2e-3); assert.deepEqual(close(yh([120, 124.8, 131.5, 136, 132.5], { splits: [[3, 5, 4]] })), [150, 156, 164.38, 136, 132.5]);
+});
+test('Yahoo：減資退還的股款不是股利，還原後等於恢復交易的參考價；停牌中途才跳價的也認得', () => {
+  // 14.7 元減資 20%、每股退 2 元：參考價 (14.7 − 2) ÷ 0.8＝15.875。來源把退款多乘了一次 1.25
+  const a = yh([18.375, 18.375, 18.375, 15.875, 16], { splits: [[1, 8, 10]], divs: [[1, 2.5]], adj: [16, 18.375, 18.375, 15.875, 16], v: [1000, 0, 0, 1000, 1000] }); assert.deepEqual([a.div, a.sp, r3(a.adj)[0], close(a)[0]], [[], [[day(1), 1.25]], 15.875, 18.38]);
+  // 退款記在停牌第一天、分割記在恢復交易那天：是同一件事，不能當成股利
+  const m = yh([70, 70, 70, 59, 56], { splits: [[3, 1, 2]], divs: [[1, 10]], adj: [60, 70, 70, 59, 56], v: [1000, 0, 0, 1000, 1000] }); assert.deepEqual([m.div, r3(m.adj)], [[], [60, 60, 60, 59, 56]]);
+  // 退款占股價將近一半時，恢復交易後幾天的正常漲跌不能被當成分割
+  const t = yh([43.35, 43.35, 23.3, 23, 22.9, 23.1, 22.8, 23, 22.7], { splits: [[1, 33, 100]], divs: [[1, 6.2]], adj: [34, 40, 23.3, 23, 22.9, 23.1, 22.8, 23, 22.7], v: [1000, 0, 1000, 1000, 1000, 1000, 1000, 1000, 1000] }); assert.equal(close(t)[0], 43.35); assert.ok(Math.abs(t.adj[0] - (43.35 - 6.7 / 0.33)) < 1e-6);
+  const b = yh([5.2, 5.2, 5.2, 26, 26, 26.1, 26.2, 26.1], { splits: [[1, 1, 5]], v: [1000, 0, 0, 0, 1000, 1000, 1000, 1000] }); assert.deepEqual([close(b), b.sp], [[26, 26, 26, 26, 26, 26.1, 26.2, 26.1], [[day(4), 5]]]);
+  // 停牌前兩天已經換算過、停牌期間又寫回舊價格：仍然只換算一次
+  assert.deepEqual(close(yh([6.7, 6.7, 28, 28.1, 7, 28.1, 28.4, 27.2], { splits: [[4, 1, 4]], v: [1000, 1000, 1000, 1000, 0, 0, 1000, 1000] })), [26.8, 26.8, 28, 28.1, 28.1, 28.1, 28.4, 27.2]);
+  // 來源沒寫退款：減資 50%、停牌前 23 元，恢復交易的參考價是 (23 − 5) ÷ 0.5＝36，不是 46
+  assert.equal(r3(yh([46, 46, 34, 34.5], { splits: [[1, 1, 2]], v: [1000, 0, 1000, 1000] }).adj)[0], 36); assert.equal(r3(yh([46, 46, 44, 44.5], { splits: [[1, 1, 2]], v: [1000, 0, 1000, 1000] }).adj)[0], 46, '彌補虧損的減資不動');
+  // 23 元減資 10%、退 1 元：參考價 24.44。跌幅沒有超過跌停，靠前一年發過現金股利認出來
+  const cut = divs => r3(yh([26, 25.556, 25.556, 24.6, 24.7], { splits: [[2, 9, 10]], divs, v: [1000, 1000, 0, 1000, 1000], adj: [25, 25.556, 25.556, 24.6, 24.7] }).adj)[1]; assert.equal(cut([[1, 0.5]]), 24.445); assert.equal(cut([]), 25.556);
+});
+test('Yahoo：有配息卻完全沒有還原的補上；剛分割、以前的配息還沒往下調的不會多乘', () => {
+  const a = yh([50, 48, 48.5, 48, 48, 48], { divs: [[1, 2]] }); assert.deepEqual([r3(a.adj), a.div], [[48, 48, 48.5, 48, 48, 48], [[day(1), 2, 0, 4]]]);
+  assert.deepEqual(yh([20, 19.75, 19.75, 19.75, 19.8], { splits: [[3, 8, 1]], divs: [[1, 2]], adj: [19.75, 19.75, 19.75, 19.75, 19.8], meta: {} }).div, [[day(1), 2, 0, 1.25]]);
+});
 test('Yahoo：還在交易中的最後一根不當成收盤；匯率除外', () => { const now = Math.floor(Date.now() / 1000), q = { open: [1, 1], high: [1, 1], low: [1, 1], close: [1, 1], volume: [1, 1] }, live = { currentTradingPeriod: { regular: { start: now - 3600, end: now + 3600 } } }; assert.equal(P.parseYahoo(chart([now - 86400, now - 60], q, live)).bars.length, 1); assert.equal(P.parseYahoo(chart([now - 86400, now - 60], q, { ...live, instrumentType: 'CURRENCY' })).bars.length, 2); assert.equal(P.parseYahoo(chart([now - 86400, now - 60], q, { currentTradingPeriod: { regular: { start: now - 7200, end: now - 30 } } })).bars.length, 2); });
 
 test('全市場行情：上市上櫃合併，只留股票與 ETF，沒有成交的略過', () => { const q = P.parseQuotes([{ Date: '1151224', Code: '2330', Name: '台積電', OpeningPrice: '2,100', HighestPrice: '2140', LowestPrice: '2095', ClosingPrice: '2120', TradeVolume: '14,879,000', TradeValue: '31,500,000,000', Change: '55' }, { Date: '1151224', Code: '1101B', Name: '特別股', ClosingPrice: '50' }, { Date: '1151224', Code: '9999', Name: '沒成交', ClosingPrice: '' }], [{ Date: '1151224', SecuritiesCompanyCode: '6488', CompanyName: '環球晶', Open: '400', High: '410', Low: '395', Close: '405', TradingShares: '1000000', TransactionAmount: '405000000', Change: '+5' }]); assert.deepEqual(Object.keys(q).sort(), ['2330', '6488']); assert.equal(q['2330'].date, '2026-12-24'); assert.equal(q['2330'].v, 14879000); assert.equal(q['6488'].mk, '上櫃'); assert.equal(q['6488'].chg, 5); });
@@ -57,4 +101,8 @@ test('掛牌日期、減資參考價的解析', () => {
 test('剛掛牌不久：頁面會提醒、總表有標記，而且不會給「可以買」', () => {
   const files = {}, raw = demo(), last = raw.twii.at(-1)[0], id = raw.list[0].id; raw.list[0].on = last; const emit = (k, v) => { files[k] = v; }; compose(raw, emit); const s = files[`s/${id}`]; assert.ok(s.warn.some(w => w[1] === '剛掛牌不久')); assert.notEqual(s.a?.act, 'buy'); const c = files.stocks.cols, r = files.stocks.rows.find(x => x[c.indexOf('id')] === id); assert.match(r[c.indexOf('w')] || '', /fresh/);
   const o = raw.list[1].id; assert.ok(!files[`s/${o}`].warn.some(w => w[1] === '剛掛牌不久'));
+});
+test('同一天配息又配股：來源把現金除了倍數的乘回公告金額，本來就整齊的不動', () => {
+  const cash = (amount, a, z, meta) => yh([100, 100, 95, 95, 95], { splits: [[2, a, z]], divs: [[2, amount]], ...(meta ? { meta } : {}) }).div[0][1];
+  assert.equal(cash(1.165049, 1.03, 1), 1.2); assert.equal(cash(1.363636, 2.2, 1), 3); assert.equal(cash(2.5, 1.2, 1), 2.5); assert.equal(cash(5.9904, 1.05, 1), 5.9904, '乘回去是 6.29，不夠整齊就照來源'); assert.equal(cash(1.165049, 1.03, 1, { currency: 'USD' }), 1.165);
 });

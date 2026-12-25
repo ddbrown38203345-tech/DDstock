@@ -1,7 +1,7 @@
 // 風控工具：算能買幾股、出場規則回放、六條規則
 import { $, esc, load, loadK, all, n, px, pc, store, cls, fileOf } from '../util.js';
 import { positionSize, recover, replay } from '../core/risk.js';
-import { adjust, indexOf } from '../core/kbars.js';
+import { adjust, indexOf, later, asNow } from '../core/kbars.js';
 import { mine, holdings } from '../book.js';
 import { subnav } from './parts.js';
 
@@ -26,7 +26,7 @@ export default async function (box) {
   // 回放用還原權息的價格算報酬，畫面上的價格換回當天實際成交價
   const doReplay = async () => {
     const id = $('#ri', box).value.trim().toUpperCase(), d = $('#rd', box).value, price = +$('#rp', box).value, o = $('#ro', box), K = await loadK(fileOf(id)).catch(() => null); if (dead) return; if (!K || K.bars.length < 80) { o.innerHTML = '<p>這檔沒有足夠的歷史資料。</p>'; return; }
-    const B = adjust(K.bars, K.factor), date = d || K.bars.at(-60)[0], fx = x => K.factor[Math.max(0, indexOf(K.bars, x))] || 1; $('#rd', box).value = date; const s = K.bars.findIndex(b => b[0] >= date), r = s < 0 ? null : replay(B, date, price > 0 ? price * K.factor[s] : 0); store.set('replay', { id, date, price: price || '' });
+    const B = adjust(K.bars, K.factor), date = d || K.bars.at(-60)[0], fx = x => (K.factor[Math.max(0, indexOf(K.bars, x))] || 1) * later(K.sp, x); $('#rd', box).value = date; const s = K.bars.findIndex(b => b[0] >= date), r = s < 0 ? null : replay(B, date, price > 0 ? price * asNow(K, date, price) * K.factor[s] : 0); store.set('replay', { id, date, price: price || '' });
     if (!r) { o.innerHTML = `<p>可回放的日期是 ${K.bars[0][0]} 到 ${K.bars.at(-2)[0]}。</p>`; return; }
     o.innerHTML = `<p><b>${esc(K.name)}</b>　${esc(r.start)} 以 ${px(r.entry / fx(r.start))} 買進，最高收盤曾到 ${px(r.peak.price / fx(r.peak.date))}（${esc(r.peak.date)}，含息 ${pc(r.peak.pct)}）</p><div class="scroll"><table><thead><tr><th>出場方法</th><th>出場日</th><th>價格</th><th>含息、扣費稅</th></tr></thead><tbody>${r.results.map(x => `<tr><td style="white-space:normal">${esc(x.name)}</td><td>${x.held ? '還持有' : esc(x.exit)}</td><td class="num">${px(x.price / fx(x.exit))}</td><td class="num ${cls(x.pct)}"><b>${pc(x.pct)}</b></td></tr>`).join('')}</tbody></table></div><small>收盤觸發、隔天開盤價賣出。單一例子不能證明哪個方法最好，移動停利在盤整時會被洗出場；重點是有規則就不會放著大賠。</small>`;
   };

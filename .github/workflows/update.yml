@@ -30,12 +30,12 @@ jobs:
         with:
           node-version: 22
       - run: npm test
-      # 抓過的歷史留在快取，之後每天只補新的一天
+      # 抓過的歷史留在快取，之後每天只補新的一天。快取的格式改變時，把 dd2 換成新的名字，就會重新抓一次
       - uses: actions/cache/restore@v4
         with:
           path: cache
-          key: data-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: data-
+          key: dd2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: dd2-
       - id: fetch
         run: npm run data
         env:
@@ -55,7 +55,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: cache
-          key: data-${{ github.run_id }}-${{ github.run_attempt }}
+          key: dd2-${{ github.run_id }}-${{ github.run_attempt }}
       # 還沒開啟 Pages 時不算失敗，在摘要說明下一步
       - id: pages
         if: github.ref == 'refs/heads/main'

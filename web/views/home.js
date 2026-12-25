@@ -1,8 +1,9 @@
 // 速報：今天能不能進場、我的持股與提醒、接下來的機率、大跌與轉強徵兆
-import { $, esc, load, loadK, PACK, n, px, delta, money, store, act, go, all, lists, alarms, flags, cls, trail } from '../util.js';
+import { $, esc, load, loadK, PACK, n, px, delta, money, store, act, go, all, fileOf, lists, alarms, flags, cls, trail } from '../util.js';
 import { mini, spark } from '../charts.js';
 import { probs, sigCard, warnBox, modeSwitch, easyNote } from './parts.js';
 import { health } from '../core/health.js';
+import { missing } from '../core/ledger.js';
 import { mine as my, holdings } from '../book.js';
 import { line, day, own } from './cal.js';
 
@@ -13,6 +14,8 @@ const srcName = f => SRC[f.split('/')[0]];
 export default async function (box) {
   const [m, tt, by, C] = await Promise.all([load('market'), load('themes'), all(), load('cal').catch(() => null)]), L = m.light, sig = (s, on) => m.signals.filter(g => g.side === s && !!g.on === on), risks = sig('risk', true), bulls = sig('bull', true);
   const H = await holdings(by, { themes: tt.themes }), pos = H.rows, ids = lists.ids(), al = alarms.all().filter(a => alarms.hit(a, by[a.id])), wrong = health({ rows: pos, capital: my.cap(), rules: my.rules(), light: L }).list.filter(x => x.ok === false), sum = k => pos.reduce((s, r) => s + r[k], 0);
+  // 買進之後才分割或減資、還沒補記的：損益會不準，先提醒
+  const late0 = pos.filter(p => by[p.id]?.sp?.some(s => s[0] > p.first)), cuts = late0.length ? missing(my.tx(), {}, m.asOf, store.get('skip', []), Object.fromEntries(await Promise.all(late0.map(async p => [p.id, await loadK(fileOf(p.id)).catch(() => null)])))) : [];
   const near = C ? own(C, new Set([...ids, ...pos.map(p => p.id)])) : [], ev = near.slice(0, 5);
   // 大盤看板：一眼看完指數、漲跌家數、法人與美股
   const X = Object.fromEntries(m.indices.map(i => [i.k, i])), inst = m.flows.inst.at(-1)?.[1] || [], fut = m.flows.fut.at(-1)?.[1], [up, dn] = m.updown || [], tile = (h, t, v, d = '') => `<a href="${h}"><small>${t}</small><b class="num">${v}</b><span class="num">${d}</span></a>`, idx = k => X[k] ? tile('#i-' + k, esc(X[k].name), n(X[k].c, 2), delta(X[k].chg)) : '';
@@ -25,7 +28,7 @@ export default async function (box) {
   ${board}
   ${fresh ? `<section class="card" id="hi" style="margin-top:14px"><h3>第一次使用，三步就好</h3><ol class="steps"><li><b>先看上面的燈號。</b>紅燈和橘燈時不要急著買，綠燈才放比較多資金。</li><li><b>在搜尋框輸入你的股票。</b>按「加入自選」，之後這一頁就會顯示它的燈號。</li><li><b>把持股記到<a href="#hold">我的持股</a>。</b>每天自動檢查有沒有違反風控規則。這裡只做紀錄，不會下單。</li></ol><div class="row" style="gap:8px 12px"><span>想看多少資訊？</span>${modeSwitch()}<small>之後隨時可以切換</small></div><p style="margin-top:12px"><button id="ok" class="main">知道了</button></p></section>` : ''}
   ${al.length ? `<h2>提醒</h2>${warnBox(al.slice(0, 6).map(a => ['serious', by[a.id].name, `${alarms.now(a, by[a.id])}，達到你設定的「${alarms.say(a)}」`]), { serious: '到了' })}<p style="margin-top:8px"><a class="btn" href="#watch">管理提醒</a></p>` : ''}
-  ${pos.length ? `<h2>我的持股</h2><div class="kpis"><a href="#hold"><small>持股市值</small><b class="num">${n(sum('value'))}</b></a><a href="#hold"><small>未實現損益</small><b class="num ${cls(sum('pnl'))}">${sum('pnl') > 0 ? '+' : ''}${n(sum('pnl'))}</b></a><a href="#hold"><small>最近一天</small><b class="num ${cls(sum('today'))}">${sum('today') > 0 ? '+' : ''}${n(sum('today'))}</b></a></div>${warnBox(wrong.slice(0, 5).map(x => [x.lv, x.name, x.why]), { critical: '立刻處理', serious: '要處理', warning: '留意' }) || '<div class="alert"><b class="good">很好</b><span>目前沒有違反你的風控規則。</span></div>'}<p style="margin-top:8px"><a class="btn" href="#hold">看完整健檢</a></p>` : ''}
+  ${pos.length ? `<h2>我的持股</h2><div class="kpis"><a href="#hold"><small>持股市值</small><b class="num">${n(sum('value'))}</b></a><a href="#hold"><small>未實現損益</small><b class="num ${cls(sum('pnl'))}">${sum('pnl') > 0 ? '+' : ''}${n(sum('pnl'))}</b></a><a href="#hold"><small>最近一天</small><b class="num ${cls(sum('today'))}">${sum('today') > 0 ? '+' : ''}${n(sum('today'))}</b></a></div>${warnBox([...cuts.map(x => ['serious', `${by[x.id].name}${x.q > 1 ? '分割' : '減資'}了，1 股變 ${+x.q.toFixed(4)} 股`, '你的紀錄還是之前的股數，損益會不準。到「我的持股」按一下就會換算好。']), ...wrong.slice(0, 5).map(x => [x.lv, x.name, x.why])], { critical: '立刻處理', serious: '要處理', warning: '留意' }) || '<div class="alert"><b class="good">很好</b><span>目前沒有違反你的風控規則。</span></div>'}<p style="margin-top:8px"><a class="btn" href="#hold">看完整健檢</a></p>` : ''}
   <div class="head"><h2>今日速報</h2>${modeSwitch()}</div><div class="card"><ul class="brief">${m.brief.map(b => `<li>${esc(b)}</li>`).join('')}</ul></div>
   ${ids.length ? `<div class="head"><h2>自選股</h2><a href="#watch">看全部</a></div><div class="card scroll"><table><thead><tr><th>股票</th><th>收盤</th><th>漲跌</th><th>燈號</th></tr></thead><tbody>${ids.slice(0, 8).map(id => { const r = by[id]; return r ? `<tr data-go="${go(id)}"><td><a href="${go(id)}"><b>${esc(r.name)}</b> ${flags(r.w)}<br><small>${esc(id)}</small></a></td><td class="num ${cls(r.chg)}">${px(r.c)}</td><td>${delta(r.chg)}</td><td>${act(r.act, 1)}</td></tr>` : ''; }).join('')}</tbody></table></div>` : ''}
   ${ev.length ? `<div class="head"><h2>接下來的重要日子</h2><a href="#cal">看行事曆</a></div><div class="card"><ul class="next">${ev.map(e => { const x = day(e[0]); return line(e, C, `<b class="num">${x.date}<small>${x.when}</small></b>`); }).join('')}</ul></div>` : ''}

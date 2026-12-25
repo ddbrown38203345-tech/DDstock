@@ -1,5 +1,6 @@
 // 持股帳本：由一筆一筆的紀錄算出持股、平均成本、已實現損益與股利。只做紀錄，不會下單。純函式，瀏覽器與測試共用。
 // 一筆紀錄：{ i 編號, t 種類, id 股票代號, d 日期, q 股數, p 每股價格, fee 手續費, tax 交易稅, n 備註, u 最後修改時間, x 已刪除 }
+import { asNow } from './kbars.js';
 export const TYPES = { buy: '買進', sell: '賣出', div: '現金股利', stk: '配股', split: '分割／減資' };
 export const FEES = { rate: 0.1425, off: 1, min: 20 };
 export const isUS = id => !/^\d/.test(id), isETF = id => /^00/.test(id);
@@ -36,10 +37,10 @@ export function book(tx, until = '9999') {
 export function value(hold, price, { fx = 1, fees } = {}) {
   return hold.map(h => { const r = price[h.id], c = r?.c ?? h.cost, k = isUS(h.id) ? fx : 1, v = h.shares * c, f = feeOf({ t: 'sell', id: h.id, q: h.shares, p: c, d: '9999' }, fees), pnl = v - f.fee - f.tax - h.amt; return { ...h, price: c, known: !!r, k, value: v * k, paid: h.amt * k, pnl: pnl * k, pnlPct: h.amt ? pnl / h.amt * 100 : 0, today: r?.chg == null ? 0 : v * k * r.chg / (100 + r.chg), chg: r?.chg ?? null, gain: (pnl + h.div) * k }; });
 }
-// 買進以來最多曾經賺幾 %、現在剩幾 %（含息）。bars：未還原 K 線；factor：還原係數
-export function peak(h, bars, factor) {
+// 買進以來最多曾經賺幾 %、現在剩幾 %（含息）。bars：未還原 K 線；factor：還原係數；sp：分割與減資
+export function peak(h, bars, factor, sp = []) {
   const at = d => { let i = bars.findIndex(b => b[0] >= d); return i < 0 ? bars.length - 1 : i; }; if (!h.buys.length || !bars.length) return null;
-  let money = 0, sh = 0; for (const [d, q, p] of h.buys) { money += q * p; sh += q / (factor[at(d)] || 1); } if (!(money > 0)) return null;
+  let money = 0, sh = 0; for (const [d, q, p] of h.buys) { money += q * p; sh += q / asNow({ bars, sp }, d, p) / (factor[at(d)] || 1); } if (!(money > 0)) return null;
   const cost = money / sh; let hi = -Infinity, when = null; for (let i = at(h.first); i < bars.length; i++) { const v = bars[i][4] * factor[i]; if (v > hi) { hi = v; when = bars[i][0]; } }
   const now = bars.at(-1)[4] * factor.at(-1); return { d: when, pct: (hi / cost - 1) * 100, now: (now / cost - 1) * 100, drop: (now / hi - 1) * 100 };
 }
@@ -48,14 +49,18 @@ export function stats(closed) {
   const w = closed.filter(c => c.pnl > 0), l = closed.filter(c => c.pnl <= 0), avg = (a, k) => a.length ? a.reduce((s, x) => s + x[k], 0) / a.length : null, sum = a => a.reduce((s, x) => s + x.pnl, 0);
   return { n: closed.length, win: closed.length ? w.length / closed.length : null, gain: avg(w, 'pct'), loss: avg(l, 'pct'), pf: l.length && sum(l) ? sum(w) / -sum(l) : null, exp: avg(closed, 'pct'), dw: avg(w, 'days'), dl: avg(l, 'days'), worst: closed.length ? closed.reduce((a, b) => a.pct < b.pct ? a : b) : null, total: sum(closed) };
 }
-// 漏記的股利與配股：除權息前一天還持有、卻沒有對應紀錄。divs[id] = [[除息日, 每股現金, 每股配股], …]
-export function missing(tx, divs, asOf, skip = []) {
-  const T = live(tx), out = [], no = new Set(skip);
-  for (const id of new Set(T.filter(t => t.t === 'buy').map(t => t.id))) for (const [d, cash, stk] of divs[id] || []) {
-    if (d > asOf || no.has(`${id}|${d}`)) continue; const before = T.filter(t => t.id === id && t.d < d); if (!before.length) continue; const have = book(before).hold[0]?.shares || 0; if (!(have > 0)) continue;
+// 漏記的股利、配股與分割：前一天還持有、卻沒有對應紀錄。divs[id] = [[除息日, 每股現金, 每股配股, 殖利率, 換算成現在每股的倍數], …]；K[id] = { bars, sp }
+export function missing(tx, divs, asOf, skip = [], K = {}) {
+  const T = live(tx), out = [], no = new Set(skip), ids = new Set(T.filter(t => t.t === 'buy').map(t => t.id)), held = (id, d) => { const b = T.filter(t => t.id === id && t.d < d); return b.length ? book(b).hold[0] : null; }, old = (h, id) => h.buys.some(([d, , p]) => asNow(K[id], d, p) !== 1);
+  // 分割前買的、價格也是分割前的，卻沒有記分割：股數和損益會差好幾倍，排最前面
+  for (const id of ids) for (const [d, m] of K[id]?.sp || []) { if (d > asOf || no.has(`${id}|${d}`) || T.some(x => x.id === id && x.t === 'split' && Math.abs(gap(d, x.d)) <= 40)) continue; const h = held(id, d); if (h?.shares > 0 && old(h, id)) out.push({ t: 'split', id, d, q: +(1 / m).toFixed(6), p: 0 }); }
+  for (const id of ids) for (const [d, pay, stk, , now = 1] of divs[id] || []) {
+    if (d > asOf || no.has(`${id}|${d}`)) continue; const h = held(id, d), have = h?.shares || 0; if (!(have > 0)) continue;
+    // 股數已經用分割後的記，分割前的配息也要換算成現在的每股金額
+    const cash = now !== 1 && !T.some(x => x.id === id && x.t === 'split' && x.d >= d) && !old(h, id) ? pay * now : pay;
     const near = (t, k) => T.some(x => x.id === id && x.t === t && gap(d, x.d) >= -5 && gap(d, x.d) <= k); if (cash > 0 && !near('div', 100)) out.push({ t: 'div', id, d, q: have, p: cash }); if (stk > 0 && Math.floor(have * stk) > 0 && !near('stk', 130)) out.push({ t: 'stk', id, d, q: Math.floor(have * stk), p: 0 });
   }
-  return out.sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0);
+  return out.sort((a, b) => (b.t === 'split') - (a.t === 'split') || (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));
 }
 // 一次貼上多檔：每行「代號或名稱 股數 平均成本」，用空白、逗號或 Tab 隔開；「3張」會換成 3000 股
 export function parsePaste(text, find) {

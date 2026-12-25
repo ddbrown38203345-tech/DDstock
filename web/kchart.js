@@ -61,7 +61,7 @@ export function kchart(host, opt) {
     for (const m of D.ma) addLine(m.v, m.color); if (D.boll) for (const q of ['up', 'dn']) addLine(D.boll[q], '#8fa3b8', 0, { lineStyle: LineStyle.Dashed, lineWidth: 1 });
     if (st.mark) for (const l of lines) if (l.p > 0) k.createPriceLine({ price: l.p, color: l.color, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: l.title });
     // 除權息：當天參考價會往下調，標出來才不會誤以為是大跌
-    if (st.ex) { const at = new Map(); for (const e of exDays(bars, factor)) at.set(slotOf(D.b, e.date), e); if (at.size) createSeriesMarkers(k, [...at].sort((a, b) => a[0] - b[0]).map(([i]) => ({ time: D.b[i][0], position: 'belowBar', shape: 'circle', color: '#9a9a9a', size: 0.4, text: narrow() ? '' : '息' }))); D.ex = at; }
+    if (st.ex) { const at = new Map(); for (const e of exDays(bars, factor)) at.set(slotOf(D.b, e.date), e); if (at.size) createSeriesMarkers(k, [...at].sort((a, b) => a[0] - b[0]).map(([i]) => ({ time: D.b[i][0], position: 'belowBar', shape: 'circle', color: '#9a9a9a', size: 0.4, text: narrow() ? '' : '權息' }))); D.ex = at; }
 
     // 副圖
     const fmt = { type: 'custom', minMove: 0.01, formatter: short }, tone = { sign: (v) => v >= 0 ? up : dn, candle: (v, i) => (i ? D.close[i] >= D.close[i - 1] : D.b[i][4] >= D.b[i][1]) ? up + 'bb' : dn + 'bb' };

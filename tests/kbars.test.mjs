@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { pack, unpack, adjust, exDays, resample, roll, padLeft, byDate, carry, indexOf, slotOf, periodKey, dayNo, dayStr } from '../web/core/kbars.js';
+import { pack, unpack, adjust, exDays, resample, roll, padLeft, byDate, carry, indexOf, slotOf, periodKey, dayNo, dayStr, later, asNow, epsNow, alignChip } from '../web/core/kbars.js';
 import { boll, bias, williams, obv, dmi, drawdown, sma, ema, macd } from '../web/core/indicators.js';
 import { walk, rng, weekdaysBack } from '../lib/demo.mjs';
 const tick = b => b.map(r => [r[0], ...r.slice(1, 5).map(v => Math.round(v * 100) / 100), Math.round(r[5] / 1000) * 1000]);
@@ -29,4 +29,13 @@ test('布林、乖離、威廉、OBV、DMI、離高點', () => {
   const w = williams(H, L, C); assert.ok(w.slice(13).every(v => v <= 0 && v >= -100)); assert.deepEqual(obv([1, 2, 2, 1], [5, 6, 7, 8]), [0, 6, 6, -2]);
   const up = Array.from({ length: 80 }, (_, k) => 10 + k), d = dmi(up.map(v => v + 1), up.map(v => v - 1), up); assert.ok(d.pdi.at(-1) > d.mdi.at(-1) && d.adx.at(-1) > 90); assert.equal(d.adx[26], null); assert.ok(d.adx[27] != null);
   const dd = drawdown(C, 240); for (let k = 300; k < 320; k++) assert.ok(Math.abs(dd[k] - (C[k] / Math.max(...C.slice(k - 239, k + 1)) - 1) * 100) < 1e-9);
+});
+test('分割過的股票：分得出填的是分割前的原價，還是已經換算過的價格', () => {
+  const sp = [['2025-06-18', 0.25]], K = { bars: [['2025-01-02', 0, 0, 0, 50], ['2025-07-01', 0, 0, 0, 48]], sp }; assert.equal(later(sp, '2025-06-17'), 0.25); assert.equal(later(sp, '2025-06-18'), 1); assert.equal(later(undefined, '2025-01-01'), 1);
+  assert.equal(asNow(K, '2025-01-02', 198), 0.25); assert.equal(asNow(K, '2025-01-02', 51), 1); assert.equal(asNow(K, '2025-07-01', 200), 1, '分割之後買的不用換'); assert.equal(asNow(null, '2025-01-02', 198), 1); assert.equal(asNow(K, '2025-01-02', 0), 1);
+});
+test('分割過的股票：以前的法人張數和每股盈餘換算成現在的股數；財報已經回頭調整過的不重複換算', () => {
+  const sp = [['2025-08-14', 0.25]], bars = [['2025-08-01', 1, 1, 1, 1, 1], ['2025-08-20', 1, 1, 1, 1, 1], ['2025-08-21', 1, 1, 1, 1, 1]]; assert.deepEqual(alignChip(bars, [['2025-08-01', 100], ['2025-08-20', 100], ['2025-08-21', null]], false, 1, sp), [[400, 100, null]]); assert.deepEqual(alignChip(bars, [['2025-08-01', 100]], true, 1), [[100, null, null]]);
+  // 淨利 50、舊股數 5 → 每股 10 元；現在 20 股。第二季的財報已經用新股數算
+  const q = [[20251, 0, 0, 0, 50, 10], [20252, 0, 0, 0, 60, 3], [20253, 0, 0, 0, 40, 2], [20244, 0, 0, 0, -10, -2]]; assert.deepEqual(epsNow(q, sp, 20).map(r => r[5]), [2.5, 3, 2, -0.5]); assert.deepEqual(epsNow(q, [], 20), q); assert.equal(epsNow([[20251, 0, 0, 0, 50, null]], sp, 20)[0][5], null); assert.equal(epsNow([[20251, 0, 0, 0, null, 10]], sp, null)[0][5], 2.5, '沒有股數可以比就照分割換算');
 });

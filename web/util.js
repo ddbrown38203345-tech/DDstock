@@ -1,5 +1,5 @@
 // 共用：格式化、資料讀取、本機儲存、自選清單
-export const VERSION = '1.1.0';
+export const VERSION = '1.1.1';
 import { unpack, alignChip } from './core/kbars.js';
 import { ID } from './core/backup.js';
 import * as A from './core/alarm.js';
@@ -41,8 +41,8 @@ export const packOf = (id, k) => [...id].reduce((s, c) => (s * 31 + c.charCodeAt
 const widen = t => t.cols ? { asOf: t.asOf, rows: t.rows.map(r => Object.fromEntries(t.cols.map((c, i) => [c, r[i]]))) } : t;
 export const load = name => memo['=' + name] ??= (async () => { const [d, id] = name.split('/'); if (id && PK[d]) { const p = (await get(`${d}-${packOf(id, PK[d])}`))[id]; if (!p) throw new Error(`讀不到 ${name}`); return p; } return widen(await get(name)); })().catch(e => { delete memo['=' + name]; throw e; });
 // K 線：解壓縮成 { bars, factor, chip, big }
-export const loadK = async id => { const r = await load('k/' + id), { k, id: _, name, index, us, theme, big, ...chip } = r; r.u ??= unpack(k); return { ...r.u, chip, big: big || null, name }; };
-export const all = async () => { const [a, b] = await Promise.all([load('stocks'), load('us').catch(() => ({ rows: [] }))]); return Object.fromEntries([...a.rows, ...b.rows].map(r => [r.id, r])); };
+export const loadK = async id => { const r = await load('k/' + id), { k, id: _, name, index, us, theme, big, sp, ...chip } = r; r.u ??= unpack(k); return { ...r.u, chip, big: big || null, sp: sp || [], name }; };
+export const all = async () => { const [a, b] = await Promise.all([load('stocks'), load('us').catch(() => ({ rows: [] }))]); const by = Object.fromEntries([...a.rows, ...b.rows].map(r => [r.id, r])); refit(by); return by; };
 
 // ── 只存在這個瀏覽器的資料 ──
 // 瀏覽器不給存的時候（例如某些無痕模式），先放在記憶體，關掉頁面就沒了；KEPT 會是 false，頁面上方會提醒
@@ -72,6 +72,12 @@ export const lists = {
 };
 // 提醒：{ id, op, p, at }，種類見 core/alarm.js。資料一天更新幾次，所以是打開網頁時用收盤資料檢查
 export const alarms = { all: () => store.get('al', []), add(a) { return store.set('al', [...this.all().filter(x => !(x.id === a.id && x.op === a.op && x.p === a.p)), a].slice(-100)); }, del(i) { return store.set('al', this.all().filter((_, k) => k !== i)); }, hit: A.hit, say: A.say, now: A.now, gap: A.gap, OPS: A.OPS };
+// 分割或減資之前設的停損、目標與提醒價位，換算成現在的股數。by：{ 代號: { name, sp, c } }
+export function refit(by) {
+  const hit = new Set(), al = alarms.all().map(a => { const p = A.isPrice(a) ? A.refit(a.p, a.at, by[a.id]) : a.p; if (p === a.p) return a; hit.add(a.id); return { ...a, p, at: by[a.id].sp.at(-1)[0] }; }), memo = store.get('memo', {});
+  for (const [id, m] of Object.entries(memo)) { const at = m.u ? new Date(m.u + 288e5).toISOString().slice(0, 10) : '', stop = A.refit(m.stop, at, by[id]), target = A.refit(m.target, at, by[id]); if (stop !== m.stop || target !== m.target) { hit.add(id); memo[id] = { ...m, stop, target, u: Date.now() }; } }
+  if (!hit.size) return; store.set('al', [...new Map(al.map(a => [`${a.id}|${a.op}|${a.p}`, a])).values()]); store.set('memo', memo); toast(`${[...hit].map(id => by[id].name || id).join('、')}分割或減資過，你設的停損和提醒價位已經換算好`);
+}
 // 從哪一份清單點進來的，讓個股頁可以切換上一檔、下一檔
 export const trail = { set(ids) { try { sessionStorage.setItem('dd.trail', JSON.stringify(ids.slice(0, 300))); } catch { /* 無法存取時略過 */ } }, get() { try { return JSON.parse(sessionStorage.getItem('dd.trail')) || []; } catch { return []; } } };
 
@@ -84,7 +90,7 @@ async function day(kind, id, asOf, fn) {
 }
 // 個股新聞：FinMind 一次給一天，所以查最近幾天要分幾次
 export const newsLive = (id, asOf) => day('n', id, new Date().toISOString().slice(0, 10), async () => { const days = Array.from({ length: 5 }, (_, i) => ago(new Date(Date.now() + 288e5).toISOString().slice(0, 10), i)), r = await Promise.all(days.map(d => fm('TaiwanStockNews', id, d).catch(() => null))); if (r.every(x => !x)) throw new Error('查不到'); const seen = new Set(); return r.flatMap(x => x || []).filter(x => /^https?:\/\//.test(x.link || '') && x.title && !seen.has(x.title) && seen.add(x.title)).sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 30).map(x => ({ d: String(x.date).slice(0, 16), t: String(x.title).slice(0, 140), s: String(x.source || '').slice(0, 30), h: x.link })); });
-export const chipLive = async (id, bars, asOf) => { const r = await day('c', id, asOf, async () => { const from = ago(asOf, 560), [a, b] = await Promise.all([fm('TaiwanStockInstitutionalInvestorsBuySell', id, from), fm('TaiwanStockMarginPurchaseShortSale', id, from)]); return { inst: parseInstStock(a), mg: parseMarginHist(b) }; }); if (!r?.inst?.length) return null; const i = alignChip(bars, r.inst, true, 3), m = alignChip(bars, r.mg, false, 2), lots = a => a.map(v => v == null ? null : Math.round(v / 1000)); return { last: r.inst.at(-1)[0], ...(i ? { f: lots(i[0]), t: lots(i[1]), d: lots(i[2]) } : {}), ...(m ? { m: m[0], sh: m[1] } : {}) }; };
+export const chipLive = async (id, bars, asOf, sp) => { const r = await day('c', id, asOf, async () => { const from = ago(asOf, 560), [a, b] = await Promise.all([fm('TaiwanStockInstitutionalInvestorsBuySell', id, from), fm('TaiwanStockMarginPurchaseShortSale', id, from)]); return { inst: parseInstStock(a), mg: parseMarginHist(b) }; }); if (!r?.inst?.length) return null; const i = alignChip(bars, r.inst, true, 3, sp), m = alignChip(bars, r.mg, false, 2, sp), lots = (a, k = 1000) => a.map(v => v == null ? null : Math.round(v / k)); return { last: r.inst.at(-1)[0], ...(i ? { f: lots(i[0]), t: lots(i[1]), d: lots(i[2]) } : {}), ...(m ? { m: lots(m[0], 1), sh: lots(m[1], 1) } : {}) }; };
 export const finLive = (id, asOf) => day('f', id, asOf, async () => { const [a, b] = await Promise.all([fm('TaiwanStockMonthRevenue', id, ago(asOf, 1900)), fm('TaiwanStockFinancialStatements', id, ago(asOf, 2000))]), yi = v => v == null ? null : Math.round(v / 1e6) / 100; return { rev: parseRevHist(a).map(r => [r[0], yi(r[1])]), fin: parseFinHist(b).map(r => [r[0], ...r.slice(1, 5).map(yi), r[5]]) }; });
 
 // ── 小工具 ──

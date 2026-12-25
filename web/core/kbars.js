@@ -28,6 +28,12 @@ export function unpack(k) {
   }
   return { bars, factor };
 }
+// 分割與減資（sp：[[日期, 價格變成幾倍], …]）：d 這天之後還會變成幾倍。K 線裡的價格已經換算成現在的股數，除以這個數就是當天實際成交的價格
+export const later = (sp, d) => (sp || []).reduce((k, e) => e[0] > d ? k * e[1] : k, 1);
+// 分割或減資之前的每股盈餘換算成現在的股數。財報有時已經自己回頭調整過，用「淨利 ÷ 每股盈餘」得到的股數判斷。q：[[年*10+季, 營收, 毛利, 營業利益, 淨利, 每股盈餘], …]；shares 的單位和淨利相同
+export const epsNow = (q, sp, shares) => !sp?.length ? q : q.map(r => { const k = later(sp, `${Math.floor(r[0] / 10)}-${String(r[0] % 10 * 3).padStart(2, '0')}-31`), sh = r[4] / r[5]; return k === 1 || !r[5] || sh > 0 && shares > 0 && Math.abs(Math.log(sh / shares)) < Math.abs(Math.log(sh / k / shares)) ? r : [...r.slice(0, 5), Math.round(r[5] * k * 100) / 100]; });
+// 使用者填的買進價可能是分割前的原價，也可能已經換算過：和那天的收盤比，接近哪個就是哪個。回傳換算成現在的股數要乘上的倍數
+export function asNow(K, d, p) { const k = later(K?.sp, d); if (k === 1 || !(p > 0)) return 1; const c = K.bars.find(b => b[0] >= d)?.[4]; return c > 0 && Math.abs(Math.log(p * k / c)) < Math.abs(Math.log(p / c)) ? k : 1; }
 // 還原權息：把過去的價格依配息配股往下調，報酬率才連續
 export const adjust = (bars, factor) => bars.map((b, i) => { const f = factor[i]; return f === 1 ? b : [b[0], b[1] * f, b[2] * f, b[3] * f, b[4] * f, b[5]]; });
 // 除權息日：還原係數改變的那一根
@@ -62,7 +68,8 @@ export function indexOf(bars, date) { let lo = 0, hi = bars.length - 1, out = -1
 export function slotOf(bars, date) { let lo = 0, hi = bars.length; while (lo < hi) { const m = (lo + hi) >> 1; if (bars[m][0] < date) lo = m + 1; else hi = m; } return Math.min(lo, bars.length - 1); }
 // 逐日籌碼 [[日期, 值…], …] 對齊到 K 棒，回傳 cols 條靠右對齊的數列。
 // full：歷史完整時，中間缺的日子代表沒有買賣（0）；不完整時留空，不假裝是 0
-export function alignChip(bars, rows, full, cols) {
+// sp：分割或減資過的，以前的股數換算成現在的股數，才能和成交量相比
+export function alignChip(bars, rows, full, cols, sp) {
   if (!rows?.length) return null; const m = new Map(rows.map(r => [r[0], r])), a = rows[0][0], z = rows.at(-1)[0], s = bars.findIndex(b => b[0] >= a); if (s < 0) return null;
-  const part = bars.slice(s); return Array.from({ length: cols }, (_, k) => part.map(b => { const r = m.get(b[0]); return r ? r[k + 1] : full && b[0] <= z ? 0 : null; }));
+  const part = bars.slice(s); return Array.from({ length: cols }, (_, k) => part.map(b => { const r = m.get(b[0]); return r ? r[k + 1] == null ? null : r[k + 1] / later(sp, b[0]) : full && b[0] <= z ? 0 : null; }));
 }

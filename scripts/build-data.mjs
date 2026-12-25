@@ -6,8 +6,8 @@ import { dirname, join } from 'node:path';
 import * as P from '../lib/providers.mjs';
 import { cached, readCache, writeCache, failures } from '../lib/http.mjs';
 import { compose, qualify } from '../lib/compose.mjs';
-import { tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, unsplit, still, suspect, rebuild, carry, fixDiv } from '../lib/series.mjs';
-import { pack, unpack } from '../web/core/kbars.js';
+import { tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, unsplit, still, suspect, rebuild, carry, fixDiv, etfDiv, oddDiv, toNow, addSp, trusted } from '../lib/series.mjs';
+import { pack, unpack, later } from '../web/core/kbars.js';
 import { THEMES, US } from '../lib/universe.mjs';
 import { INDEX } from '../web/core/indices.js';
 
@@ -68,13 +68,13 @@ async function real() {
       if (b) {
         // 漏跑的日子先用留存的官方行情補；那天整份都沒有才需要重抓
         for (const d of cal.filter(d => d > b.bars.at(-1)[0] && d < (q?.date || last))) { const day = await dayOf(d), r = day[id]; if (r) b = { bars: [...b.bars, [d, ...r]], adj: [...b.adj, r[3]] }; else if (!Object.keys(day).length) why = 'gap'; }
-        if (ev.some(e => e.date >= c.at)) why = 'ex'; else if (c.at < addDays(today, -30 - hash(id) % 15)) why = 'old'; else if (jumped(withQuote(b, q), 1)) why = 'jump'; else if (!c.dv) why = 'div';
+        if (ev.some(e => e.date >= c.at)) why = 'ex'; else if (c.at < addDays(today, -30 - hash(id) % 15)) why = 'old'; else if (jumped(withQuote(b, q), 1)) why = 'jump'; else if (!c.dv || !c.sp) why = 'div';
       }
       if (why && !OFFLINE && !(c?.none > addDays(today, -3))) {
         if (Date.now() - t0 > YAHOO_MS) skip++;
         else try {
           const y = await P.yahoo(id + ((q?.mk || mk[id]) === '上櫃' ? '.TWO' : '.TW'), 10); if (!y.bars.length) throw new Error('沒有資料');
-          await writeCache(f, { at: today, patched: c?.patched, fm: c?.fm, sus: c?.sus, xr: c?.xr, dv: y.div, k: toK(done(c?.fm && b ? carry(tidy(y, cal), b) : keepOld(tidy(y, cal), b))) }); got++; continue;
+          await writeCache(f, { at: today, patched: c?.patched, fm: c?.fm, sus: c?.sus, xr: c?.xr, xq: c?.xq, dv: y.div, sp: c?.fm ? addSp(c.sp, y.sp.filter(s => s[0] > c.fm)) : y.sp, k: toK(done(c?.fm && b ? carry(tidy(y, cal), b) : keepOld(tidy(y, cal), b))) }); got++; continue;
         } catch (e) { bad++; if (!b) { if (raw.core.has(id)) failures.push({ name: f, error: e.message }); await writeCache(f, { none: today }); continue; } }
       }
       if (b && !OFFLINE) await writeCache(f, { ...c, k: toK(done(b)) });
@@ -105,32 +105,47 @@ async function real() {
   const marginFill = async list => { let n = 0; for (const id of list) { if (quota <= 0) break; const c = await readCache(`c/${id}`) || {}; if (c.mgFull || /^00/.test(id)) continue; const r = await fm(() => P.marginHist(id, addDays(last, -560))); if (!r) break; c.mg = mergeRows(r, c.mg || []); c.mgFull = true; await writeCache(`c/${id}`, c); n++; } if (n) log(`  融資歷史：補 ${n} 檔；FinMind 額度剩 ${quota}`); };
   // Yahoo 的 ETF 偶爾漏天，用官方日成交補
   const holeFill = async list => {
-    for (const id of list) { if (quota <= 0) return; const c = await readCache(`k/${id}`); if (!c?.k || c.patched >= addDays(last, -20)) continue; const b = toB(c.k), h = holes(b, cal, addDays(last, -400)); let k = c.k; if (h.length && h.length <= 40) { const r = await fm(() => P.priceStock(id, h[0])); if (!r) return; k = toK(patch(b, r.filter(x => cal.includes(x[0])))); } await writeCache(`k/${id}`, { ...c, patched: last, k }); }
+    for (const id of list) { if (quota <= 0) return; const c = await readCache(`k/${id}`); if (!c?.k || c.patched >= addDays(last, -20)) continue; const b = toB(c.k), h = holes(b, cal, addDays(last, -400)); let k = c.k; if (h.length && h.length <= 40) { const r = await fm(() => P.priceStock(id, h[0])); if (!r) return; k = toK(patch(b, toNow(r.filter(x => cal.includes(x[0])), c.sp))); } await writeCache(`k/${id}`, { ...c, patched: last, k }); }
   };
   // K 線校正：還原後的漲跌超過漲跌停，代表來源漏天或還原錯誤，用 FinMind 整理的官方逐日成交重建十年歷史。all：沒有異常的也核對，額度有剩才做
   const onOf = Object.fromEntries(raw.list.map(r => [r.id, r.on])), opened = new Set(cal), since = id => onOf[id] ? addDays(onOf[id], 12) : '', recent = id => since(id) > addDays(last, -400) ? since(id) : addDays(last, -400);
   const fixBars = async (list, all) => {
-    // 逐檔核對時，近三年有配股紀錄的先做：來源最常在這裡出錯
-    if (all) { const hot = new Set(); for (const id of list) { const c = await readCache(`k/${id}`); if (c?.fm && !c.xr || c?.dv?.some(d => d[2] > 0 && d[0] > addDays(today, -1100))) hot.add(id); } list = [...list.filter(id => hot.has(id)), ...list.filter(id => !hot.has(id))]; }
+    // 逐檔核對時，有異常跳動的、配息和還原價對不起來的、近三年有配股紀錄的先做：來源最常在這裡出錯
+    if (all) { const hot = new Set(); for (const id of list) { const c = await readCache(`k/${id}`); if (c?.fm && !c.xr || c?.dv?.some(d => d[2] > 0 && d[0] > addDays(today, -1100)) || c?.k && (oddDiv(toB(c.k), c.dv).length || suspect(toB(c.k), since(id)))) hot.add(id); } list = [...list.filter(id => hot.has(id)), ...list.filter(id => !hot.has(id))]; }
     let n = 0; for (const id of list) {
       if ((all ? quota : spare) < 3) break; if (!/^[1-9]/.test(id)) continue; const c = await readCache(`k/${id}`); if (!c?.k || all && c.xr) continue;
       const u = toB(c.k), b = { bars: u.bars, adj: still(u.bars, u.adj) || u.adj }, bad = suspect(b, recent(id)); if (!all && (!bad || c.sus === bad)) continue;
       const rows = (await fm(() => P.priceStock(id, b.bars[0][0]), !all))?.filter(r => r[0] < cal[0] || opened.has(r[0])); if (!rows) break;
-      const ex = await fm(() => P.exRef(id, b.bars[0][0]), !all); if (!ex) break; const refs = { ...Object.fromEntries(raw.splits.filter(s => s[1] === id).map(s => [s[0], s[2]])), ...ex }; let r = rebuild(b, rows, refs, true);
-      if (suspect(r, since(id))) { const cut = await fm(() => P.cutRef(id, b.bars[0][0]), !all); if (cut) r = rebuild(b, rows, { ...refs, ...cut }, true); }
-      await writeCache(`k/${id}`, { ...c, fm: today, xr: ex, sus: suspect(r, recent(id)), k: toK(r) }); n++;
+      const ex = await fm(() => P.exRef(id, b.bars[0][0]), !all); if (!ex) break; const known = raw.splits.filter(s => s[1] === id).map(s => [s[0], s[2]]), refs = { ...Object.fromEntries(known), ...ex };
+      // 分割與減資以官方清單為準，前後半個月內官方沒有的才用來源的；減過資的再查官方的恢復交易參考價
+      let r = rebuild(b, rows, refs, true, addSp(known, c.sp), onOf[id]);
+      if (suspect(r, since(id)) || c.sp?.some(s => s[1] > 1 && !known.some(o => o[0] === s[0]))) { const cut = await fm(() => P.cutRef(id, b.bars[0][0]), !all); if (cut) r = rebuild(b, rows, { ...refs, ...cut }, true, addSp(addSp(known, Object.entries(cut)), c.sp), onOf[id]); }
+      await writeCache(`k/${id}`, { ...c, fm: today, xr: ex, sp: r.sp, sus: suspect(r, recent(id)), k: toK(r) }); n++;
     }
     if (n) log(`  K 線：用官方逐日成交校正 ${n} 檔；FinMind 額度剩 ${quota + spare}`);
   };
-  const usa = async () => { raw.usBars = {}; for (const u of US) { const b = await use(`us/${u.id}`, 3, () => P.yahoo(u.id, 10)); if (b) raw.usBars[u.id] = { bars: b.bars, adj: b.adj }; } };
+  // ETF 的配息：來源偶爾同一次記兩天，或多出一筆，連還原價都跟著錯。官方除權息結果表一檔查一次就夠，約一季再核對一次。keep：用保留的額度
+  const fixEtf = async (list, keep, max = 60) => {
+    let n = 0; for (const id of list) {
+      if ((keep ? spare : quota) < 1 || n >= max) break; const c = await readCache(`k/${id}`); if (!c?.k || c.xq > addDays(today, -90)) continue; const b = toB(c.k), ex = await fm(() => P.exRef(id, b.bars[0][0]), keep); if (!ex) break;
+      const good = trusted(c.dv, ex, b.bars); await writeCache(`k/${id}`, { ...c, xq: today, ...(good ? { fm: today, xr: ex, k: toK({ bars: b.bars, adj: rebuild(b, b.bars, ex, true).adj }) } : {}) }); n++;
+    }
+    if (n) log(`  ETF 配息：用官方除權息結果核對 ${n} 檔；FinMind 額度剩 ${quota + spare}`);
+  };
+  const usa = async () => { raw.usBars = {}; for (const u of US) { const b = await use(`us/${u.id}`, 3, () => P.yahoo(u.id, 10)); if (b) raw.usBars[u.id] = { bars: b.bars, adj: b.adj, sp: b.sp }; } };
   // 集保大戶持股分級：每週公布一次，留存歷史
   const big = async () => { const t = await use('tdcc/latest', 20, P.tdcc); if (t?.date) await writeCache(`tdcc/${t.date}`, t.rows); const l = (await readCache('tdcc/dates') || []).concat(t?.date || []); raw.big = {}; const ds = [...new Set(l)].sort().slice(-110); if (!OFFLINE) await writeCache('tdcc/dates', ds); for (const d of ds) { const r = await readCache(`tdcc/${d}`); if (r) raw.big[d] = r; } };
   let left = 0; const etf = ids.filter(id => /^00/.test(id)), chips = async () => { await chipDaily(); left = await chipFill(core); await finFill(core); await marginFill(core); };
-  if (OFFLINE) await Promise.all([usa(), big()]); else { await Promise.all([price().then(() => fixBars(ids)).then(usa), chips(), big()]); await holeFill(etf); await chipFill(rest.filter(id => !/^00/.test(id))); await finFill(rest); await fixBars(core, true); await fixBars(rest, true); }
+  if (OFFLINE) await Promise.all([usa(), big()]); else { await Promise.all([price().then(() => fixBars(ids)).then(() => fixEtf(etf.filter(id => raw.core.has(id)), true)).then(usa), chips(), big()]); await holeFill(etf); await fixEtf(etf); await chipFill(rest.filter(id => !/^00/.test(id))); await finFill(rest); await fixBars(core, true); await fixBars(rest, true); }
 
   // 計算時才逐檔讀進來，避免一次把全市場十年資料放進記憶體
   const read = f => { try { return JSON.parse(readFileSync(join(CACHE, f + '.json'), 'utf8')); } catch { return null; } };
-  raw.ids = ids; raw.exAll = exAll; raw.bar = id => { const c = read(`k/${id}`); if (!c?.k?.d0) return null; const u = unpack(c.k), adj = u.bars.map((r, i) => r[4] * u.factor[i]), flat = still(u.bars, adj), fix = unsplit(u.bars, flat || adj) || flat, div = fixDiv(c.dv, c.xr, u.bars, { from: onOf[id] || '', upto: c.fm }) || null; return fix ? { bars: u.bars, adj: fix, factor: fix.map((v, i) => v / u.bars[i][4]), k: pack(u.bars, { adj: fix, lot: 1000 }), div } : { bars: u.bars, adj, factor: u.factor, k: c.k, div }; }; raw.chip = id => read(`c/${id}`) || {}; raw.finHist = id => read(`fin/${id}`) || {};
+  raw.ids = ids; raw.exAll = exAll; raw.bar = id => {
+    const c = read(`k/${id}`); if (!c?.k?.d0) return null; const u = unpack(c.k), own = u.bars.map((r, i) => r[4] * u.factor[i]), flat = still(u.bars, own), cut = unsplit(u.bars, flat || own), bars = cut?.bars || u.bars, adj = cut?.adj || flat || own, sp = addSp(c.sp, cut?.sp).map(s => [raw.splits.find(o => o[1] === id && Math.abs(Date.parse(o[0]) - Date.parse(s[0])) < 15 * 864e5)?.[0] || s[0], s[1]]); // 日期以官方的恢復交易日為準
+    // 配息的第五欄：分割過的股票，乘上它就是現在每股的金額
+    const div = (/^00/.test(id) ? etfDiv : fixDiv)(c.dv, c.xr, u.bars, { from: onOf[id] || '', upto: c.fm, sp: c.sp })?.map(r => { const m = later(sp, r[0]); return m === 1 ? r : [...r.slice(0, 4), m]; }) || null;
+    return { bars, adj, factor: adj.map((v, i) => v / bars[i][4]), k: cut || flat ? pack(bars, { adj, lot: 1000 }) : c.k, div, sp };
+  }; raw.chip = id => read(`c/${id}`) || {}; raw.finHist = id => read(`fin/${id}`) || {};
   raw.instLeft = left; raw.failures = failures; return raw;
 }
 

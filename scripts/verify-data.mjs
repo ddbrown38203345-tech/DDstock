@@ -3,7 +3,7 @@
 import { appendFileSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { unpack } from '../web/core/kbars.js';
-import { suspect } from '../lib/series.mjs';
+import { suspect, oddDiv } from '../lib/series.mjs';
 import { INDEX } from '../web/core/indices.js';
 
 export function verify(dir, { cache = null, now = Date.now() } = {}) {
@@ -30,16 +30,23 @@ export function verify(dir, { cache = null, now = Date.now() } = {}) {
 
   // K 線：追蹤名單每一檔、其他抽查
   const ids = new Set(readdirSync(`${dir}/k`).map(f => f.slice(0, -5))), core = rows.filter(r => g(r, 'core')), has = core.filter(r => ids.has(g(r, 'id'))); must(core.length >= 200 && has.length >= core.length * 0.95, '追蹤名單都有 K 線', `${has.length}/${core.length}`); hope(ids.size > 1800, '全市場都有 K 線', `${ids.size} 檔`);
-  const pick = [...has, ...rows.filter(r => !g(r, 'core') && ids.has(g(r, 'id'))).filter((_, i) => i % 8 === 0)], bad = { shape: [], last: [], gap: [], jump: [], big: [] }; let bigN = 0;
+  const pick = [...has, ...rows.filter(r => !g(r, 'core') && ids.has(g(r, 'id'))).filter((_, i) => i % 8 === 0)], bad = { shape: [], last: [], gap: [], jump: [], big: [], div: [] }; let bigN = 0, divN = 0;
   const onOf = Object.fromEntries(((cache && read('listed', cache)?.data) || []).map(r => [r.id, r.on])), plus = (d, k) => new Date(Date.parse(d) + k * 864e5).toISOString().slice(0, 10), year = plus(M.asOf, -400);
   for (const r of pick) {
     const id = g(r, 'id'), k = read(`k/${id}`), { bars, factor } = unpack(k?.k), e = bars.at(-1); if (!e || !bars.every((x, i) => x[3] > 0 && x[2] >= Math.max(x[1], x[4]) && x[3] <= Math.min(x[1], x[4]) && x[5] >= 0 && (!i || x[0] > bars[i - 1][0]))) { bad.shape.push(id); continue; }
     if (e[0] === S.asOf && !near(e[4], g(r, 'c'), 6e-4)) bad.last.push(id); if (e[0] < S.asOf) bad.gap.push(id);
     if (k.big?.length) { bigN++; const [, a4, a10] = k.big.at(-1); if (!(a4 >= a10 && a10 >= 0 && a4 <= 100)) bad.big.push(id); }
     const from = onOf[id] ? plus(onOf[id], 12) : ''; if (/^[1-9]/.test(id) && suspect({ bars, adj: bars.map((x, i) => x[4] * factor[i]) }, from > year ? from : year)) bad.jump.push(id);
+    const dv = read(`s/${id}`)?.div || []; divN += dv.length; bad.div.push(...oddDiv({ bars, adj: bars.map((x, i) => x[4] * factor[i]) }, dv).map(d => `${id} ${d}`));
   }
   const N = pick.length, list = a => a.length ? `${a.length} 檔：${a.slice(0, 8).join('、')}` : ''; must(N > 200, 'K 線抽查的檔數足夠', `${N} 檔`); must(!bad.shape.length, 'K 棒的高低與日期順序正確', list(bad.shape)); must(bad.last.length <= N * 0.01, '最後一根 K 棒和官方收盤相同', list(bad.last)); must(bad.gap.length <= N * 0.08, 'K 線都更新到最新一天', list(bad.gap)); if (M.big) { const t = read('k/2330')?.big?.at(-1); must(bigN > N * 0.8 && !bad.big.length, '集保大戶持股大多有資料', `${bigN}/${N}，${M.big} 公布${t ? `；台積電 400 張以上 ${t[1]}%、1000 張以上 ${t[2]}%` : ''}`); }
   must(bad.jump.length <= N * 0.02, '還原後的漲跌幾乎都在漲跌停內', list(bad.jump)); hope(!bad.jump.length, '近一年沒有超過漲跌停的異常跳動', list(bad.jump));
+
+  // 歷年配息：近一年發的現金與配股（配股一股算 10 元）除以現價，要和交易所公布的殖利率差不多。兩邊計算的期間不完全一樣，所以只看整體
+  const paid = []; for (const r of pick) { const y = g(r, 'yd'), c = g(r, 'c'), d = y > 0 && g(r, 'ind') !== 'ETF' ? (read(`s/${g(r, 'id')}`)?.div || []).filter(d => d[0] > plus(M.asOf, -365)) : []; if (d.length) paid.push(d.reduce((a, d) => a + (d[1] + d[2] * 10) * (d[4] ?? 1), 0) / c * 100 / y); }
+  const okay = paid.filter(v => Math.abs(v - 1) < 0.1).length / paid.length; if (!M.demo) { hope(paid.length > N * 0.3 && okay > 0.85, '歷年配息和交易所公布的殖利率相符', `${paid.length} 檔裡有 ${(okay * 100).toFixed(0)}% 差距在一成以內`); must(!(paid.length > 100 && okay < 0.6), '配息資料沒有整批算錯');
+    // 每一次配息，還原價的變化要等於那次的現金加配股；對不上，代表金額或還原價有一個是錯的
+    must(bad.div.length <= divN * 0.02, '配息金額和還原價互相對得上', `${divN} 筆裡有 ${bad.div.length} 筆對不上${bad.div.length ? '：' + bad.div.slice(0, 5).join('、') : ''}`); }
 
   // 指數、族群、美股、檔案大小
   const miss = INDEX.filter(x => !ids.has('IX_' + x.k)).map(x => x.name); must(miss.length <= 3, '國際指數大多有資料', miss.join('、')); hope(U.rows?.length >= 25, '美股有資料', `${U.rows?.length} 檔`);

@@ -1,6 +1,6 @@
 {
   "name": "ddstock",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "台股看盤、選股、持股紀錄與風控。不一定賺很多，但風險控制一定做好",
   "type": "module",

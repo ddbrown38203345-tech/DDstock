@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { readFile } from 'node:fs/promises';
-import { exFactor, tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, mergeRev, mergeFin, unsplit, still, suspect, rebuild, carry, fixDiv } from '../lib/series.mjs';
+import { exFactor, tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, mergeRev, mergeFin, unsplit, still, suspect, rebuild, carry, fixDiv, etfDiv, oddDiv, toNow, addSp, trusted } from '../lib/series.mjs';
 import * as P from '../lib/providers.mjs'; import { getText } from '../lib/http.mjs';
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 const B = { bars: [['2026-12-18', 10, 11, 9, 10, 5], ['2026-12-22', 10, 11, 9, 10, 5], ['2026-12-23', 10, 11, 9, 10, 0]], adj: [9, 9, 10] };
@@ -26,8 +26,9 @@ test('櫃買法人、質押、內部人轉讓、體質、集保分級的解析',
 test('財報歷史：單季、歸屬母公司淨利優先', () => assert.deepEqual(P.parseFinHist([{ date: '2026-09-30', type: 'Revenue', value: 9 }, { date: '2026-09-30', type: 'EPS', value: 1.5 }, { date: '2026-09-30', type: 'IncomeAfterTaxes', value: 4 }, { date: '2026-09-30', type: 'EquityAttributableToOwnersOfParent', value: 3 }, { date: '2026-06-30', type: 'Other', value: 1 }]), [[20263, 9, null, null, 3, 1.5]]));
 test('條款禁止用程式下載的網站，底層直接擋下，程式裡也沒有引用', async () => { await assert.rejects(getText('https://www.twse.com.tw/rwd/zh/fund/T86'), /條款/); await assert.rejects(getText('https://mis.twse.com.tw/stock/api/getStockInfo.jsp'), /條款/); for (const f of ['lib/providers.mjs', 'scripts/build-data.mjs', 'server.mjs']) assert.ok(!/https:\/\/(www|mis)\.twse\.com\.tw/.test(await readFile(new URL('../' + f, import.meta.url), 'utf8')), f); });
 test('來源漏掉分割：接近整數倍的跳動會自動還原，一般漲跌與新上市的大波動不動它', () => {
-  const B = c => c.map((v, i) => [`2026-01-${String(i + 1).padStart(2, '0')}`, v, v, v, v, 1]), run = c => unsplit(B(c), c), ok = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-9, `${a} ≠ ${b}`));
+  const B = c => c.map((v, i) => [`2026-01-${String(i + 1).padStart(2, '0')}`, v, v, v, v, 1]), run = c => unsplit(B(c), c)?.adj ?? null, ok = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-9, `${a} ≠ ${b}`));
   ok(run([1490, 74.5, 75]), [74.5, 74.5, 75]); ok(run([18, 189, 180, 18.5]), [18, 18.9, 18, 18.5]); ok(run([10, 21, 22]), [20, 21, 22]); assert.equal(run([100, 110, 99, 90]), null); assert.equal(run([245.5, 184, 180]), null); assert.equal(run([609, 795]), null);
+  const u = unsplit([...B([1490, 74.5, 75])].map((r, i) => i ? r : [...r.slice(0, 5), 10]), [1400, 70, 75]); assert.deepEqual(u.sp, [['2026-01-02', 0.05]]); assert.deepEqual(u.bars.map(r => r[4]), [74.5, 74.5, 75], '成交價也換算成現在的股數'); assert.equal(u.bars[0][5], 200, '成交股數跟著變多');
 });
 
 // ── 用官方資料校正來源的歷史 ──
@@ -74,9 +75,41 @@ test('除息當天剛好沒有成交：還原算在下一個成交日，不會�
 });
 test('歷年配息：以官方參考價為準，去掉不存在的配股和減資退款，掛牌前的保留', () => {
   const bars = [82, 78.5, 99.1, 92.6, 50, 46].map((c, i) => row(i, c)), ex = { [D(1)]: 77.19 / 82, [D(3)]: 84.19 / 99.1 }, o = { upto: D(5) };
-  assert.deepEqual(fixDiv([[D(1), 4.806, 0.1306], [D(3), 4.8, 0.12], [D(5), 4.58, 0]], ex, bars, o), [[D(1), 4.806, 0], [D(3), 4.8, 0.12]], '官方表沒有的整筆拿掉');
-  assert.deepEqual(fixDiv([[D(3), 4.8, 0.05]], ex, bars, o), [[D(3), 4.8, 0.1201]], '配股比例不對就換成官方反推的');
-  assert.deepEqual(fixDiv([[D(1), 4.25, 0]], ex, bars, o), [[D(1), 4.81, 0]], '現金被縮小就換成官方的');
+  assert.deepEqual(fixDiv([[D(1), 4.806, 0.1306], [D(3), 4.8, 0.12], [D(5), 4.58, 0]], ex, bars, o), [[D(1), 4.806, 0, 5.861], [D(3), 4.8, 0.12, 4.844]], '官方表沒有的整筆拿掉');
+  assert.deepEqual(fixDiv([[D(3), 4.8, 0.05]], ex, bars, o), [[D(3), 4.8, 0.1201, 4.844]], '配股比例不對就換成官方反推的');
+  assert.deepEqual(fixDiv([[D(1), 4.25, 0]], ex, bars, o), [[D(1), 4.81, 0, 5.866]], '現金被縮小就換成官方的');
   assert.deepEqual(fixDiv([[D(1), 1, 0.1], [D(5), 0, 0.05]], ex, bars, { from: D(2), upto: D(4) }), [[D(1), 1, 0.1], [D(5), 0, 0.05]], '掛牌前和還沒涵蓋的日期不動');
+  assert.deepEqual(fixDiv([[D(1), 4.806, 0]], ex, toNow(bars, [[D(4), 0.25]]), { ...o, sp: [[D(4), 0.25]] }), [[D(1), 4.806, 0, 5.861]], '後來分割過：金額和殖利率用當時的股價算');
   const dv = [[D(1), 1, 0.1]]; assert.equal(fixDiv(dv, null, bars, o), dv); assert.equal(fixDiv(null, ex, bars, o), null);
+});
+test('分割與減資：官方原價換算成現在的股數，還原價不變；對不上的分割不採用', () => {
+  // 100 → 一股變四股 → 25；第 1 天除息 2%
+  const rows = [102, 100, 25, 26].map((c, i) => row(i, c)), y = { bars: [25.5, 25, 25, 26].map((c, i) => row(i, c)), adj: [24.99, 25, 25, 26] }, r = rebuild(y, rows, { [D(1)]: 0.98, [D(2)]: 0.25 }, true, [[D(2), 0.25], [D(3), 0.5]]);
+  assert.deepEqual(r.sp, [[D(2), 0.25]], '第 3 天沒有對應的跳動'); same(r.bars.map(x => x[4]), [25.5, 25, 25, 26]); same(r.bars.map(x => x[5]), [4e6, 4e6, 1e6, 1e6]); same(r.adj, [24.99, 25, 25, 26]); assert.equal(suspect(r), null);
+  assert.deepEqual(toNow(rows, []), rows); assert.deepEqual(toNow(rows, [[D(2), 0.25]]).map(x => x[4]), [25.5, 25, 25, 26]);
+});
+test('上次之後又分割：留存的舊價格會一起換算，不會變成假的大跌', () => {
+  const old = { bars: [96, 98, 100].map((c, i) => row(i, c)), adj: [96, 98, 100] }, fresh = { bars: [row(0, 24), row(2, 25), row(3, 26)], adj: [24, 25, 26] };
+  const a = keepOld(fresh, old); assert.deepEqual(a.bars.map(x => x[4]), [24, 24.5, 25, 26], '補回來的那天'); same(a.adj, [24, 24.5, 25, 26]); const b = carry(fresh, old); assert.deepEqual(b.bars.map(x => x[4]), [24, 24.5, 25, 26]); same(b.adj, [24, 24.5, 25, 26]); assert.equal(suspect(b), null);
+});
+test('分割清單合併：前後半個月內算同一件事，照日期排好', () => assert.deepEqual(addSp([['2026-09-01', 0.05]], [['2026-08-27', 0.05], ['2020-01-02', 2]]), [['2020-01-02', 2], ['2026-09-01', 0.05]]));
+test('ETF 配息照官方的日期：重複記的、多出來的拿掉，日期差一天的改正，漏掉的補上；分割過的用當時的股價', () => {
+  const bars = Array.from({ length: 9 }, (_, i) => row(i, i < 7 ? 25 : 24)), sp = [[D(6), 0.25]], ex = { [D(1)]: 0.98, [D(5)]: 0.99, [D(7)]: 0.96 };
+  const dv = [[D(1), 2, 0, 2], [D(2), 2, 0, 2], [D(4), 1, 0, 1], [D(8), 0.5, 0, 2]]; assert.deepEqual(etfDiv(dv, ex, bars, { upto: D(7), sp }), [[D(1), 2, 0, 2], [D(5), 1, 0, 1], [D(7), 1, 0, 4], [D(8), 0.5, 0, 2]]); assert.equal(etfDiv(dv, null, bars), dv);
+  assert.ok(trusted(dv, ex) === false && trusted(dv.slice(0, 1), ex) && trusted([], {}) && !trusted(dv, {}), '官方表涵蓋一半以上才採用');
+});
+test('配息和還原價互相對帳：金額或還原價有一個錯就列出來，晚幾天才調整的不算', () => {
+  const bars = Array.from({ length: 8 }, (_, i) => row(i, 100)), adj = k => bars.map((r, i) => i < k ? 98 : 100); assert.deepEqual(oddDiv({ bars, adj: adj(2) }, [[D(2), 2, 0, 2]]), []); assert.deepEqual(oddDiv({ bars, adj: adj(3) }, [[D(2), 2, 0, 2]]), []); assert.deepEqual(oddDiv({ bars, adj: adj(2) }, [[D(2), 5, 0, 5]]), [D(2)]); assert.deepEqual(oddDiv({ bars, adj: adj(2) }, [[D(2), 0, 0.05, 0]]), [D(2)]);
+});
+test('用官方資料重建時，掛牌前（興櫃）的除權息官方表沒有列，照來源的留著', () => {
+  const rows = Array.from({ length: 6 }, (_, i) => row(i, i < 2 ? 100 : i < 4 ? 97 : 95)), adj = rows.map((r, i) => r[4] * (i < 2 ? 0.97 * 0.98 : i < 4 ? 0.98 : 1)), b = { bars: rows, adj }, f = r => r.adj.map((v, i) => Math.round(v / r.bars[i][4] * 1e4) / 1e4);
+  assert.deepEqual(f(rebuild(b, rows, {}, true, [], D(3))), [0.97, 0.97, 1, 1, 1, 1]); assert.deepEqual(f(rebuild(b, rows, {}, true)), [1, 1, 1, 1, 1, 1]); assert.deepEqual(f(rebuild(b, rows, { [D(4)]: 0.98 }, true, [], D(3))), [0.9506, 0.9506, 0.98, 0.98, 1, 1]);
+});
+test('颱風臨時休市：官方寫原定的除息日、來源寫恢復交易那天，算同一筆；來源差幾天的以官方日期為準', () => {
+  const bars = [row(0, 100), row(1, 100), row(4, 96), row(5, 96), row(6, 96)], ex = { [D(3)]: 0.96 }, o = { upto: D(6) }, one = [[D(4), 4, 0, 4]];
+  assert.deepEqual(fixDiv([[D(4), 4, 0]], ex, bars, o), one); assert.deepEqual(fixDiv([[D(5), 4, 0]], ex, bars, o), one, '差一天'); assert.deepEqual(fixDiv([[D(4), 4, 0], [D(5), 4, 0]], ex, bars, o), one, '已經有人認的不會再認一次');
+  assert.ok(trusted(one, ex, bars)); assert.deepEqual(etfDiv(one, ex, bars, o), one);
+});
+test('同一天配息又配股：現金被除過倍數的，用官方參考價找出公告的金額', () => {
+  const bars = [row(0, 1465), row(1, 715)], ex = { [D(1)]: 715 / 1465 }, o = { upto: D(1) }, right = [[D(1), 35, 1, 2.389]]; assert.deepEqual(fixDiv([[D(1), 17.5, 1]], ex, bars, o), right); assert.deepEqual(fixDiv([[D(1), 35, 1]], ex, bars, o), right);
 });

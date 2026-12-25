@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { hit, say, now, clean, gap } from '../web/core/alarm.js';
+import { hit, say, now, clean, gap, refit } from '../web/core/alarm.js';
 import { ID } from '../web/core/backup.js';
 import { decide, parseAlerts } from '../scripts/notify.mjs';
 
@@ -23,4 +23,13 @@ test('實際送出：內容到得了，公開紀錄裡看不到股票與主題�
   const run = env => new Promise(f => { const p = spawn(process.execPath, ['scripts/notify.mjs'], { env: { ...process.env, OUT_DIR: d, CACHE_DIR: d, NTFY_URL: `http://127.0.0.1:${s.address().port}`, NTFY_TOPIC: '', ...env } }); let o = ''; p.stdout.on('data', c => o += c); p.on('close', () => f(o)); });
   assert.match(await run({}), /不送手機推播/); assert.match(await run({ NTFY_TOPIC: 'short' }), /10 到 64/); assert.equal(got.length, 0);
   const o = await run({ NTFY_TOPIC: 'dd-abcdefgh1234', DD_ALERTS: JSON.stringify({ al: [{ id: '2330', op: 'dn', p: 105 }] }) }); assert.match(o, /已送出 2 則/); assert.doesNotMatch(o, /台積電|2330|abcdefgh/); assert.equal(got[1][1], '/dd-abcdefgh1234'); assert.match(got[1][3], /台積電/); assert.deepEqual(JSON.parse(readFileSync(d + '/notify.json', 'utf8')), { day: '2026-12-24', on: ['2330|dn|105'] }); s.close();
+});
+
+test('設好停損之後股票才分割或減資：價位換算成現在的股數，不會誤報跌破停損', () => {
+  const r = { id: '0050', name: '元大台灣50', c: 50, sp: [['2026-06-18', 0.25]] }, on = '2026-12-24';
+  assert.equal(refit(160, '2026-01-05', r, on), 40); assert.equal(refit(300, '2026-01-05', r, on), 75, '目標價'); assert.equal(refit(40, '2026-06-18', r, on), 40, '分割之後設的'); assert.equal(refit(160, '', r, on), 160, '不知道哪天設的就不動'); assert.equal(refit(null, '2026-01-05', r, on), null); assert.equal(refit(160, '2026-01-05', null, on), 160);
+  assert.equal(refit(40, '2026-06-10', r, on), 40, '停止交易那幾天設的，已經填新價位'); assert.equal(refit(160, '2026-06-10', r, on), 40, '停止交易那幾天設的，填的是舊價位');
+  assert.equal(refit(160, '2026-01-05', r, '2026-06-17'), 160, '分割日還沒到'); assert.equal(refit(8, '2026-01-05', { c: 18.4, sp: [['2026-11-05', 1.8449]] }, on), 14.76, '減資');
+  const m = { asOf: on, light: { level: 2, name: '黃燈', title: '', max: 60, since: 5, score: 50 }, signals: [], index: { close: 1, chg: 0 } }, st = [{ id: '0050', p: 160, at: '2026-01-05' }], al = [{ id: '0050', op: 'dn', p: 160, at: '2026-01-05' }, { id: '0050', op: 'pd', p: 5, at: '2026-01-05' }];
+  assert.equal(decide({ market: m, rows: [r], st, al }).out.length, 1, '只有每天的燈號'); assert.equal(decide({ market: m, rows: [{ ...r, c: 39 }], st, al }).out.length, 3); assert.equal(parseAlerts(JSON.stringify({ st: [{ id: '0050', p: 160, at: '2026-01-05' }] })).st[0].at, '2026-01-05');
 });
