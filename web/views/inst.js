@@ -1,20 +1,31 @@
-// 大戶買賣：三大法人、外資期貨、融資，以及個股買賣超排行
-import { $, $$, esc, load, n, delta, money, go, pc, trail, press } from '../util.js';
+// 三大法人：外資、投信、自營商今天買還是賣，外資期貨、散戶融資，以及買賣最多的股票
+import { $, $$, esc, load, n, md, delta, money, go, pc, trail, press } from '../util.js';
 import { bars, line } from '../charts.js';
-import { subnav } from './parts.js';
+import { subnav, say, how } from './parts.js';
+
+const WHO = ['外資', '投信', '自營商'], amt = v => `${n(Math.abs(v), Math.abs(v) < 10 ? 1 : 0)} 億`, side = v => v >= 0 ? '買' : '賣';
+// 一句話：今天誰在買、近五天的方向，再加上外資期貨
+export function gist(F) {
+  const r = F.inst.at(-1)?.[1]; if (!r) return null; const s5 = i => F.inst.slice(-5).reduce((s, x) => s + (x[1][i] || 0), 0), f5 = s5(0), t5 = s5(1), fut = F.fut.at(-1)?.[1], old = F.fut.at(-6)?.[1];
+  const head = `外資今天${side(r[0])}超 ${amt(r[0])}，投信${side(r[1])}超 ${amt(r[1])}`, both = r[0] < 0 === f5 < 0 ? `近 5 天外資也是${side(f5)}超，共 ${amt(f5)}` : `不過近 5 天外資是${side(f5)}超，共 ${amt(f5)}`;
+  const f = fut == null ? '' : `外資在台指期的${fut < 0 ? '空單比多單多' : '多單比空單多'} ${n(Math.abs(fut))} 口${old == null || Math.abs(fut - old) < 2000 ? '' : fut < old ? '，這 5 天又往看跌的方向加' : '，這 5 天往看漲的方向移'}。`;
+  return { head, text: `${both}，投信${side(t5)}超 ${amt(t5)}。${f}`, tone: f5 < 0 && fut < 0 ? '外資現貨和期貨同時偏空，先把持股比例顧好。' : f5 > 0 && fut > 0 ? '外資現貨和期貨同時偏多。' : '' };
+}
 
 export default async function (box) {
-  const m = await load('market'), F = m.flows, last = F.inst.at(-1), K = [['f1', '外資今日'], ['t1', '投信今日'], ['f5', '外資 5 日'], ['t5', '投信 5 日'], ['fs', '外資連買賣天數'], ['ts', '投信連買賣天數']];
-  box.innerHTML = `${subnav('flow', 'inst')}<h1>大戶今天在買什麼</h1><p class="mute">資料日 ${esc(m.asOf)}。三大法人每天下午公布，本站傍晚更新。想看歷史走勢，到<a href="#i-TWII">大盤 K 線</a>把副圖換成外資、投信或期貨。</p>
-  ${last ? `<div class="kpis" style="margin-top:14px">${['外資', '投信', '自營商'].map((x, i) => `<div><small>${x}今日</small><b>${money(last[1][i])} 億</b><small>近 5 日 ${money(F.inst.slice(-5).reduce((s, r) => s + r[1][i], 0), 0)} 億</small></div>`).join('')}${F.fut.length ? `<div><small>外資台指期淨部位</small><b class="num">${n(F.fut.at(-1)[1])} 口</b><small>前一日 ${n(F.fut.at(-2)?.[1])} 口</small></div>` : ''}${F.margin.length ? `<div><small>散戶融資餘額</small><b class="num">${n(F.margin.at(-1)[1])} 億</b><small>20 日 ${pc((F.margin.at(-1)[1] / F.margin.at(-21)?.[1] - 1) * 100)}</small></div>` : ''}</div>` : '<p class="card">三大法人資料這次沒有取得。</p>'}
-  <h2>個股排行</h2><div class="chips slide" id="rk">${K.map(([k, x], i) => `<button data-k="${k}" aria-pressed="${!i}">${x}</button>`).join('')}</div><p class="mute" style="margin-top:8px">${m.instN < m.total * 0.95 ? `個股法人資料目前涵蓋 ${n(m.instN)}／${n(m.total)} 檔（追蹤名單優先，其餘分批補齊），排行以有資料的為準。` : ''}</p><div class="grid" id="rank" style="margin-top:10px"></div>
-  <h2>三大法人每日買賣超（億元）</h2><div class="chips" id="who">${['外資', '投信', '自營商'].map((x, i) => `<button data-i="${i}" aria-pressed="${!i}">${x}</button>`).join('')}</div><div class="card" style="margin-top:10px"><div id="inst"></div></div>
-  <div class="grid"><section><h2>外資台指期淨部位（口）</h2><div class="card"><div id="fut"></div><small>負數代表空單比多單多。看的是變化方向：快速往下代表避險或看跌。</small></div></section><section><h2>散戶融資餘額（億元）</h2><div class="card"><div id="mar"></div><small>借錢買股票的總額。指數跌、融資卻增加時要小心。</small></div></section></div>`;
+  const m = await load('market'), F = m.flows, last = F.inst.at(-1), G = gist(F), sum = (i, k) => F.inst.slice(-k).reduce((s, r) => s + r[1][i], 0);
+  box.innerHTML = `${subnav('flow', 'inst')}<h1>三大法人今天買什麼</h1>
+  ${last ? `<div class="card" style="margin-top:14px">${say(G.head)}<p>${G.text}${G.tone}</p>${how('外資是國外的基金和券商，投信是國內的基金公司，自營商是券商自己的錢。證交所和櫃買中心下午公布，隔天可能再修正，所以和新聞寫的數字會差一點。法人買超不等於隔天會漲，要和趨勢、停損一起看。', '這些數字怎麼看')}</div>
+  <div class="kpis" style="margin-top:12px">${WHO.map((x, i) => `<div><small>${x}　${md(last[0])}</small><b>${money(last[1][i], 1)} 億</b><small>近 5 日 ${money(sum(i, 5), 0)} 億</small></div>`).join('')}${F.fut.length ? `<div><small>外資台指期淨部位</small><b class="num">${n(F.fut.at(-1)[1])} 口</b><small>前一日 ${n(F.fut.at(-2)?.[1])} 口</small></div>` : ''}${F.margin.length ? `<div><small>散戶融資餘額</small><b class="num">${n(F.margin.at(-1)[1])} 億</b><small>20 日 ${pc((F.margin.at(-1)[1] / F.margin.at(-21)?.[1] - 1) * 100)}</small></div>` : ''}</div>` : '<p class="card">三大法人資料這次沒有取得。</p>'}
+  <h2>今天買賣最多的股票</h2><div class="chips" id="rk"><button data-k="f" aria-pressed="true">外資</button><button data-k="t" aria-pressed="false">投信</button></div><div class="grid" id="rank" style="margin-top:10px"></div>${m.instN < m.total * 0.95 ? `<small>個股法人資料目前涵蓋 ${n(m.instN)}／${n(m.total)} 檔，其餘分批補齊。</small>` : ''}
+  <h2>每天買賣超（億元）</h2><div class="chips" id="who">${WHO.map((x, i) => `<button data-i="${i}" aria-pressed="${!i}">${x}</button>`).join('')}</div><div class="card" style="margin-top:10px"><div id="inst"></div></div>
+  <div class="grid"><section><h2>外資台指期淨部位（口）</h2><div class="card"><div id="fut"></div><small>負數代表空單比多單多。看的是變化方向：快速往下代表避險或看跌。</small></div></section><section><h2>散戶融資餘額（億元）</h2><div class="card"><div id="mar"></div><small>借錢買股票的總額。指數跌、融資卻增加時要小心。</small></div></section></div>
+  <p class="mute" style="margin-top:12px">想和指數一起看，到<a href="#i-TWII">大盤 K 線</a>把副圖換成外資、投信或期貨。</p>`;
   const inst = i => { const e = document.createElement('div'); e.id = 'inst'; $('#inst', box).replaceWith(e); if (F.inst.length) bars(e, F.inst.map(r => [r[0], r[1][i]]), { label: '法人每日買賣超長條圖' }); }; inst(0); $$('#who button', box).forEach(b => b.onclick = () => { press(b.parentNode, b); inst(+b.dataset.i); });
   if (F.fut.length > 2) line($('#fut', box), F.fut, { label: '外資台指期淨部位折線圖' }); if (F.margin.length > 2) line($('#mar', box), F.margin, { label: '融資餘額折線圖' });
   const S = (await load('stocks')).rows.filter(r => r.ind !== 'ETF'), rank = k => {
-    const day = k === 'fs' || k === 'ts', key = day ? r => r[k] * 1e4 + Math.min(9999, r.amt) * Math.sign(r[k]) : r => r[k], v = S.filter(r => r[k] != null && (!day || r.amt >= 0.5)).sort((a, b) => key(b) - key(a)), val = r => day ? `<b class="num ${r[k] > 0 ? 'up' : 'dn'}">連 ${Math.abs(r[k])} 日</b>` : `${money(r[k])} 億`;
-    const T = (h, a) => `<div class="card"><h3>${h}</h3><table><tbody>${a.map(r => `<tr data-go="${go(r.id)}"><td><a href="${go(r.id)}"><b>${esc(r.name)}</b> <small>${esc(r.id)}</small></a></td><td>${delta(r.chg)}</td><td>${val(r)}</td></tr>`).join('')}</tbody></table></div>`; $('#rank', box).innerHTML = v.length ? T(day ? '連續買超' : '買超前 12 名', v.filter(r => r[k] > 0).slice(0, 12)) + T(day ? '連續賣超' : '賣超前 12 名', v.filter(r => r[k] < 0).slice(-12).reverse()) : '<p class="card">個股法人資料這次沒有取得。</p>';
+    const c = k + '1', v = S.filter(r => r[c]).sort((a, b) => b[c] - a[c]), T = (h, a, to) => `<div class="card"><h3>${h}</h3><table><tbody>${a.map(r => `<tr data-go="${go(r.id)}"><td><a href="${go(r.id)}"><b>${esc(r.name)}</b> <small>${esc(r.id)}</small></a></td><td>${delta(r.chg)}</td><td>${money(r[c], 1)} 億</td></tr>`).join('')}</tbody></table><p style="margin-top:10px"><a href="#rank/${to}">看完整排行，和上榜之後通常怎樣</a></p></div>`;
+    $('#rank', box).innerHTML = v.length ? T('買最多', v.filter(r => r[c] > 0).slice(0, 6), k) + T('賣最多', v.filter(r => r[c] < 0).slice(-6).reverse(), k + 'x') : '<p class="card">個股法人資料這次沒有取得。</p>';
   };
-  $('#rank', box).addEventListener('click', e => { const t = e.target.closest('table'); if (t) trail.set($$('tr', t).map(r => r.dataset.go.slice(3))); }); rank('f1'); $$('#rk button', box).forEach(b => b.onclick = () => { press(b.parentNode, b); rank(b.dataset.k); });
+  $('#rank', box).addEventListener('click', e => { const t = e.target.closest('table'); if (t) trail.set($$('tr', t).map(r => r.dataset.go.slice(3))); }); rank('f'); $$('#rk button', box).forEach(b => b.onclick = () => { press(b.parentNode, b); rank(b.dataset.k); });
 }

@@ -1,0 +1,10 @@
+// 外觀：在第一次畫出來之前就套用，避免先黑一下再變白。這支是一般的 <script>（不是模組），util.js 也呼叫它，規則只寫一次
+self.ddLook = function (s) {
+  var d = document.documentElement, day = matchMedia('(prefers-color-scheme: light)'), light = s.theme === 'light' || s.theme === 'auto' && day.matches, was = d.dataset.theme, bar = document.querySelector('meta[name="theme-color"]');
+  d.dataset.theme = light ? 'light' : 'dark'; d.dataset.color = s.color === 'us' || s.color === 'cb' ? s.color : 'tw'; d.dataset.mode = s.mode === 'easy' ? 'easy' : 'pro'; d.dataset.size = s.size === 'l' || s.size === 'xl' ? s.size : 'm';
+  if (bar) bar.content = light ? '#f4f4f6' : '#131313';
+  // 手機在白天、晚上自動切換時，圖表也要跟著換色
+  if (!self.ddLook.last) day.addEventListener('change', function () { self.ddLook(self.ddLook.last); });
+  self.ddLook.last = s; if (was && was !== d.dataset.theme) dispatchEvent(new Event('dd:look'));
+};
+(function () { var s = {}; try { s = JSON.parse(localStorage.getItem('dd.set')) || {}; } catch (e) { /* 讀不到就用預設值 */ } self.ddLook(s); })();

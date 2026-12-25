@@ -1,11 +1,13 @@
 // 盤中看盤：用自己的富果金鑰看即時價，檢查持股有沒有碰到停損。只看行情，不會下單
 import { $, esc, load, loadK, all, n, pc, cls, delta, go, store, lists, toast, trail, PACK } from '../util.js';
+import { value } from '../core/ledger.js';
+import { restDays } from '../core/dates.js';
 import { mine } from '../book.js';
 import { hasKey, join, tryKey, reset, status, liveIndex, watchPrice, tick, session, DOCS } from '../live.js';
 import { keyOk, sweep, clock, dayOf, LIMIT } from '../core/live.js';
-import { subnav, showTab } from './parts.js';
+import { subnav, showTab, listTable, nameCell, wideBtn } from './parts.js';
 
-const EVERY = 30e3;
+const EVERY = 30e3, wait = () => '—';
 export default async function (box) {
   const head = `${subnav('hold', 'live')}<h1>盤中看盤</h1>`; let off = null, dead = false;
   if (PACK) { box.innerHTML = `${head}<div class="card" style="margin-top:12px"><p>這個快照不能連到外面，所以沒有即時報價。完整版（自己電腦或自己的網站）才有。</p></div>`; return; }
@@ -22,18 +24,18 @@ export default async function (box) {
   async function show() {
     const [m, by, C, T, O] = await Promise.all([load('market'), all(), load('cal').catch(() => null), loadK('IX_TWII').catch(() => null), loadK('IX_TPEX').catch(() => null)]); if (dead) return;
     // 休市日：行事曆列的，加上最後交易日到下一個交易日之間
-    const rest = (C?.events || []).filter(e => e[1] === 'hol').map(e => e[0]), ses = () => { const d = dayOf(Date.now()); return m.nextOpen && d > m.asOf && d < m.nextOpen ? 'shut' : session(Date.now(), rest); };
+    const rest = [...restDays(C?.events)], ses = () => { const d = dayOf(Date.now()); return m.nextOpen && d > m.asOf && d < m.nextOpen ? 'shut' : session(Date.now(), rest); };
     const hold = mine.calc().hold.filter(h => /^\d/.test(h.id)), ids = [...new Set([...hold.map(h => h.id), ...lists.ids().filter(i => /^\d/.test(i))])].slice(0, 60), H = Object.fromEntries(hold.map(h => [h.id, h])), Q = {}; trail.set(ids);
     box.innerHTML = `${head}<p class="row between" style="margin-top:6px"><span id="st" role="status"></span><span class="row" style="gap:8px"><button id="nt" hidden>允許跳出通知</button><button id="re" hidden>重新連線</button></span></p>
     <div class="card row lvi" id="ix" style="margin-top:10px"></div><div id="sum"></div>
-    ${ids.length ? `<div class="card scroll" style="margin-top:12px"><table><thead><tr><th>股票</th><th>現價</th><th>今天</th><th>離停損</th><th>損益</th><th>時間</th></tr></thead><tbody>${ids.map(id => `<tr data-go="${go(id)}" id="q-${esc(id)}"><td><a href="${go(id)}"><b>${esc(by[id]?.name || id)}</b><br><small>${esc(id)}${H[id] ? '・持股' : ''}</small></a></td>${'<td class="num">—</td>'.repeat(5)}</tr>`).join('')}</tbody></table></div>` : `<div class="card" style="margin-top:12px"><p>還沒有持股或自選股。先到<a href="#hold">我的持股</a>記一筆，或在個股頁按「加入自選」。</p></div>`}
+    ${ids.length ? `<div class="head"><h2>持股和自選</h2>${wideBtn()}</div><div id="ql">${listTable({ first: r => nameCell(r, H[r.id] ? ' <span class="tag">持有</span>' : ''), cols: [['p', '現價', wait, null, 'a x'], ['chg', '今天', wait, null, 'b x'], ['room', '離停損', wait, null, 'c x'], ['pnl', '損益', r => H[r.id] ? '—' : '', null, 'c x'], ['at', '時間', wait, null, 'c x']], rows: ids.map(id => ({ id, name: by[id]?.name || id, w: by[id]?.w || '' })), href: r => go(r.id) })}</div>` : `<div class="card" style="margin-top:12px"><p>還沒有持股或自選股。先到<a href="#hold">我的持股</a>記一筆，或在個股頁按「加入自選」。</p></div>`}
     <div class="card" style="margin-top:12px"><h2 style="margin-top:0">盤中碰到停損怎麼辦</h2><p>先不要慌，也不要攤平。規則看的是收盤價：收盤還在停損價以下，就照計畫賣出。如果只是盤中刺一下又拉回來，不用動作。</p><small>股票一秒會跳好幾次，一直盯著看容易做錯決定。開盤和收盤前各看一次就夠了。</small></div>
     <details><summary>金鑰與連線</summary><div class="card"><p>行情來自富果，用你自己的金鑰連線，只在這個瀏覽器顯示。${ids.length > LIMIT - 2 ? `免費方案一次只能看 ${LIMIT} 個項目，所以名單每 30 秒輪流更新一次。` : ''}均線和爆量的提醒要等收盤資料才會檢查。下單前以券商報價為準。</p><p style="margin-top:10px"><button id="rm">移除金鑰</button></p></div></details>`;
     showTab(box); const st = $('#st', box), J = join(f => { st.innerHTML = `${status(f)}${f.state === 'on' && ses() === 'shut' ? '，現在不是交易時間，顯示最後一次的價格' : ''}`; $('#re', box).hidden = !['gone', 'busy'].includes(f.state); if (f.state === 'on') run(); }), stopIx = liveIndex($('#ix', box), { TWII: T?.bars, TPEX: O?.bars });
     let busy = false, last = 0, timer = 0, keep = null;
     function draw(q) {
-      Q[q.id] = q; watchPrice(q, by[q.id]?.name || q.id); const r = document.getElementById('q-' + q.id); if (!r || !box.contains(r)) return; const p = q.p ?? q.trial, chg = q.ref ? (p / q.ref - 1) * 100 : null, stop = mine.memo(q.id).stop, room = stop && q.p ? (q.p / stop - 1) * 100 : null, h = H[q.id], old = q.day && q.day < dayOf(Date.now()), c = r.cells;
-      c[1].className = `num ${cls(chg)}`; c[1].innerHTML = `<b>${tick(p)}</b>${q.p == null ? '<br><small>試撮</small>' : q.up ? '<br><small>漲停</small>' : q.dn ? '<br><small>跌停</small>' : ''}`; c[2].innerHTML = delta(chg); c[3].innerHTML = room == null ? '<small>沒設</small>' : room <= 0 ? `<b class="critical">低於 ${tick(stop)}</b>` : `${n(room, 1)}%`; c[4].innerHTML = h && q.p ? `<span class="num ${cls(q.p - h.cost)}">${pc((q.p / h.cost - 1) * 100)}</span>` : ''; c[5].innerHTML = `<small>${old ? esc(q.day.slice(5).replace('-', '/')) : q.at ? clock(q.at).slice(0, 5) : ''}</small>`;
+      Q[q.id] = q; watchPrice(q, by[q.id]?.name || q.id); const r = $('#ql tbody', box)?.rows[ids.indexOf(q.id)]; if (!r) return; const p = q.p ?? q.trial, chg = q.ref ? (p / q.ref - 1) * 100 : null, stop = mine.memo(q.id).stop, room = stop && q.p ? (1 - stop / q.p) * 100 : null, h = H[q.id], own1 = h && q.p ? value([h], { [q.id]: { c: q.p } }, { fees: mine.fees() })[0] : null, old = q.day && q.day < dayOf(Date.now()), c = r.cells;
+      c[1].className = `num a x ${cls(chg)}`; c[1].innerHTML = `<b>${tick(p)}</b>${q.p == null ? '<br><small>試撮</small>' : q.up ? '<br><small>漲停</small>' : q.dn ? '<br><small>跌停</small>' : ''}`; c[2].innerHTML = delta(chg); c[3].innerHTML = room == null ? '<small>沒設</small>' : room <= 0 ? `<b class="critical">低於 ${tick(stop)}</b>` : `${n(room, 1)}%`; if (own1) c[4].innerHTML = `<span class="num ${cls(own1.pnl)}">${pc(own1.pnlPct)}</span>`; c[5].innerHTML = `<small>${old ? esc(q.day.slice(5).replace('-', '/')) : q.at ? clock(q.at).slice(0, 5) : ''}</small>`;
       const own = hold.filter(x => Q[x.id]?.p), v = own.reduce((s, x) => s + Q[x.id].p * x.shares, 0), day = own.reduce((s, x) => s + (Q[x.id].ref ? (Q[x.id].p - Q[x.id].ref) * x.shares : 0), 0), bad = own.filter(x => mine.memo(x.id).stop >= Q[x.id].p);
       $('#sum', box).innerHTML = own.length ? `<div class="kpis" style="margin-top:12px"><div><small>台股持股現值${own.length < hold.length ? `（${own.length}／${hold.length} 檔）` : ''}</small><b class="num">${n(v)}</b></div><div><small>今天</small><b class="num ${cls(day)}">${day > 0 ? '+' : ''}${n(day)}</b></div><div><small>低於停損價</small><b class="num ${bad.length ? 'critical' : ''}">${bad.length} 檔</b></div></div>` : '';
     }

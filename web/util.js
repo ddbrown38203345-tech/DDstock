@@ -1,5 +1,5 @@
 // 共用：格式化、資料讀取、本機儲存、自選清單
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 import { unpack, alignChip } from './core/kbars.js';
 import { LOCKED, open } from './lock.js';
 import { ID } from './core/backup.js';
@@ -7,6 +7,7 @@ import * as A from './core/alarm.js';
 import { syncable } from './core/merge.js';
 import { fmURL, parseInstStock, parseMarginHist, parseRevHist, parseFinHist, withRev } from './core/finmind.js';
 import { parseStockNews } from './core/news.js';
+import { CHIP } from './core/stock.js';
 
 export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -21,11 +22,18 @@ export const delta = (v, d = 2) => v == null ? '—' : `<span class="num ${cls(v
 export const money = (v, d = 1) => v == null ? '—' : `<span class="num ${cls(v)}">${v > 0 ? '+' : ''}${n(v, d)}</span>`;
 // 大數字縮寫：12,345 → 1.2 萬
 export const short = v => { if (v == null || !Number.isFinite(v)) return '—'; const a = Math.abs(v); return a >= 1e8 ? n(v / 1e8, a >= 1e10 ? 0 : 1) + '億' : a >= 1e5 ? n(v / 1e4, a >= 1e6 ? 0 : 1) + '萬' : n(v, a >= 1000 ? 0 : a >= 100 ? 0 : a >= 10 ? 1 : 2); };
+// 台灣日期：早上 8 點以前，世界時還是前一天
+export const twDay = (t = Date.now()) => new Date(t + 288e5).toISOString().slice(0, 10);
 export const md = d => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
-export const ACT = { buy: '可分批', hold: '續抱／等回檔', watch: '觀察', avoid: '避開' };
-export const ACT_TIP = { buy: '條件不錯，可以分批買', hold: '已持有可以續抱，還沒買的等回檔', watch: '還看不出方向，先觀察', avoid: '趨勢向下或風險高，先不要買' };
-// 表格裡空間小，用短的說法
-export const act = (a, small) => a ? `<span class="tag ${esc(a)}"${small ? ` title="${ACT_TIP[a] || ''}"` : ''}>${small && a === 'hold' ? '續抱' : ACT[a] || ''}</span>` : '';
+// 燈號：給還沒買的人看的說法。已經買的在持股頁，只用「續抱、減碼、出場」
+export const ACT = { buy: '可分批', hold: '等回檔', watch: '觀察', hot: '別追', avoid: '避開' };
+export const ACT_TIP = { buy: '條件不錯，可以分批買', hold: '趨勢向上，但離月線有段距離：想買等回檔，已經持有的續抱', watch: '還看不出方向，或有條件沒通過，先觀察', hot: '漲太急，不要追；已經持有的用移動停利保護', avoid: '趨勢向下或風險高，先不要買' };
+export const RANK = { buy: 5, hold: 4, hot: 3, watch: 2, avoid: 1 };
+export const act = a => ACT[a] ? `<span class="tag ${a}" title="${ACT_TIP[a]}">${ACT[a]}</span>` : '';
+// 籌碼一句話：近 5 天外資加投信買賣超占成交量的比例
+export const chipWord = v => v == null || !CHIP[v] ? '' : `<span class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}" title="近 5 天外資加投信的買賣超占成交量">${CHIP[v]}</span>`;
+// 台積電 ADR 有完整的個股頁，指數那一頁就不重複
+export const ixHref = k => k === 'TSM' ? '#s-us-TSM' : `#i-${k}`;
 // 代號可能來自使用者還原的備份，不合格式就不做成連結
 export const go = id => !ID.test(id) ? '#home' : /^\d/.test(id) ? `#s-${id}` : `#s-us-${id}`;
 export const fileOf = id => (/^\d/.test(id) ? '' : 'US_') + id;
@@ -51,19 +59,21 @@ export const all = async () => { const [a, b] = await Promise.all([load('stocks'
 // ── 只存在這個瀏覽器的資料 ──
 // 瀏覽器不給存的時候（例如某些無痕模式），先放在記憶體，關掉頁面就沒了；KEPT 會是 false，頁面上方會提醒
 const LS = (() => { try { localStorage.setItem('dd._', '1'); localStorage.removeItem('dd._'); return localStorage; } catch { return null; } })(), mem = new Map();
-export const KEPT = !!LS;
+export const KEPT = !!LS; const heard = new Set();
 export const store = {
   get(k, d) { try { return JSON.parse(LS ? LS.getItem('dd.' + k) : mem.get('dd.' + k)) ?? d; } catch { return d; } },
   // raw：只寫入，不算使用者的修改（同步寫回時用）
   raw(k, v) { try { const s = JSON.stringify(v); if (LS) LS.setItem('dd.' + k, s); else mem.set('dd.' + k, s); return true; } catch { return false; } },
   // set：內容真的有變才寫，並記下修改時間，登入時會自動同步
-  set(k, v) { if (JSON.stringify(v) === JSON.stringify(this.get(k, null))) return true; if (!this.raw(k, v)) return false; if (syncable(k)) { this.raw('tm', { ...this.get('tm', {}), [k]: Date.now() }); this.saved?.(k); } return true; },
+  set(k, v) { if (JSON.stringify(v) === JSON.stringify(this.get(k, null))) return true; if (!this.raw(k, v)) return false; if (syncable(k)) { this.raw('tm', { ...this.get('tm', {}), [k]: Date.now() }); for (const f of heard) f(k); } return true; },
   del(k) { if (LS) try { LS.removeItem('dd.' + k); } catch { /* 無法存取時略過 */ } else mem.delete('dd.' + k); },
   keys() { return (LS ? Object.keys(LS) : [...mem.keys()]).filter(k => k.startsWith('dd.')).map(k => k.slice(3)); },
-  saved: null,
+  // 使用者改了什麼就通知（雲端同步、手機推播用）
+  on(f) { heard.add(f); },
 };
-export const settings = () => ({ color: 'tw', fm: true, mode: 'pro', ...store.get('set', {}) });
-export function applySettings() { const s = settings(), d = document.documentElement.dataset; d.color = s.color; d.mode = s.mode === 'easy' ? 'easy' : 'pro'; }
+export const settings = () => ({ color: 'tw', fm: true, mode: 'pro', theme: 'dark', size: 'm', ...store.get('set', {}) });
+// 顏色、深淺、字級、簡易或專業都是換 <html> 上的標記，規則在 look.js
+export const applySettings = () => self.ddLook?.(settings());
 
 // 自選分成幾個群組。舊版只有一個清單，第一次讀取時自動搬過來
 export const lists = {
@@ -102,6 +112,8 @@ export const chipLive = async (id, bars, asOf, sp) => { const r = await day('c',
 export const finLive = (id, asOf) => day('f', id, asOf, async () => { const [a, b] = await Promise.all([fm('TaiwanStockMonthRevenue', id, ago(asOf, 1900)), fm('TaiwanStockFinancialStatements', id, ago(asOf, 2000))]), yi = v => v == null ? null : Math.round(v / 1e6) / 100; const rev = parseRevHist(a); return { rev: rev.map(r => [r[0], yi(r[1])]), fin: withRev(parseFinHist(b), rev).map(r => [r[0], ...r.slice(1, 5).map(yi), r[5]]) }; });
 
 // ── 小工具 ──
-let timer; export function toast(t) { $('#toast')?.remove(); clearTimeout(timer); const e = document.createElement('div'); e.id = 'toast'; e.setAttribute('role', 'status'); e.textContent = t; document.body.append(e); timer = setTimeout(() => e.remove(), 3200); }
+// undo：[按鈕文字, 函式]，剛剛那一步可以復原
+let timer; export const hush = () => { $('#toast')?.remove(); clearTimeout(timer); };
+export function toast(t, undo = null) { hush(); const e = document.createElement('div'); e.id = 'toast'; e.setAttribute('role', 'status'); e.textContent = t; if (undo) { const b = document.createElement('button'); b.type = 'button'; b.textContent = undo[0]; b.onclick = () => { hush(); undo[1](); }; e.append(b); } document.body.append(e); timer = setTimeout(() => e.remove(), undo ? 6000 : 3200); }
 export async function copy(t, ok = '已複製') { try { await navigator.clipboard.writeText(t); toast(ok); } catch { toast('瀏覽器不允許複製，請長按文字自行選取'); } }
 export const press = (g, b) => $$('button', g).forEach(x => x.setAttribute('aria-pressed', x === b));

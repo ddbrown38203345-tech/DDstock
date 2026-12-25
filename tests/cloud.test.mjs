@@ -49,9 +49,17 @@ test('第一台上傳、第二台下載；沒有修改時不重傳', async () =>
   const C = cloud(), A = device(), B = device(); A.set('tx', [buy('aaaa1')]); A.set('rules', { one: 15 }); A.raw('auth', { rt: '秘密' }); assert.equal((await go(C, A)).state, 'ok'); assert.ok(!C.text.includes('秘密')); const r = await go(C, B); assert.deepEqual(r.down.sort(), ['rules', 'tx']); assert.deepEqual(B.get('tx'), A.get('tx')); assert.equal(C.writes, 1); await go(C, A); await go(C, B); assert.equal(C.writes, 1);
 });
 test('第一次連結時兩邊都有資料：先問，再照選擇做', async () => {
-  const make = async () => { const C = cloud(), A = device(), B = device(); A.set('tx', [buy('aaaa1')]); await go(C, A); B.set('tx', [buy('bbbb1')]); B.set('cap', 5); return { C, B }; };
+  const make = async () => { const C = cloud(), A = device(), B = device(); A.set('tx', [buy('aaaa1')]); await go(C, A); B.set('tx', [buy('bbbb1', { p: 101 })]); B.set('cap', 5); return { C, B }; };
   let { C, B } = await make(), r = await go(C, B); assert.equal(r.state, 'ask'); assert.equal(r.here.tx, 1); assert.equal(C.writes, 1); assert.equal(B.get('sync'), undefined); await go(C, B, 'both'); assert.deepEqual(B.get('tx').map(t => t.i), ['aaaa1', 'bbbb1']);
   ({ C, B } = await make()); await go(C, B, 'cloud'); assert.deepEqual(B.get('tx').map(t => t.i), ['aaaa1']); assert.equal(B.get('cap'), undefined); assert.equal(C.writes, 1); ({ C, B } = await make()); await go(C, B, 'here'); assert.deepEqual(JSON.parse(C.text).data.tx.map(t => t.i), ['bbbb1']);
+});
+test('同一筆買賣兩台都記過：會先問；選「合併」只留一份，選「全部留」就兩筆都在', async () => {
+  const make = async (...b) => { const C = cloud(), A = device(), B = device(); A.set('tx', [buy('aaaa1'), buy('aaaa2', { p: 90 })]); await go(C, A); B.set('tx', b); return { C, A, B }; };
+  let { C, B } = await make(buy('bbbb1'), buy('bbbb2', { p: 95 })), r = await go(C, B); assert.deepEqual([r.state, r.twin], ['ask', 1]); await go(C, B, 'both'); assert.deepEqual(B.get('tx').map(t => t.i), ['aaaa1', 'aaaa2', 'bbbb2']); assert.deepEqual(JSON.parse(C.text).data.tx.map(t => t.i), ['aaaa1', 'aaaa2', 'bbbb2']);
+  ({ C, B } = await make(buy('bbbb1'))); await go(C, B, 'both'); assert.deepEqual(B.get('tx').map(t => t.i), ['aaaa1', 'aaaa2']);
+  ({ C, B } = await make(buy('bbbb1'))); await go(C, B, 'all'); assert.deepEqual(B.get('tx').map(t => t.i), ['aaaa1', 'aaaa2', 'bbbb1']);
+  ({ C, B } = await make(buy('bbbb1', { p: 101 }))); r = await syncOnce({ store: B, P: C.P, uid: 'U1', auto: true }); assert.equal(r.state, 'ok', '私人快照版沒有重複就直接合併'); assert.equal(B.get('tx').length, 3);
+  ({ C, B } = await make(buy('bbbb1'))); assert.equal((await syncOnce({ store: B, P: C.P, uid: 'U1', auto: true })).state, 'ask', '有重複就算是自動合併也要先問');
 });
 test('兩台同時上傳：後到的重新合併，不會蓋掉前一台', async () => { const C = cloud(), A = device(), B = device(); await go(C, A); await go(C, B); A.set('tx', [buy('aaaa1')]); B.set('tx', [buy('bbbb1')]); C.hook = () => go(C, B); await go(C, A); assert.deepEqual(JSON.parse(C.text).data.tx.map(t => t.i), ['aaaa1', 'bbbb1']); });
 test('上傳途中又改了東西：新的修改不會被寫回的內容蓋掉', async () => { const C = cloud(), A = device(); A.set('tx', [buy('aaaa1')]); A.set('wls', { cur: 0, g: [{ n: '甲', ids: ['2330', '2317'] }] }); await go(C, A); A.set('tx', [...A.get('tx'), buy('aaaa2')]); C.hook = () => { A.set('tx', [...A.get('tx'), buy('aaaa3')]); A.set('wls', { cur: 0, g: [{ n: '甲', ids: ['2330'] }] }); }; const r = await go(C, A); assert.ok(r.more); assert.deepEqual(A.get('tx').map(t => t.i), ['aaaa1', 'aaaa2', 'aaaa3']); assert.deepEqual(A.get('wls').g[0].ids, ['2330']); await go(C, A); assert.deepEqual(count(JSON.parse(C.text).data), { ...count({}), tx: 3, watch: 1 }); });

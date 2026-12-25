@@ -1,17 +1,20 @@
 // 持股帳本：由一筆一筆的紀錄算出持股、平均成本、已實現損益與股利。只做紀錄，不會下單。純函式，瀏覽器與測試共用。
 // 一筆紀錄：{ i 編號, t 種類, id 股票代號, d 日期, q 股數, p 每股價格, fee 手續費, tax 交易稅, n 備註, u 最後修改時間, x 已刪除 }
-import { asNow } from './kbars.js';
+import { asNow, later } from './kbars.js';
 export const TYPES = { buy: '買進', sell: '賣出', div: '現金股利', stk: '配股', split: '分割／減資' };
-export const FEES = { rate: 0.1425, off: 1, min: 20 };
+// us：美股手續費（%），每家券商不同，由使用者自己填
+export const FEES = { rate: 0.1425, off: 1, min: 20, us: 0 };
 export const isUS = id => !/^\d/.test(id), isETF = id => /^00/.test(id);
 const DAY = 864e5, gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY), rank = { split: 0, stk: 1, buy: 2, sell: 3, div: 4 };
 
 // 證券交易稅率（%）：股票 0.3、ETF 0.1；債券 ETF 停徵（主動式債券 ETF 從 2027 年起），美股沒有
 export const taxRate = (id, d = '') => isUS(id) ? 0 : !isETF(id) ? 0.3 : /B$/.test(id) || (/D$/.test(id) && d >= '2027-01-01') ? 0 : 0.1;
+// 小數運算會差一點點（例如 284.9999999），先補回來再捨去
+const whole = v => Math.floor(v + 1e-6);
 // 沒有自己填時，用費率估手續費與交易稅
 export function feeOf({ t, id, q, p, d }, s = {}) {
-  const f = { ...FEES, ...s }, amt = q * p; if (!(amt > 0) || isUS(id) || !['buy', 'sell'].includes(t)) return { fee: 0, tax: 0 };
-  return { fee: Math.max(f.min, Math.floor(amt * f.rate / 100 * f.off)), tax: t === 'sell' ? Math.floor(amt * taxRate(id, d) / 100) : 0 };
+  const f = { ...FEES, ...s }, amt = q * p; if (!(amt > 0) || !['buy', 'sell'].includes(t)) return { fee: 0, tax: 0 }; if (isUS(id)) return { fee: Math.round(amt * f.us) / 100, tax: 0 };
+  return { fee: Math.max(f.min, whole(amt * f.rate / 100 * f.off)), tax: t === 'sell' ? whole(amt * taxRate(id, d) / 100) : 0 };
 }
 export const newId = (now = Date.now()) => now.toString(36).padStart(9, '0') + Math.random().toString(36).slice(2, 6).padEnd(4, '0');
 // 沒有刪除的紀錄，照日期排；同一天依「分割、配股、買、賣、股利」，再依輸入順序
@@ -26,16 +29,25 @@ export function book(tx, until = '9999') {
     else if (t.t === 'sell') {
       if (q > h.shares + 1e-6) bad.push({ i: t.i, id: t.id, d: t.d, have: h.shares, q }); const k = Math.min(q, h.shares); if (!(k > 0)) continue;
       const avg = h.amt / h.shares, base = avg * k, pnl = k * p - fee - tax - base; closed.push({ i: t.i, id: t.id, d: t.d, q: k, p, cost: avg, pnl, pct: base ? pnl / base * 100 : 0, days: gap(h.first, t.d) });
-      h.real += pnl; h.shares -= k; h.amt -= base; if (h.shares < 1e-6) { h.shares = 0; h.amt = 0; h.first = null; h.buys = []; }
+      h.real += pnl; h.shares -= k; h.amt -= base; if (h.shares < 1e-6) { closed.at(-1).end = true; h.shares = 0; h.amt = 0; h.first = null; h.buys = []; }
     } else if (t.t === 'div') { const a = q * p - fee - tax; h.div += a; divs.push({ i: t.i, id: t.id, d: t.d, a }); }
     else if (t.t === 'stk') h.shares += h.shares > 0 ? q : 0;
     else if (t.t === 'split' && q > 0) { h.shares = Math.floor(h.shares * q + 1e-6); h.buys = h.buys.map(([d, n, c]) => [d, n * q, c / q]); }
   }
   return { hold: Object.values(P).filter(h => h.shares > 0).map(h => ({ ...h, cost: h.amt / h.shares })), closed, divs, bad };
 }
-// 用現價替每檔估值。price[id] = { c 收盤, chg 今日漲跌 % }；fx：美元換台幣
-export function value(hold, price, { fx = 1, fees } = {}) {
-  return hold.map(h => { const r = price[h.id], c = r?.c ?? h.cost, k = isUS(h.id) ? fx : 1, v = h.shares * c, f = feeOf({ t: 'sell', id: h.id, q: h.shares, p: c, d: '9999' }, fees), pnl = v - f.fee - f.tax - h.amt; return { ...h, price: c, known: !!r, k, value: v * k, paid: h.amt * k, pnl: pnl * k, pnlPct: h.amt ? pnl / h.amt * 100 : 0, today: r?.chg == null ? 0 : v * k * r.chg / (100 + r.chg), chg: r?.chg ?? null, gain: (pnl + h.div) * k }; });
+// 最近一個交易日賺賠多少（各股自己的幣別）：前一天就有的算「收盤 − 昨收」，當天買的算「收盤 − 買進價」，當天賣的算「賣出價 − 昨收」；資料日之後的買賣還不算
+export function dayGain(tx, price, asOf) {
+  const T = live(tx), out = {};
+  for (const id of new Set(T.map(t => t.id))) {
+    const r = price[id], d = r?.asOf || asOf; if (r?.c == null || r.pv == null) continue; const L = T.filter(t => t.id === id), had = book(L.filter(t => t.d < d || t.d === d && t.t === 'split')).hold[0]?.shares || 0; let v = had * (r.c - r.pv), any = had > 0;
+    for (const t of L) if (t.d === d) { const k = +t.q * (r.c - t.p); if (t.t === 'buy') { v += k; any = true; } else if (t.t === 'sell') v -= k; } if (any) out[id] = v;
+  }
+  return out;
+}
+// 用現價替每檔估值。price[id] = { c 收盤, chg 今日漲跌 %, pv 昨收 }；fx：美元換台幣；gain：dayGain 的結果
+export function value(hold, price, { fx = 1, fees, gain = {} } = {}) {
+  return hold.map(h => { const r = price[h.id], c = r?.c ?? h.cost, k = isUS(h.id) ? fx : 1, v = h.shares * c, f = feeOf({ t: 'sell', id: h.id, q: h.shares, p: c, d: '9999' }, fees), pnl = v - f.fee - f.tax - h.amt; return { ...h, price: c, known: !!r, k, value: v * k, paid: h.amt * k, pnl: pnl * k, pnlPct: h.amt ? pnl / h.amt * 100 : 0, today: (gain[h.id] || 0) * k, chg: r?.chg ?? null, gain: (pnl + h.div) * k }; });
 }
 // 買進以來最多曾經賺幾 %、現在剩幾 %（含息）。bars：未還原 K 線；factor：還原係數；sp：分割與減資
 export function peak(h, bars, factor, sp = []) {
@@ -49,11 +61,18 @@ export function stats(closed) {
   const w = closed.filter(c => c.pnl > 0), l = closed.filter(c => c.pnl <= 0), avg = (a, k) => a.length ? a.reduce((s, x) => s + x[k], 0) / a.length : null, sum = a => a.reduce((s, x) => s + x.pnl, 0);
   return { n: closed.length, win: closed.length ? w.length / closed.length : null, gain: avg(w, 'pct'), loss: avg(l, 'pct'), pf: l.length && sum(l) ? sum(w) / -sum(l) : null, exp: avg(closed, 'pct'), dw: avg(w, 'days'), dl: avg(l, 'days'), worst: closed.length ? closed.reduce((a, b) => a.pct < b.pct ? a : b) : null, total: sum(closed) };
 }
+// 成交價和那天的股價對不起來（日期或價格可能填錯）：回傳那天的最低與最高，正常就回 null。分割前的原價、換算後的價格都接受
+export function offDay(K, d, p, room = 0.03) {
+  const b = K?.bars?.find(x => x[0] >= d); if (!b || gap(d, b[0]) > 6 || !(p > 0)) return null; const k = later(K.sp, b[0]), ok = (lo, hi) => p >= lo * (1 - room) && p <= hi * (1 + room);
+  return ok(b[3], b[2]) || ok(b[3] / k, b[2] / k) ? null : { d: b[0], lo: b[3] / k, hi: b[2] / k };
+}
 // 漏記的股利、配股與分割：前一天還持有、卻沒有對應紀錄。divs[id] = [[除息日, 每股現金, 每股配股, 殖利率, 換算成現在每股的倍數], …]；K[id] = { bars, sp }
 export function missing(tx, divs, asOf, skip = [], K = {}) {
+  // 1 拆 4 用參考價回推會變成 4.0002，靠近整數就用整數
+  const even = q => { const near = v => Math.abs(v / Math.round(v) - 1) < 0.004; return q >= 1.5 && near(q) ? Math.round(q) : q < 0.7 && near(1 / q) ? +(1 / Math.round(1 / q)).toFixed(6) : +q.toFixed(6); };
   const T = live(tx), out = [], no = new Set(skip), ids = new Set(T.filter(t => t.t === 'buy').map(t => t.id)), held = (id, d) => { const b = T.filter(t => t.id === id && t.d < d); return b.length ? book(b).hold[0] : null; }, old = (h, id) => h.buys.some(([d, , p]) => asNow(K[id], d, p) !== 1);
   // 分割前買的、價格也是分割前的，卻沒有記分割：股數和損益會差好幾倍，排最前面
-  for (const id of ids) for (const [d, m] of K[id]?.sp || []) { if (d > asOf || no.has(`${id}|${d}`) || T.some(x => x.id === id && x.t === 'split' && Math.abs(gap(d, x.d)) <= 40)) continue; const h = held(id, d); if (h?.shares > 0 && old(h, id)) out.push({ t: 'split', id, d, q: +(1 / m).toFixed(6), p: 0 }); }
+  for (const id of ids) for (const [d, m] of K[id]?.sp || []) { if (d > asOf || no.has(`${id}|${d}`) || T.some(x => x.id === id && x.t === 'split' && Math.abs(gap(d, x.d)) <= 40)) continue; const h = held(id, d); if (h?.shares > 0 && old(h, id)) out.push({ t: 'split', id, d, q: even(1 / m), p: 0 }); }
   for (const id of ids) for (const [d, pay, stk, , now = 1] of divs[id] || []) {
     if (d > asOf || no.has(`${id}|${d}`)) continue; const h = held(id, d), have = h?.shares || 0; if (!(have > 0)) continue;
     // 股數已經用分割後的記，分割前的配息也要換算成現在的每股金額
@@ -62,11 +81,13 @@ export function missing(tx, divs, asOf, skip = [], K = {}) {
   }
   return out.sort((a, b) => (b.t === 'split') - (a.t === 'split') || (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));
 }
+// 用逗號隔開的一行：「鴻海,1000,180.5」「2330,1,000,1,850」都看得懂。三位數一組的接在前一個數字後面；接完不夠兩個數字時就不接
+function commas(s) { const c = s.split(/[,，、]/).map(x => x.trim()), out = []; for (const x of c.slice(1)) { if (/^\d{3}(\.\d+)?$/.test(x) && /^\d{1,3}(,\d{3})*$/.test(out.at(-1) || '')) out[out.length - 1] += ',' + x; else out.push(x); } return [c[0], ...(out.length > 1 ? out : c.slice(1)).map(x => x.replace(/,/g, ''))].filter(Boolean); }
 // 一次貼上多檔：每行「代號或名稱 股數 平均成本」，用空白、逗號或 Tab 隔開；「3張」會換成 3000 股
 export function parsePaste(text, find) {
   const ok = [], bad = [];
   for (const raw of String(text).split(/\n/)) {
-    const s = raw.trim(); if (!s) continue; const c = s.replace(/(\d),(?=\d{3}(\D|$))/g, '$1').split(/[\s,，、\t]+/).filter(Boolean), r = find(c[0]), rest = r && !/^\d/.test(c[1] || '') && c.length > 3 ? c.slice(2) : c.slice(1), lot = /張$/.test(rest[0] || ''), q = parseFloat(rest[0]) * (lot ? 1000 : 1), p = parseFloat(rest[1]);
+    const s = raw.trim(); if (!s) continue; const c = /\s/.test(s) ? s.replace(/(\d),(?=\d{3}(\D|$))/g, '$1').split(/[\s,，、\t]+/).filter(Boolean) : commas(s), r = find(c[0]), rest = r && !/^\d/.test(c[1] || '') && c.length > 3 ? c.slice(2) : c.slice(1), lot = /張$/.test(rest[0] || ''), q = parseFloat(rest[0]) * (lot ? 1000 : 1), p = parseFloat(rest[1]);
     if (!r) bad.push([s, '找不到這個代號或名稱']); else if (!(q > 0) || !(p > 0)) bad.push([s, '股數或成本看不懂']); else ok.push({ id: r.id, name: r.name, q, p });
   }
   return { ok, bad };

@@ -44,4 +44,9 @@ export function decode(text) {
   if (!text) return { data: {}, t: {} }; const r = readBackup(text); if (!r.ok) throw new Error('雲端的資料格式不對，為了安全先不同步'); const t = JSON.parse(text).t || {}, data = Object.fromEntries(Object.entries(r.data).filter(([k]) => syncable(k))); if (data.wls) data.wls.cur = 0;
   return { data, t: Object.fromEntries(Object.entries(t).filter(([k, v]) => syncable(k) && Number.isFinite(+v)).map(([k, v]) => [k, Math.min(+v, Date.now() + 6e4)])) };
 }
+// 兩邊各自記過的同一筆（日期、股票、種類、股數、價格都一樣，只有編號不同）。回傳這台多出來的那幾筆的編號；同一天真的買兩筆一樣的，要兩邊都有兩筆才算
+export function twins(a = [], b = []) {
+  const k = t => [t.t, t.id, t.d, +t.q, +t.p].join('|'), A = a.filter(t => !t.x), B = b.filter(t => !t.x), ia = new Set(a.map(t => t.i)), ib = new Set(b.map(t => t.i)), left = new Map(), out = []; for (const t of B) if (!ia.has(t.i)) left.set(k(t), (left.get(k(t)) || 0) + 1);
+  for (const t of A) { const n = ib.has(t.i) ? 0 : left.get(k(t)) || 0; if (n) { out.push(t.i); left.set(k(t), n - 1); } } return out;
+}
 export const count = d => ({ tx: (d.tx || []).filter(x => !x.x).length, notes: (d.notes || []).filter(x => !x.x).length, scr: (d.scr || []).filter(x => !x.x).length, watch: new Set((d.wls?.g || []).flatMap(g => g.ids)).size, al: (d.al || []).length, memo: Object.values(d.memo || {}).filter(m => m.stop || m.target || m.why || m.s).length });

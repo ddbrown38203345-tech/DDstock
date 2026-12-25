@@ -1,7 +1,7 @@
 // 使用者自己的紀錄：交易、每檔的計畫、策略、筆記與風控規則。只做紀錄，不會下單。
 // 每一筆都有編號與修改時間，兩台裝置同步時才知道哪一筆比較新；刪除只做記號，其他裝置才會跟著刪
 import { store, loadK, load, fileOf } from './util.js';
-import { book as calc, value, peak, feeOf, newId, FEES } from './core/ledger.js';
+import { book as calc, value, peak, feeOf, newId, dayGain, FEES } from './core/ledger.js';
 import { RULES } from './core/health.js';
 import { qualify, rowFund, rowCyclic } from './core/stock.js';
 
@@ -14,12 +14,20 @@ function migrate() {
 }
 export const mine = {
   tx() { migrate(); return store.get('tx', []); },
-  put(t) { return put('tx', this.tx(), { ...t, i: t.i || newId(), u: Date.now() }); },
-  add(list) { const now = Date.now(), all = this.tx(); list.forEach((t, k) => all.push({ fee: 0, tax: 0, n: '', ...t, i: newId(now + k), u: now })); return store.set('tx', all); },
-  drop(i) { const t = this.tx().find(x => x.i === i); return !!t && put('tx', this.tx(), { ...t, x: 1, u: Date.now() }); },
-  back(i) { const { x: _, ...t } = this.tx().find(x => x.i === i) || {}; return !!t.i && put('tx', this.tx(), { ...t, u: Date.now() }); },
+  put(t) { const was = t.i && this.tx().find(x => x.i === t.i), ok = put('tx', this.tx(), { ...t, i: t.i || newId(), u: Date.now() }); mine.settle(t.id); if (was && was.id !== t.id) mine.settle(was.id); return ok; },
+  add(list) { const now = Date.now(), all = this.tx(); list.forEach((t, k) => all.push({ fee: 0, tax: 0, n: '', ...t, i: newId(now + k), u: now })); const ok = store.set('tx', all); for (const id of new Set(list.map(t => t.id))) mine.settle(id); return ok; },
+  drop(i) { const t = this.tx().find(x => x.i === i), ok = !!t && put('tx', this.tx(), { ...t, x: 1, u: Date.now() }); if (ok) mine.settle(t.id); return ok; },
+  back(i) { const { x: _, ...t } = this.tx().find(x => x.i === i) || {}; const ok = !!t.i && put('tx', this.tx(), { ...t, u: Date.now() }); if (ok) mine.settle(t.id); return ok; },
   fees: () => ({ ...FEES, ...store.get('fee', {}) }), feeOf: t => feeOf(t, mine.fees()),
   memo: id => store.get('memo', {})[id] || {}, setMemo(id, o) { const m = store.get('memo', {}); m[id] = { ...m[id], ...o, u: Date.now() }; return store.set('memo', m); },
+  // 賣光之後把計畫收進 old，重新買進時會再問一次；那筆賣出刪掉或改成沒賣光，就放回來
+  settle(id) {
+    const all = store.get('memo', {}), m = all[id]; if (!m) return; const r = mine.calc(), h = r.hold.find(x => x.id === id), ends = r.closed.filter(c => c.id === id && c.end), last = ends.at(-1), past = m.old || [], now = m.stop || m.target || m.why || m.s, on = u => new Date((u || 0) + 288e5).toISOString().slice(0, 10), put = o => { all[id] = { ...o, u: Date.now() }; store.set('memo', all); };
+    if (now && last && (m.u || 0) <= (mine.tx().find(t => t.i === last.i)?.u || 0) && (!h || h.first >= last.d && on(m.u) <= last.d)) put({ stop: null, target: null, s: '', why: '', old: [...past, { i: last.i, d: last.d, stop: m.stop || null, target: m.target || null, s: m.s || '', why: m.why || '' }].slice(-10) });
+    else if (h && !now && past.length && !ends.some(c => c.i === past.at(-1).i)) { const { i: _, d: __, ...p } = past.at(-1); put({ ...p, old: past.slice(0, -1) }); }
+  },
+  // 一筆賣出當時用的計畫：那一段已經賣光的收在 old，還沒賣光的就是現在這份
+  planOf(c) { const m = mine.memo(c.id); return (m.old || []).find(o => o.d > c.d || o.d === c.d && o.i >= c.i) || m; },
   rules: () => ({ ...RULES, ...store.get('rules', {}) }), cap: () => +store.get('cap', 0) || 0,
   notes: k => store.get('notes', []).filter(x => !x.x && (!k || x.k === k)).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : a.i < b.i ? 1 : -1), putNote(o) { return put('notes', store.get('notes', []), { ...o, i: o.i || newId(), u: Date.now() }); }, dropNote(i) { const o = store.get('notes', []).find(x => x.i === i); return !!o && put('notes', store.get('notes', []), { ...o, x: 1, u: Date.now() }); },
   calc: () => calc(mine.tx()),
@@ -27,7 +35,9 @@ export const mine = {
 };
 // 目前持股加上現價、計畫與總表資料。deep＝另外讀 K 線算「最多曾賺多少」
 export async function holdings(by, { deep = false, themes = [] } = {}) {
-  const r = mine.calc(), us = r.hold.some(h => !/^\d/.test(h.id)), fx = us ? (await load('market').catch(() => null))?.indices.find(x => x.k === 'TWD')?.c || 32 : 1, rows = value(r.hold, by, { fx, fees: mine.fees() });
+  const r = mine.calc(), M = await load('market').catch(() => null), fx = M?.indices.find(x => x.k === 'TWD')?.c || 32, gain = dayGain(mine.tx(), by, M?.asOf || ''), rows = value(r.hold, by, { fx, fees: mine.fees(), gain }), day = Object.entries(gain).reduce((s, [id, v]) => s + v * (/^\d/.test(id) ? 1 : fx), 0);
+  // 最多曾經賺多少，和損益用同一把尺（扣掉買賣的手續費和稅），同一張卡上才不會有兩種報酬率
+  const top = (h, k) => { const p = k ? peak(h, k.bars, k.factor, k.sp) : null; return p && { ...p, pct: ((1 + h.pnlPct / 100) * (1 + p.pct / 100) / (1 + p.now / 100) - 1) * 100, now: h.pnlPct }; };
   const K = deep ? await Promise.all(rows.map(h => loadK(fileOf(h.id)).catch(() => null))) : [], D = deep ? await Promise.all(rows.map(h => load('s/' + fileOf(h.id)).catch(() => null))) : [], grp = {}; for (const t of themes) for (const x of t.members) grp[x.id] ??= t.name;
-  return { ...r, fx, K, D, rows: rows.map((h, i) => { const s = by[h.id] || {}, m = mine.memo(h.id), us1 = !/^\d/.test(h.id), etf = /^00/.test(h.id); return { ...h, name: s.name || h.id, group: etf ? 'ETF' : us1 ? '美股' : grp[h.id] || s.ind || '其他', stop: m.stop || null, target: m.target || null, plan: m, w: s.w || '', ok2: etf || us1 || !s.name ? null : qualify(rowFund(s)).pass, cyc: !etf && !us1 && !!s.name && rowCyclic(s), etf, us: us1, amt: s.amt ?? null, act: s.act, trail: D[i]?.a?.levels?.trail ?? null, stopHint: D[i]?.a?.levels?.stop ?? s.stop ?? null, peak: K[i] ? peak(h, K[i].bars, K[i].factor, K[i].sp) : null, row: s }; }).sort((a, b) => b.value - a.value) };
+  return { ...r, fx, K, D, day, rows: rows.map((h, i) => { const s = by[h.id] || {}, m = mine.memo(h.id), us1 = !/^\d/.test(h.id), etf = /^00/.test(h.id); return { ...h, name: s.name || h.id, group: etf ? 'ETF' : us1 ? '美股' : grp[h.id] || s.ind || '其他', stop: m.stop || null, target: m.target || null, plan: m, w: s.w || '', ok2: etf || us1 || !s.name ? null : qualify(rowFund(s)).pass, cyc: !etf && !us1 && !!s.name && rowCyclic(s), etf, us: us1, amt: s.amt ?? null, act: s.act, trail: D[i]?.a?.levels?.trail ?? null, stopHint: D[i]?.a?.levels?.stop ?? s.stop ?? null, peak: top(h, K[i]), row: s }; }).sort((a, b) => b.value - a.value) };
 }

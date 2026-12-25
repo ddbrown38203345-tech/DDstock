@@ -1,7 +1,7 @@
 // 雲端同步的合併規則：兩台裝置各改各的，資料都不能不見
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { merge, encode, decode, syncable, count } from '../web/core/merge.js';
+import { merge, encode, decode, syncable, count, twins } from '../web/core/merge.js';
 
 const T = Date.now(), tx = (i, u, o = {}) => ({ i, t: 'buy', id: '2330', d: '2026-01-02', q: 1000, p: 100, fee: 20, tax: 0, n: '', u: T + u, ...o }), S = (data, t = {}) => ({ data, t }), W = (...g) => ({ cur: 0, g: g.map(([n, ...ids]) => ({ n, ids })) });
 test('兩邊各記一筆買賣：都留下；同一筆以較新的為準；刪除不會復活', () => {
@@ -17,6 +17,10 @@ test('自選：第一次兩邊都留；之後兩台同時加、刪，各自的�
   const o = W(['我的自選', '2330', '3037'], ['高股息', '0056']); assert.deepEqual(g(W(['我的自選', '2330', '2454'], ['高股息', '0056']), W(['我的自選', '3037', '2317'], ['高股息', '0056', '00878']), o), [['我的自選', '2454', '2317'], ['高股息', '0056', '00878']]);
   assert.deepEqual(g(W(['我的自選', '2330', '3037']), W(['我的自選', '2330', '3037'], ['高股息', '0056', '00878']), o), [['我的自選', '2330', '3037'], ['高股息', '00878']], '一台刪了整組、另一台同時加了一檔：新加的留著');
   assert.deepEqual(g(W(['我的自選', '2330', '3037']), W(['我的自選', '2330', '3037'], ['高股息', '0056']), o), [['我的自選', '2330', '3037']]);
+});
+test('找出兩邊各記過的同一筆：編號不同、內容一樣才算；一天真的買兩次要兩邊都有兩筆', () => {
+  assert.deepEqual(twins([tx('aaaa1', 0)], [tx('bbbb1', 0)]), ['aaaa1']); assert.deepEqual(twins([tx('aaaa1', 0)], [tx('aaaa1', 0)]), [], '同一個編號本來就會合併'); assert.deepEqual(twins([tx('aaaa1', 0)], [tx('bbbb1', 0, { p: 100.5 })]), []); assert.deepEqual(twins([tx('aaaa1', 0)], [tx('bbbb1', 0, { x: 1 })]), [], '對方已經刪掉的不算');
+  assert.deepEqual(twins([tx('aaaa1', 0), tx('aaaa2', 0)], [tx('bbbb1', 0)]), ['aaaa1'], '只多一筆就只去掉一筆'); assert.deepEqual(twins([tx('aaaa1', 0), tx('aaaa2', 0)], [tx('bbbb1', 0), tx('bbbb2', 0)]), ['aaaa1', 'aaaa2']); assert.deepEqual(twins(), []);
 });
 test('提醒：刪掉的不會跑回來，兩邊新增的都留', () => { const A = (id, p) => ({ id, op: 'dn', p, at: '2026-12-01' }), r = merge(S({ al: [A('2330', 900), A('3037', 500)] }), S({ al: [A('2330', 900), A('2454', 1000), A('2317', 200)] }), { al: [A('2330', 900), A('2317', 200)] }); assert.deepEqual(r.out.data.al.map(x => x.id).sort(), ['2330', '2454', '3037']); });
 test('雲端是空的就整份上傳；這台是空的就整份下載', () => { const a = S({ tx: [tx('aaaa1', 1)], cap: 100 }); let r = merge(a, S({})); assert.ok(r.up); assert.deepEqual(r.down, []); r = merge(S({}), a); assert.equal(r.up, false); assert.deepEqual(r.down.sort(), ['cap', 'tx']); });

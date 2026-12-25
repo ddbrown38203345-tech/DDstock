@@ -1,19 +1,21 @@
 // 同步流程：讀雲端 → 和這台合併 → 上傳 → 寫回這台。上傳時雲端剛好被別台改過，就重讀再合併一次
-import { merge, encode, decode, syncable, count, BASE } from './merge.js';
+import { merge, encode, decode, syncable, count, twins, BASE } from './merge.js';
 
 export function snapshot(store) { const data = {}, t = {}, tm = store.get('tm', {}); for (const k of store.keys()) if (syncable(k)) { const v = store.get(k, null); if (v !== null) { data[k] = v; t[k] = tm[k] || 0; } } return { data, t }; }
 function put(store, out, keys) { const tm = store.get('tm', {}); for (const k of keys) { if (out.data[k] === undefined) { store.del(k); delete tm[k]; } else { if (!store.raw(k, out.data[k])) throw new Error('這台瀏覽器的儲存空間不夠，沒有同步完成'); tm[k] = out.t[k] || 0; } } store.raw('tm', tm); }
 const size = d => { const c = count(d); return c.tx + c.notes + c.scr + c.watch + c.al + c.memo; }, wait = ms => new Promise(ok => setTimeout(ok, ms));
 
 // store：{ get, raw（不觸發同步的寫入）, del, keys }。P：{ read(), write(text, rev), lazy 還沒有紀錄時先不在雲端建立 }
-// choice：第一次把這台接上雲端、兩邊又都有資料時，使用者選的做法（both 合併、cloud 用雲端、here 用這台）
+// choice：第一次把這台接上雲端、兩邊又都有資料時，使用者選的做法（both 合併，相同的買賣只留一份；all 合併，全部都留；cloud 用雲端；here 用這台）
+// auto：不用問、直接合併（私人快照版）；但兩邊有一模一樣的買賣時還是要問
 // 回傳 state：ok 完成、ask 要使用者選、gone 雲端那份已經在別處刪除
-export async function syncOnce({ store, P, uid, choice }) {
+export async function syncOnce({ store, P, uid, choice, auto = false }) {
   for (let i = 0; i < 5; i++) {
     const cur = await P.read(), last = store.get('sync', null), linked = last?.uid === uid; if (!cur && linked) return { state: 'gone', down: [] };
     // 兩邊都先經過同一套格式檢查再比較，避免格式細節不同而一直重傳
-    const mine = () => decode(encode(snapshot(store))), cloud = decode(cur?.text), local = mine(), both = !linked && size(local.data) > 0 && size(cloud.data) > 0;
-    if (both && !choice) return { state: 'ask', down: [], here: count(local.data), there: count(cloud.data) };
+    let cut = []; const mine = () => { const s = decode(encode(snapshot(store))); if (cut.length) s.data.tx = s.data.tx?.filter(t => !cut.includes(t.i)); return s; }, cloud = decode(cur?.text); let local = mine(); const both = !linked && size(local.data) > 0 && size(cloud.data) > 0;
+    if (both && !choice) { const twin = twins(local.data.tx, cloud.data.tx).length; if (auto && !twin) choice = 'all'; else return { state: 'ask', down: [], here: count(local.data), there: count(cloud.data), twin }; }
+    if (both && choice === 'both') { cut = twins(local.data.tx, cloud.data.tx); local = mine(); }
     let r = merge(local, cloud, linked ? last.base : {}); if (both && choice === 'cloud') r = { out: cloud, up: false, down: [...new Set([...Object.keys(local.data), ...Object.keys(cloud.data)])] }; if (both && choice === 'here') r = { out: local, up: true, down: [] };
     if (!cur && P.lazy && !Object.keys(r.out.data).length) return { state: 'ok', down: [] };
     if (r.up || !cur) {
@@ -22,7 +24,7 @@ export async function syncOnce({ store, P, uid, choice }) {
     }
     // 上傳要時間，這段時間使用者可能又改了東西，所以寫回前再和現在的內容合併一次
     const now = mine(), late = JSON.stringify(now) !== JSON.stringify(local), m = late ? merge(now, r.out, choice === 'cloud' ? local.data : Object.fromEntries(BASE.map(k => [k, local.data[k]]))) : r;
-    put(store, m.out, m.down); store.raw('sync', { uid, at: Date.now(), base: Object.fromEntries(BASE.filter(k => r.out.data[k]).map(k => [k, r.out.data[k]])) });
+    if (cut.length && !m.down.includes('tx')) m.down.push('tx'); put(store, m.out, m.down); store.raw('sync', { uid, at: Date.now(), base: Object.fromEntries(BASE.filter(k => r.out.data[k]).map(k => [k, r.out.data[k]])) });
     return { state: 'ok', down: m.down, sent: r.up || !cur, more: late };
   }
   throw Object.assign(new Error('別的裝置正在同步，稍後會自動再試'), { net: true });

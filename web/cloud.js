@@ -23,8 +23,8 @@ export function run(choice) {
   if (S.kind !== 'in' || !P) return Promise.resolve(); if (going) { dirty = true; return going; } clearTimeout(timer); timer = 0; S.busy = true; S.err = ''; tell(); const me = S.who.uid;
   going = (async () => {
     try {
-      const r = await syncOnce({ store, P, uid: me, choice: choice || (S.claude && !store.get('sync', null) ? 'both' : undefined) }); if (S.who?.uid !== me) return; if (r.state === 'gone') return quit('雲端那份已經在別的裝置刪除，這台停止同步。這台的資料都還在。', true);
-      S.ask = r.state === 'ask' ? { here: r.here, there: r.there } : null; if (r.state === 'ok') { S.at = Date.now(); miss = 0; } if (r.more) dirty = true; if (r.down.length) dispatchEvent(new CustomEvent('dd:synced', { detail: r.down }));
+      const r = await syncOnce({ store, P, uid: me, choice, auto: S.claude }); if (S.who?.uid !== me) return; if (r.state === 'gone') return quit('雲端那份已經在別的裝置刪除，這台停止同步。這台的資料都還在。', true);
+      S.ask = r.state === 'ask' ? { here: r.here, there: r.there, twin: r.twin } : null; if (r.state === 'ok') { S.at = Date.now(); miss = 0; } if (r.more) dirty = true; if (r.down.length) dispatchEvent(new CustomEvent('dd:synced', { detail: r.down }));
     } catch (e) { console.warn('同步沒有完成：', e.message); if (e.out) quit(e.message); else { S.err = e.message; if (e.net) again(); } }
     finally { going = null; S.busy = false; tell(); if (dirty) { dirty = false; later(1500); } }
   })();
@@ -60,7 +60,7 @@ export function setup(c) { store.raw('cloud', c); quit(''); begin(); }
 let on = false;
 // back：從 Google 登入回來時網址帶的內容
 export async function start(back) {
-  if (on) return; on = true; store.saved = k => { if (S.kind === 'in' && syncable(k)) later(2500); };
+  if (on) return; on = true; store.on(k => { if (S.kind === 'in' && syncable(k)) later(2500); });
   addEventListener('online', () => later(500)); addEventListener('visibilitychange', () => { if (S.kind !== 'in') return; if (document.hidden) { if (timer) run(); } else if (Date.now() - S.at > 6e4) later(300); });
   // 別的分頁登入或登出時，這一頁跟著換
   addEventListener('storage', e => { if (e.key === 'dd.auth' && !S.claude) { P?.forget(); begin(); } });

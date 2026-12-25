@@ -32,16 +32,25 @@ jobs:
           path: cache
           key: dd2-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: dd2-
+      # 選用：取回手機改過的提醒、停損和自選，自己的股票先補
+      - id: pull
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-matched-key != ''
+        run: node scripts/notify.mjs --pull
+        env:
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          SITE_URL: ${{ vars.SITE_URL }}
+          FIRST_FILE: ${{ runner.temp }}/first.json
       # 還沒有完整更新過，就先不補
       - id: fill
         if: steps.cache.outputs.cache-matched-key != ''
         run: npm run fill
         env:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+          FIRST_FILE: ${{ runner.temp }}/first.json
           FINMIND_BUDGET: ${{ github.ref != 'refs/heads/main' && '60' || '' }}   # 其他分支只是試跑，少用一點
           NODE_OPTIONS: --max-old-space-size=4096
-      # 這次有補到才存
-      - if: always() && steps.fill.outputs.changed == 'true'
+      # 這次有補到，或收到新的推播設定才存
+      - if: always() && (steps.fill.outputs.changed == 'true' || steps.pull.outputs.changed == 'true')
         uses: actions/cache/save@v5
         with:
           path: cache

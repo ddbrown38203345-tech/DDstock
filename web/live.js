@@ -4,6 +4,7 @@ import { $, esc, n, pc, cls, delta, store, alarms, toast, PACK } from './util.js
 import { Feed, SYM, candles, clock, crossed, dayOf, indexOf, keyOk, quote, session } from './core/live.js';
 import { intraday } from './charts.js';
 import { mine } from './book.js';
+import { value } from './core/ledger.js';
 
 export const hasKey = () => !PACK && keyOk(store.get('fg', '')), DOCS = 'https://developer.fugle.tw/account/keys';
 // 股價照實際的檔位顯示，不四捨五入到看不出跳動
@@ -43,7 +44,7 @@ export function liveStock(el, { code, name }) {
     raf = 0; if (!q) return; const p = q.p ?? q.trial, chg = q.ref ? (p / q.ref - 1) * 100 : null, m = mine.memo(code), h = mine.calc().hold.find(x => x.id === code), old = q.day && q.day < dayOf(Date.now());
     $('[data-p]', el).className = `price num ${cls(chg)}`; $('[data-p]', el).textContent = tick(p); $('[data-c]', el).innerHTML = `${delta(chg)} <small>${q.p == null ? '試撮，還沒成交　' : ''}${old ? `${esc(q.day)} ` : ''}${q.at ? clock(q.at) : ''}${q.halt ? '　暫停交易' : q.up ? '　漲停' : q.dn ? '　跌停' : ''}</small>`;
     $('[data-b]', el).innerHTML = book(q); chart.draw(L, q.ref);
-    const stop = m.stop, room = stop && q.p ? (q.p / stop - 1) * 100 : null; $('[data-k]', el).className = room != null && room <= 0 ? 'serious' : 'mute'; $('[data-k]', el).textContent = [h && q.p ? `你的成本 ${tick(+h.cost.toFixed(2))}，目前 ${pc((q.p / h.cost - 1) * 100)}` : '', room == null ? '' : room <= 0 ? `現在低於你的停損價 ${tick(stop)}。收盤還在下面，就照計畫賣出` : `離你的停損價 ${tick(stop)} 還有 ${n(room, 1)}%`].filter(Boolean).join('；');
+    const stop = m.stop, room = stop && q.p ? (1 - stop / q.p) * 100 : null, mv = h && q.p ? value([h], { [code]: { c: q.p } }, { fees: mine.fees() })[0] : null; $('[data-k]', el).className = room != null && room <= 0 ? 'serious' : 'mute'; $('[data-k]', el).textContent = [mv ? `你的成本 ${tick(+h.cost.toFixed(2))}，目前 ${pc(mv.pnlPct)}（已扣費稅）` : '', room == null ? '' : room <= 0 ? `現在低於你的停損價 ${tick(stop)}。收盤還在下面，就照計畫賣出` : `再跌 ${n(room, 1)}% 會碰到你的停損價 ${tick(stop)}`].filter(Boolean).join('；');
   }, soon = () => { raf ||= setTimeout(paint, 250); };
   const offs = [J.feed.want('aggregates', code, d => { const x = quote(d); if (!x) return; q = x; watchPrice(x, name); soon(); }), J.feed.want('candles', code, d => { const D = String(d?.data ? d.date : d?.date || '').slice(0, 10); if (D && D !== day) { L = []; day = D; } L = candles(L, d); soon(); })];
   return () => { clearTimeout(raf); offs.forEach(f => f()); J.leave(); };

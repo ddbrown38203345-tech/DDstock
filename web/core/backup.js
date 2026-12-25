@@ -13,24 +13,26 @@ const within = (v, spec) => isObj(v) ? Object.fromEntries(Object.entries(spec).f
 
 const RULES = {
   tx: v => arr(v, 5000, t => uid.test(t?.i || '') && ['buy', 'sell', 'div', 'stk', 'split'].includes(t.t) && ID.test(t.id || '') && day(t.d) && num(t.q) && pos0(t.p) ? { i: t.i, t: t.t, id: t.id, d: t.d, q: +t.q, p: +t.p, fee: pos0(t.fee) ? +t.fee : 0, tax: pos0(t.tax) ? +t.tax : 0, n: text(t.n, 100), u: stamp(t.u), ...dead(t) } : null),
-  memo: v => isObj(v) ? Object.fromEntries(Object.entries(v).filter(([k, m]) => ID.test(k) && isObj(m)).slice(0, 1000).map(([k, m]) => [k, { stop: num(m.stop) ? +m.stop : null, target: num(m.target) ? +m.target : null, s: uid.test(m.s || '') ? m.s : '', why: text(m.why, 2000), u: stamp(m.u) }])) : null,
+  memo: v => isObj(v) ? Object.fromEntries(Object.entries(v).filter(([k, m]) => ID.test(k) && isObj(m)).slice(0, 1000).map(([k, m]) => [k, { stop: num(m.stop) ? +m.stop : null, target: num(m.target) ? +m.target : null, s: uid.test(m.s || '') ? m.s : '', why: text(m.why, 2000), u: stamp(m.u), ...(Array.isArray(m.old) && m.old.length ? { old: m.old.slice(-10).filter(o => isObj(o) && uid.test(o.i || '') && day(o.d)).map(o => ({ i: o.i, d: o.d, stop: num(o.stop) ? +o.stop : null, target: num(o.target) ? +o.target : null, s: uid.test(o.s || '') ? o.s : '', why: text(o.why, 2000) })) } : {}) }])) : null,
   notes: v => arr(v, 1000, o => uid.test(o?.i || '') && ['plan', 'note'].includes(o.k) && day(o.d) ? { i: o.i, k: o.k, t: text(o.t, 40), b: text(o.b, 5000), d: o.d, id: ID.test(o.id || '') ? o.id : '', u: stamp(o.u), ...dead(o) } : null),
-  rules: v => within(v, { risk: [0.25, 5], one: [5, 100], group: [10, 100], stop: [2, 30], all: [1, 30], back: [20, 90] }), fee: v => within(v, { rate: [0, 1], off: [0.01, 1], min: [0, 100] }),
+  rules: v => within(v, { risk: [0.25, 5], one: [5, 100], group: [10, 100], stop: [2, 30], all: [1, 30], back: [20, 90] }), fee: v => within(v, { rate: [0, 1], off: [0.01, 1], min: [0, 100], us: [0, 5] }),
   skip: v => Array.isArray(v) ? v.map(String).filter(x => /^[\w.^=-]{1,12}\|\d{4}-\d{2}-\d{2}$/.test(x)).slice(-300) : null,
   wls: v => { const g = Array.isArray(v?.g) ? v.g.slice(0, 12).map(x => ({ n: str(x?.n, 12) || '自選', ids: ids(x?.ids) })) : []; return g.length ? { cur: Math.min(Math.max(0, Math.floor(+v.cur) || 0), g.length - 1), g } : null; },
   wl: v => ids(v), pos: v => Array.isArray(v) ? v.slice(0, 200).filter(p => ID.test(p?.id || '') && num(p.shares) && num(p.cost)).map(p => ({ id: p.id, shares: +p.shares, cost: +p.cost, stop: num(p.stop) ? +p.stop : null })) : null,
   al: v => arr(v, 100, a => cleanAlarm(a, ID, day)), cal: v => isObj(v) ? { scope: ['mine', 'all', 'mk'].includes(v.scope) ? v.scope : 'all', off: Array.isArray(v.off) ? v.off.map(String).filter(x => /^[a-z]{2,8}$/.test(x)).slice(0, 10) : [] } : null,
-  cap: v => num(v) ? +v : 0, hi: v => v ? 1 : 0, calc: v => isObj(v) ? { id: ID.test(v.id || '') ? v.id : '', name: str(v.name, 20), entry: +v.entry || '', stop: +v.stop || '', risk: +v.risk || 1, max: +v.max || 20 } : null,
-  set: flat, watch: flat, scr: v => arr(v, 60, s => uid.test(s?.i || '') && s.n ? { i: s.i, n: text(s.n, 20), c: cleanConds(s.c), s: /^\w{1,8}$/.test(s.s || '') ? s.s : 'score', r: +s.r === 1 ? 1 : -1, th: /^\w{1,10}$/.test(s.th || '') ? s.th : 'mkt', d: day(s.d) ? s.d : '', u: stamp(s.u), ...dead(s) } : null), replay: v => isObj(v) ? { id: ID.test(v.id || '') ? v.id : '', date: day(v.date) ? v.date : '', price: num(v.price) ? +v.price : '' } : null,
+  quiz: v => isObj(v) ? Object.fromEntries(['n', 'all', 'buy', 'sum', 'win', 'up', 'down', 'skip', 'dodge'].map(k => [k, Number.isFinite(+v[k]) ? +v[k] : 0])) : null, cap: v => num(v) ? +v : 0, hi: v => v ? 1 : 0, push: v => v ? 1 : 0, calc: v => isObj(v) ? { id: ID.test(v.id || '') ? v.id : '', name: str(v.name, 20), entry: +v.entry || '', stop: +v.stop || '', risk: +v.risk || 1, max: +v.max || 20 } : null,
+  set: flat, watch: flat, scr: v => arr(v, 60, s => uid.test(s?.i || '') && s.n ? { i: s.i, n: text(s.n, 20), c: cleanConds(s.c), s: /^\w{1,8}$/.test(s.s || '') ? s.s : 'score', r: +s.r === 1 ? 1 : -1, th: /^(\w{1,10}|i:[\u4e00-\u9fff]{1,14})$/.test(s.th || '') ? s.th : 'mkt', d: day(s.d) ? s.d : '', u: stamp(s.u), ...dead(s) } : null), replay: v => isObj(v) ? { id: ID.test(v.id || '') ? v.id : '', date: day(v.date) ? v.date : '', price: num(v.price) ? +v.price : '' } : null,
 };
 const rule = k => Object.hasOwn(RULES, k) ? RULES[k] : (/^kc\.[a-z0-9]{1,10}$/.test(k) ? flat : /^ink\.[\w.^=-]{1,14}$/.test(k) ? ink : null);
 
 export const canSave = k => !!rule(k);
 export const makeBackup = (keys, get) => ({ app: 'ddstock', v: 1, at: new Date().toISOString(), data: Object.fromEntries(keys.filter(canSave).map(k => [k, get(k)])) });
 // 回傳 { ok, data, count } 或 { ok: false, reason }
+// 備份日期用台灣時間，早上 8 點前備份才不會少一天
+const twDate = t => { const v = Date.parse(t); return Number.isFinite(v) ? new Date(v + 288e5).toISOString().slice(0, 10) : str(t, 10); };
 export function readBackup(text) {
   let o; try { o = JSON.parse(text); } catch { return { ok: false, reason: '這段文字不是完整的備份內容，請確認有全部複製到。' }; }
   if (o?.app !== 'ddstock' || !isObj(o.data)) return { ok: false, reason: '這不是本站產生的備份。' };
   const data = {}; for (const [k, v] of Object.entries(o.data)) { const f = rule(k), c = f ? f(v) : null; if (c != null) data[k] = c; }
-  return { ok: true, at: str(o.at, 10), data, pos: data.tx?.filter(t => !t.x).length || data.pos?.length || 0, watch: data.wls ? data.wls.g.reduce((s, g) => s + g.ids.length, 0) : data.wl?.length || 0, alarms: data.al?.length || 0 };
+  return { ok: true, at: twDate(o.at), data, pos: data.tx?.filter(t => !t.x).length || data.pos?.length || 0, watch: data.wls ? data.wls.g.reduce((s, g) => s + g.ids.length, 0) : data.wl?.length || 0, alarms: data.al?.length || 0 };
 }

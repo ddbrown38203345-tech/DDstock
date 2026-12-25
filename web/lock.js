@@ -8,6 +8,8 @@ const db = (mode, fn) => new Promise((ok, no) => {
   const r = indexedDB.open('dd-lock', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onerror = () => no(r.error); r.onblocked = () => no(new Error('blocked'));
   r.onsuccess = () => { const d = r.result, t = d.transaction('k', mode), q = fn(t.objectStore('k')); t.oncomplete = () => { d.close(); ok(q.result); }; t.onerror = t.onabort = () => { d.close(); no(t.error); }; };
 });
+// 手機推播的設定也用同一把金鑰加密（push.js）
+export const siteKey = () => key;
 export const open = async (bytes, name) => JSON.parse(await unseal(key, bytes, name));
 // 在這台裝置鎖上：丟掉金鑰，下次要重新輸入密碼
 export const forget = () => db('readwrite', s => s.delete('key')).catch(() => {});

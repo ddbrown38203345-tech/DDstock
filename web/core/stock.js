@@ -1,33 +1,59 @@
 // 個股：兩大條件篩選、技術／籌碼／基本面評分、買賣區間與停損。全部是固定規則，畫面上都看得到理由。
 import { enrich, clamp, mean } from './indicators.js';
+import { onTick } from './risk.js';
 
 export const DEFAULT_RULES = { maxPE: 25, minRevYoY: 0, minMonthRev: 1e8, maxNonOp: 50 };
-const pct = (v, d = 1) => v == null ? '無資料' : `${v > 0 ? '+' : ''}${v.toFixed(d)}%`;
+const pct = (v, d = 1) => v == null ? '無資料' : `${v > 0 ? '+' : ''}${v.toFixed(d)}%`, yi = v => (v / 1e8).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
+// 近四季虧損：交易所對虧損的公司不公布本益比，所以有估值資料卻沒有本益比就是虧損
+const lost = f => !!f.loss || (f.epsTTM != null && f.epsTTM <= 0);
 // 你的兩大條件：① 本益比不能過高 ② 不能是還在轉型、沒營收或虧損的公司。ok: true / false / null（無資料，視為未通過）
+const reason = (list, f, r) => { const no = k => list.find(x => x.id === k).ok === false; return no('eps') ? '近四季虧損' : no('op') ? '本業虧損' : no('size') ? '營收規模太小' : no('nonop') ? '獲利多半來自業外' : no('rev') ? '今年營收比去年少' : no('pe') ? `本益比 ${f.pe.toFixed(0)} 倍，超過 ${r.maxPE} 倍` : list.some(x => x.ok == null) ? '財報資料不齊' : ''; };
 export function qualify(f = {}, rules = {}) {
   const r = { ...DEFAULT_RULES, ...rules }, fin = f.industry === '金融保險業';
   const nonOp = f.opIncome == null || f.preTax == null || !(f.preTax > 0) ? null : clamp((f.preTax - f.opIncome) / f.preTax * 100, -999, 999);
   const list = [
-    { id: 'pe', group: 1, name: `本益比不超過 ${r.maxPE} 倍`, ok: f.pe == null ? (f.epsTTM != null && f.epsTTM <= 0 ? false : null) : f.pe > 0 && f.pe <= r.maxPE, detail: f.pe == null ? '沒有本益比（近四季虧損或無資料）' : `${f.pe.toFixed(1)} 倍` },
-    { id: 'eps', group: 2, name: '近四季有賺錢', ok: f.epsTTM == null ? null : f.epsTTM > 0, detail: f.epsTTM == null ? '無資料' : `EPS ${f.epsTTM.toFixed(2)} 元` },
-    { id: 'op', group: 2, name: '本業有賺錢', ok: fin ? (f.netIncome == null ? null : f.netIncome > 0) : f.opIncome == null ? null : f.opIncome > 0, detail: fin ? '金融業以稅後淨利判斷' : f.opIncome == null ? '無資料' : `今年累計營業利益 ${(f.opIncome / 1e8).toFixed(1)} 億` },
+    { id: 'pe', group: 1, name: `本益比不超過 ${r.maxPE} 倍`, ok: f.pe == null ? (lost(f) ? false : null) : f.pe > 0 && f.pe <= r.maxPE, detail: f.pe == null ? (lost(f) ? '虧損，沒有本益比' : '無資料') : `${f.pe.toFixed(1)} 倍` },
+    { id: 'eps', group: 2, name: '近四季有賺錢', ok: lost(f) ? false : f.epsTTM == null ? null : f.epsTTM > 0, detail: f.epsTTM != null && f.epsTTM !== 0 ? `每股${f.epsTTM > 0 ? '賺' : '賠'} ${Math.abs(f.epsTTM).toFixed(2)} 元` : lost(f) ? `虧損${f.eps < 0 && f.epsQ ? `，今年前 ${f.epsQ} 季每股賠 ${Math.abs(f.eps).toFixed(2)} 元` : ''}` : '無資料' },
+    { id: 'op', group: 2, name: '本業有賺錢', ok: fin ? (f.netIncome == null ? null : f.netIncome > 0) : f.opIncome == null ? null : f.opIncome > 0, detail: fin ? '金融業以稅後淨利判斷' : f.opIncome == null ? '無資料' : `今年累計營業利益 ${yi(f.opIncome)} 億` },
     { id: 'nonop', group: 2, name: `獲利不是靠業外（≤ ${r.maxNonOp}%）`, ok: fin ? true : nonOp == null ? null : nonOp <= r.maxNonOp, detail: fin ? '金融業不適用' : nonOp == null ? '無資料' : `業外占 ${nonOp.toFixed(0)}%` },
     { id: 'rev', group: 2, name: '營收還在成長', ok: f.revCumYoY == null ? null : f.revCumYoY > r.minRevYoY, detail: `今年累計年增 ${pct(f.revCumYoY)}` },
-    { id: 'size', group: 2, name: '有實際營收規模', ok: f.rev == null ? null : f.rev >= r.minMonthRev, detail: f.rev == null ? '無資料' : `單月 ${(f.rev / 1e8).toFixed(1)} 億` },
+    { id: 'size', group: 2, name: '有實際營收規模', ok: f.rev == null ? null : f.rev >= r.minMonthRev, detail: f.rev == null ? '無資料' : `單月 ${yi(f.rev)} 億` },
   ];
-  return { pass: list.every(x => x.ok === true), pe: list[0].ok === true, healthy: list.slice(1).every(x => x.ok === true), missing: list.some(x => x.ok == null), list };
+  return { pass: list.every(x => x.ok === true), failed: list.some(x => x.ok === false), why: reason(list, f, r), pe: list[0].ok === true, healthy: list.slice(1).every(x => x.ok === true), missing: list.some(x => x.ok == null), list };
 }
 
 // 景氣循環股：獲利到頂時本益比反而最低，「看起來便宜」常是陷阱
 const CYC_THEME = new Set(['abf', 'mem', 'wafer', 'panel', 'passive', 'ship', 'bulk', 'air', 'chemi', 'steel', 'cement']), CYC_IND = new Set(['航運業', '鋼鐵工業', '塑膠工業', '水泥工業', '造紙工業', '橡膠工業', '玻璃陶瓷', '油電燃氣業']);
 // 有追蹤族群的以族群為準（官方把航太廠也歸在航運業）；不在名單內、但營收翻倍而本益比不到 8 倍的，多半也是價格暴漲帶來的短期獲利，一樣要提醒
 // 總表的一列（金額單位億元）→ 兩大條件與循環股判斷要用的格式
-export const rowFund = r => ({ industry: r.ind, pe: r.pe, epsTTM: r.epsTTM, opIncome: r.op == null ? null : r.op * 1e8, preTax: r.pt == null ? null : r.pt * 1e8, netIncome: r.ni == null ? null : r.ni * 1e8, rev: r.rev == null ? null : r.rev * 1e8, revCumYoY: r.rc });
+export const rowFund = r => ({ industry: r.ind, pe: r.pe, epsTTM: r.epsTTM, loss: r.ls, opIncome: r.op == null ? null : r.op * 1e8, preTax: r.pt == null ? null : r.pt * 1e8, netIncome: r.ni == null ? null : r.ni * 1e8, rev: r.rev == null ? null : r.rev * 1e8, revCumYoY: r.rc });
 export const rowCyclic = r => isCyclic({ themes: (r.th || '').split(' ').filter(Boolean), industry: r.ind, pe: r.pe, revYoY: r.rc });
 export const isCyclic = ({ themes = [], industry, pe, revYoY }) => (themes.length ? themes.some(t => CYC_THEME.has(t)) : CYC_IND.has(industry)) || (pe > 0 && pe < 8 && revYoY > 100);
 
+// ETF 的種類看代號最後一個字：L 槓桿、R 反向、U 期貨、B／D 債券、A 主動式。槓桿、反向和期貨型不能當一般股票看
+const KIND = { L: 'lev', R: 'inv', U: 'fut', B: 'bond', D: 'bond', A: 'active', C: 'bond' };
+export const etfKind = id => !/^00\d/.test(id) ? '' : KIND[id.at(-1)] || 'etf';
+export const ETF_NAME = { lev: '槓桿型', inv: '反向型', fut: '期貨型', bond: '債券', active: '主動式', etf: '' };
+// 追蹤整個台股大盤的市值型 ETF（依證交所公布的追蹤指數挑的）：定期定額不用看燈號
+export const BROAD = new Set(['0050', '006208', '009816', '009804', '006204', '006203', '0057', '00692', '00850', '00922', '00923']);
+const RISKY = {
+  inv: ['反向型 ETF：大盤跌它才漲，不適合長抱', '它每天重新調整，抱越久和指數差越多，盤整時也會慢慢變少。只適合很短的避險，而且一定要先設停損。'],
+  lev: ['槓桿型 ETF：漲跌都放大，不適合長抱', '它每天重新調整，抱越久和指數差越多，指數跌一成它會跌兩成以上。只適合很短的時間，而且一定要先設停損。'],
+};
+
 const sumN = (a, k, n) => a.slice(-n).reduce((s, r) => s + (r[k] || 0), 0);
+// 籌碼一句話：近 5 天外資加投信買賣超占成交量的比例。2 大買、1 小買、0 中立、-1 小賣、-2 大賣
+export const CHIP = { 2: '大買', 1: '小買', 0: '中立', '-1': '小賣', '-2': '大賣' };
+export const chipLevel = p => p == null || !Number.isFinite(p) ? null : p >= 10 ? 2 : p >= 3 ? 1 : p > -3 ? 0 : p > -10 ? -1 : -2;
+// 籌碼表。chip：每日買賣超（張，和 K 棒靠右對齊），bars 的成交量是股數。回傳最近 1、5、20 天合計、連買（賣）幾天，還有一句話
+export function chipTable(chip, bars) {
+  const K = [['f', '外資'], ['t', '投信'], ['d', '自營商']].filter(([k]) => chip?.[k]?.some(v => v != null)); if (!K.length) return null;
+  const N = bars.length, at = (k, i) => chip[k][chip[k].length - N + i]; let L = N - 1; while (L > 0 && K.every(([k]) => at(k, L) == null)) L--;
+  const sum = (k, n) => { let s = 0; for (let i = Math.max(0, L - n + 1); i <= L; i++) s += at(k, i) || 0; return s; }, run = k => { let c = 0; for (let i = L; i >= 0; i--) { const g = Math.sign(at(k, i) || 0); if (!g || c && Math.sign(c) !== g) break; c += g; } return c; };
+  const vol = bars.slice(Math.max(0, L - 4), L + 1).reduce((s, b) => s + (b[5] || 0), 0) / 1000, net = ['f', 't'].reduce((s, k) => s + (chip[k] ? sum(k, 5) : 0), 0), p = vol && chip.f ? net / vol * 100 : null;
+  return { d: bars[L][0], net, pct: p, lv: chipLevel(p), rows: K.map(([k, name]) => ({ k, name, d1: at(k, L), d5: sum(k, 5), d20: sum(k, 20), run: run(k) })) };
+}
 export function streak(inst, k) { let n = 0; for (let i = inst.length - 1; i >= 0; i--) { const v = Math.sign(inst[i][k] || 0); if (!v) break; if (!n) n = v; else if (Math.sign(n) === v) n += v; else break; } return n; }
 
 // 交易所公告的風險狀態。avoid：直接避開；cap：最多只給「觀察」
@@ -37,8 +63,9 @@ const active = (flags, date) => (flags || []).filter(f => FLAG[f.k] && !(f.k ===
 
 const THIN = 1e7; // 近 20 日平均一天成交不到 1,000 萬元，算成交太少
 // 買之前要先知道的事：交易所警示、財務體質、質押、內部人賣股、除權息、流動性。回傳 [嚴重度, 標題, 說明]
-export function cautions({ flags = [], fund = {}, exdiv = [], asOf = '', turnover = null, etf = false } = {}) {
+export function cautions({ flags = [], fund = {}, exdiv = [], asOf = '', turnover = null, etf = false, kind = '' } = {}) {
   const o = [], on = active(flags, asOf), get = k => on.find(f => f.k === k), md = d => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
+  if (RISKY[kind]) o.push(['critical', kind === 'inv' ? '反向型 ETF，和大盤相反' : '槓桿型 ETF，漲跌放大', RISKY[kind][1]]); if (kind === 'fut') o.push(['warning', '期貨型 ETF', '買的是期貨，每個月換約都有成本，長期會比現貨的價格少賺。']);
   if (get('stop')) o.push(['critical', '停止交易', '目前暫停買賣，買不到也賣不掉。']);
   if (get('alter')) o.push(['critical', '變更交易（全額交割）', '買進前要先付清全額現金，通常是財務或資訊揭露出問題的公司。']);
   const p = get('punish'); if (p) o.push(['critical', '處置股票', `${md(p.from)}～${md(p.to)} 期間${p.min ? `大約每 ${p.min} 分鐘才成交一次` : '改成分盤交易'}，想停損時很可能賣不掉。`]);
@@ -57,7 +84,8 @@ export function cautions({ flags = [], fund = {}, exdiv = [], asOf = '', turnove
   return o;
 }
 
-export function analyze({ bars, inst = [], fund = {}, margin = null, index = null, level = 2, flags = [], turnover = null }) {
+// kind：'stock' 台股（要通過兩大條件）、ETF 的種類、'us'、'index'
+export function analyze({ bars, inst = [], fund = {}, margin = null, index = null, level = 2, flags = [], turnover = null, kind = '' }) {
   const x = enrich(bars), i = bars.length - 1, c = x.close[i];
   if (i < 65) return { ok: false, reason: '上市時間太短，資料不足' };
   const up60 = x.ma60[i] > x.ma60[i - 10], d20 = (c / x.ma20[i] - 1) * 100, d60 = (c / x.ma60[i] - 1) * 100, atrPct = x.atr[i] / c * 100;
@@ -75,11 +103,12 @@ export function analyze({ bars, inst = [], fund = {}, margin = null, index = nul
   ];
   const tech = T.reduce((s, t) => s + (t[0] ? t[1] : 0), 0) / T.reduce((s, t) => s + t[1], 0) * 100;
   // 籌碼
-  let chip = null, C = [];
+  let chip = null, C = [], big = null;
   if (inst.length >= 5) {
     // 法人資料可能比股價晚一天，成交量用同樣的日子加總，比重才不會算錯
     const vol = new Map(bars.slice(-60).map(b => [b[0], b[5] || 0])), vs = k => inst.slice(-k).reduce((a, r) => a + (vol.get(r[0]) || 0), 0) || 1, n20 = Math.min(20, inst.length), v5 = vs(5), v20 = vs(n20);
     const fr5 = sumN(inst, 1, 5) / v5 * 100, fr20 = sumN(inst, 1, n20) / v20 * 100, tr5 = sumN(inst, 2, 5) / v5 * 100, tr20 = sumN(inst, 2, n20) / v20 * 100;
+    const net = sumN(inst, 1, 5) + sumN(inst, 2, 5), rate = net / v5 * 100; big = { lv: chipLevel(rate), pct: rate, net }; // 一句話：近 5 天外資加投信
     const m = (v, w) => clamp(50 + v / w * 50, 0, 100);
     chip = m(fr20, 12) * 0.35 + m(fr5, 15) * 0.2 + m(tr20, 6) * 0.3 + m(tr5, 8) * 0.15;
     const fs = streak(inst, 1), ts = streak(inst, 2), lots = v => `${Math.abs(Math.round(v / 1000)).toLocaleString()} 張`;
@@ -89,11 +118,11 @@ export function analyze({ bars, inst = [], fund = {}, margin = null, index = nul
       ...(Math.abs(fs) >= 3 ? [[fs > 0, 0, `外資連 ${Math.abs(fs)} 日${fs > 0 ? '買' : '賣'}超`]] : []),
       ...(Math.abs(ts) >= 3 ? [[ts > 0, 0, `投信連 ${Math.abs(ts)} 日${ts > 0 ? '買' : '賣'}超`]] : []),
     ];
-    if (margin?.limit) { const use = margin.bal / margin.limit * 100; C.push([use < 30, 0, `融資使用率 ${use.toFixed(0)}%${use >= 30 ? '，散戶槓桿偏高' : ''}`]); if (use >= 30) chip = Math.max(0, chip - 10); }
+    if (margin?.limit) { const use = margin.bal / margin.limit * 100; C.push([use < 30, 0, `融資使用率 ${use.toFixed(use < 10 ? 1 : 0)}%${use >= 30 ? '，散戶槓桿偏高' : ''}`]); if (use >= 30) chip = Math.max(0, chip - 10); }
   }
   // 基本面
   const q = qualify(fund); let basic = null;
-  if (fund.epsTTM != null || fund.pe != null) {
+  if (fund.epsTTM != null || fund.loss || fund.pe != null) {
     basic = 0;
     if (fund.epsTTM > 0 || fund.pe > 0) basic += 25;
     if (fund.pe > 0) basic += clamp((40 - fund.pe) / 28, 0, 1) * 30;
@@ -101,31 +130,36 @@ export function analyze({ bars, inst = [], fund = {}, margin = null, index = nul
     if (fund.revCumYoY != null) basic += clamp((fund.revCumYoY + 5) / 35, 0, 1) * 20;
     if (fund.revYoY != null) basic += fund.revYoY > 0 ? 10 : 0;
   }
-  // 風險（越高越危險）。最低 5 分：再穩的股票也不是零風險。一天成交不到 1,000 萬元的至少 40 分：沒人交易所以看起來很穩，要賣時卻可能賣不掉
+  // 風險（越高越危險）。最低 5 分：再穩的股票也不是零風險。一天成交不到 1,000 萬元的至少 40 分：沒人交易所以看起來很穩，要賣時卻可能賣不掉。槓桿和反向 ETF 一律算高風險
   const vol = x.vol120[i] ? x.vol120[i] * Math.sqrt(245) * 100 : x.vol20[i] * Math.sqrt(245) * 100;
   let peak = -Infinity, mdd = 0; for (let j = Math.max(0, i - 119); j <= i; j++) { peak = Math.max(peak, x.close[j]); mdd = Math.min(mdd, x.close[j] / peak - 1); }
-  const risk = clamp((vol - 15) / 55 * 45 + clamp(Math.abs(Math.max(0, d60)) / 40, 0, 1) * 25 + clamp(-mdd / 0.5, 0, 1) * 30, turnover != null && turnover < THIN ? 40 : 5, 100);
+  const risk = clamp((vol - 15) / 55 * 45 + clamp(Math.abs(Math.max(0, d60)) / 40, 0, 1) * 25 + clamp(-mdd / 0.5, 0, 1) * 30, RISKY[kind] ? 65 : turnover != null && turnover < THIN ? 40 : 5, 100);
   // 狀態
   const hotLine = Math.max(10, atrPct * 3);
   let state = c < x.ma60[i] && x.ma20[i] < x.ma60[i] ? 'broken' : d20 > hotLine || x.rsi[i] > 78 ? 'hot' : c > x.ma60[i] && up60 && Math.abs(d20) <= Math.max(3, atrPct) ? 'pullback' : c > x.ma20[i] && x.ma20[i] > x.ma60[i] ? 'up' : 'mixed';
   const S = {
     broken: ['趨勢向下，先不要接', '股價和月線都在季線下方。跌深不等於便宜，等站回季線再看。', 'avoid'],
-    hot: ['漲太急，不要追', `已高出月線 ${d20.toFixed(0)}%（RSI ${x.rsi[i].toFixed(0)}），追進去的停損距離太遠。`, 'hold'],
+    hot: ['漲太急，不要追', `已高出月線 ${d20.toFixed(0)}%（RSI ${x.rsi[i].toFixed(0)}），追進去的停損距離太遠。已經持有的用移動停利保護。`, 'hot'],
     pullback: ['回檔到月線附近，可小量分批', '中期趨勢仍向上，現價離停損近，風險報酬比較好算。', 'buy'],
     up: ['多頭中，持有者續抱', '趨勢向上但離月線有段距離；想買等回檔，已持有用移動停利保護。', 'hold'],
     mixed: ['方向不明，等訊號', '均線糾結或正在轉折，等站穩月線與季線再決定。', 'watch'],
   }[state];
-  let act = S[2], title = S[0]; if (act === 'buy' && level <= 1) { act = 'watch'; title = '個股條件可以，但大盤燈號不佳，先觀察'; }
+  let act = S[2], title = S[0], why = S[1]; if (act === 'buy' && level <= 1) { act = 'watch'; title = '個股條件可以，但大盤燈號不佳，先觀察'; }
+  // 你的兩大條件是底線：沒通過就最多只給「觀察」，走勢再漂亮也一樣
+  const no = kind === 'stock' && !q.pass ? q.why : ''; if (no && act !== 'avoid') { act = 'watch'; title = `${no}，不符合你的條件`; why = `兩大條件是底線，沒通過就先不買；已經持有的照停損價執行。走勢方面：${S[0]}。`; }
+  // 槓桿和反向 ETF：均線那套判斷不適用
+  if (RISKY[kind]) { act = 'avoid'; [title, why] = RISKY[kind]; }
   // 交易所警示優先於技術面
-  let why = S[1]; const warn = active(flags, bars[i][0]), bad = warn.find(f => FLAG[f.k].avoid);
+  const warn = active(flags, bars[i][0]), bad = warn.find(f => FLAG[f.k].avoid);
   if (bad) { act = 'avoid'; title = `${FLAG[bad.k].name}，先避開`; why = '交易所已對這檔股票採取限制措施，流動性和風險都和平常不同，先不要碰。'; } else if (warn.length && act === 'buy') { act = 'watch'; title = `${FLAG[warn[0].k].name}，先觀察`; }
   // 價位
-  const stop = clamp(c - 2.5 * x.atr[i], c * 0.88, c * 0.96), h22 = Math.max(...x.high.slice(-22)), trail = h22 - 3 * x.atr[i];
+  // 價位都對到能掛單的跳動單位
+  const T1 = v => ['us', 'index', ''].includes(kind) ? v : onTick(v, kind !== 'stock'), stop = T1(clamp(c - 2.5 * x.atr[i], c * 0.88, c * 0.96)), h22 = Math.max(...x.high.slice(-22)), trail = T1(h22 - 3 * x.atr[i]), zone = !RISKY[kind];
   const parts = [[tech, 35], [chip, 25], [basic, 40]].filter(p => p[0] != null), score = parts.reduce((s, p) => s + p[0] * p[1], 0) / parts.reduce((s, p) => s + p[1], 0);
   return {
     ok: true, close: c, chg: (c / x.close[i - 1] - 1) * 100, r5: (c / x.close[i - 5] - 1) * 100, r20, r60, d20, d60, rsi: x.rsi[i], k: x.kd.k[i], d: x.kd.d[i], atr: x.atr[i], atrPct, vol, mdd: mdd * 100,
-    score, tech, chip, basic, risk, riskLabel: risk >= 65 ? '高' : risk >= 40 ? '中' : '低', state, act, title, why,
-    levels: { stop, trail, buyLow: x.ma20[i] - x.atr[i], buyHigh: x.ma20[i] + x.atr[i] * 0.5, target: c + 2 * (c - stop), ma20: x.ma20[i], ma60: x.ma60[i] },
+    score, tech, chip, basic, risk, big, riskLabel: risk >= 65 ? '高' : risk >= 40 ? '中' : '低', state, act, title, why,
+    levels: { stop, trail, buyLow: zone ? T1(x.ma20[i] - x.atr[i]) : null, buyHigh: zone ? T1(x.ma20[i] + x.atr[i] * 0.5) : null, target: T1(c + 2 * (c - stop)), ma20: x.ma20[i], ma60: x.ma60[i] },
     reasons: { tech: T.map(t => [t[0], t[2]]), chip: C.map(t => [t[0], t[2]]) }, qualify: q,
   };
 }

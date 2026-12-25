@@ -45,18 +45,27 @@ jobs:
           path: cache
           key: dd2-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: dd2-
+      # 選用：在自己網站的「設定」打開手機推播之後，這裡取回你的提醒、停損和自選。內容是加密的，紀錄不會印出來
+      - if: github.ref == 'refs/heads/main'
+        run: node scripts/notify.mjs --pull
+        env:
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          SITE_URL: ${{ vars.SITE_URL }}
+          FIRST_FILE: ${{ runner.temp }}/first.json
       - id: fetch
         run: npm run data ${{ env.NEWS == 'true' && '-- --news' || '' }}
         env:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+          FIRST_FILE: ${{ runner.temp }}/first.json
           FINMIND_BUDGET: ${{ github.ref != 'refs/heads/main' && '60' || '' }}   # 其他分支只是試跑，少用一點
           NODE_OPTIONS: --max-old-space-size=4096
       # 不合格就在這裡停下來，網站維持前一次的內容
       - run: npm run verify
-      # 選用：有設定 NTFY_TOPIC 才會送手機推播（做法在網頁的「設定」）
+      # 選用：打開手機推播的才會送
       - if: github.ref == 'refs/heads/main' && env.NEWS != 'true'
         run: node scripts/notify.mjs
         env:
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           DD_ALERTS: ${{ secrets.DD_ALERTS }}
           SITE_URL: ${{ vars.SITE_URL }}
@@ -87,6 +96,7 @@ jobs:
       - if: failure() && github.ref == 'refs/heads/main'
         run: node scripts/notify.mjs --fail
         env:
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
   deploy:

@@ -2,7 +2,7 @@
 // 其他參數：--core 只處理追蹤名單（約 900 檔，較快）；--fetch-only 只更新快取、不計算；--no-fetch 只用快取重算
 //           --news 只更新新聞和公司公告，其他沿用快取（很快，盤中用）
 //           --fill 只補歷史、不計算（npm run fill）；--fill=3 連續補 3 小時，免費次數用完就等下一輪
-// 環境變數：YAHOO_MIN 個股歷史最多抓幾分鐘；FINMIND_BUDGET 每小時最多用幾次 FinMind；FINMIND_TOKEN 免費金鑰
+// 環境變數：FIRST_FILE 想優先補的股票（自己的自選和持股，由 notify.mjs --pull 寫好）；YAHOO_MIN 個股歷史最多抓幾分鐘；FINMIND_BUDGET 每小時最多用幾次 FinMind；FINMIND_TOKEN 免費金鑰
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import * as P from '../lib/providers.mjs';
@@ -21,6 +21,8 @@ const MAX_CORE = Number(process.env.MAX_DEEP || 950), YAHOO_MS = Number(process.
 // 只補歷史時再少用 30 次，留給緊接在後面的更新查大盤、法人總額和融資
 const LIMIT = Number(process.env.FINMIND_BUDGET || (process.env.FINMIND_TOKEN ? 560 : 280)), meter = makeMeter({ limit: has('--no-fetch') || has('--demo') ? 0 : FILL ? Math.max(0, LIMIT - 30) : LIMIT, book: await readCache('fm-used') || [], onStop: error => { log('  FinMind 額度用完，剩下的下次再補'); failures.push({ name: 'finmind', error }); } }), fm = fn => meter.call(fn);
 const use = (name, hours, fn, off = OFFLINE) => cached(name, off ? 1e9 : hours, fn), addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10), today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+// 自己的自選和持股：一定放進追蹤名單，歷史也最先補。執行紀錄是公開的，所以不印代號
+const FIRST = (() => { try { return JSON.parse(readFileSync(process.env.FIRST_FILE, 'utf8')); } catch { return []; } })();
 const hash = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
 async function real() {
@@ -35,7 +37,7 @@ async function real() {
   const all = (async () => {
     raw.quotes = await use('quotes', 2, P.quotes) || {}; raw.list = await use('listed', 72, P.list) || []; raw.val = await use('valuation', 2, P.valuation) || {}; raw.rev = await use('revenue', 12, P.revenue) || {}; raw.eps = await use('eps', 12, P.eps) || {}; const bul = await use('bulletin2', NEWS ? 1 : 2, P.bulletin, OFFLINE && !NEWS) || {}; raw.co = bul.news || []; raw.confNew = bul.conf || [];
     raw.flags = await use('flags', 3, P.flags) || {}; raw.exdiv = await use('exdiv', 6, P.exDiv) || {}; raw.ratios = await use('ratios', 24, P.ratios) || {}; raw.balance = await use('balance', 24, P.balance) || {}; raw.pledge = await use('pledge', 72, P.pledge) || {}; raw.insider = await use('insider', 6, P.insider) || {};
-    raw.meetings = await use('meetings', 24, P.meetings) || []; raw.halts = await use('halts', 6, P.halts) || []; raw.holidays = await use('holidays', 72, P.holidays) || []; raw.directors = await use('directors', 72, P.directors) || { rows: {} };
+    raw.meetings = await use('meetings', 24, P.meetings) || []; raw.halts = await use('halts', 6, P.halts) || []; raw.holidays = await use('holidays', 72, P.holidays) || []; raw.etf = await use('etf', 72, P.etf) || {}; raw.directors = await use('directors', 72, P.directors) || { rows: {} };
     raw.marginStock = await use('marginStock', 3, P.marginStock) || {}; raw.instOTC = await use('instOTC', 2, P.instOTC) || { rows: {} };
   })();
   await Promise.all([world, tw, all]);
@@ -50,7 +52,7 @@ async function real() {
   // 追蹤名單：族群股 ＋ 成交金額前段班 ＋ 通過兩大條件且有流動性者。法人與財報歷史優先補這些
   const mk = Object.fromEntries(raw.list.map(r => [r.id, r.market])), quoted = Object.keys(raw.quotes), inTheme = [...new Set(THEMES.flatMap(t => t.stocks.map(s => s.id)))].filter(id => raw.quotes[id] || !quoted.length);
   const pool = raw.list.filter(r => raw.quotes[r.id] && !inTheme.includes(r.id)).map(r => { const v = raw.val[r.id] || {}, e = raw.eps[r.id] || {}, s = raw.rev[r.id] || {}, q = raw.quotes[r.id]; return { id: r.id, amt: q.amt, pass: qualify({ industry: r.industry, pe: v.pe, epsTTM: v.pe > 0 ? q.c / v.pe : 0, opIncome: e.opIncome, preTax: e.preTax, netIncome: e.netIncome, rev: s.rev, revCumYoY: s.cumYoY }).pass }; }).sort((a, b) => b.amt - a.amt);
-  const core = [...new Set([...inTheme, ...pool.slice(0, 80).map(p => p.id), ...pool.filter(p => p.pass && p.amt > 3e7).map(p => p.id)])].slice(0, MAX_CORE), rest = has('--core') ? [] : quoted.filter(id => !core.includes(id)).sort((a, b) => raw.quotes[b].amt - raw.quotes[a].amt);
+  const first = FIRST.filter(id => raw.quotes[id]), core = [...new Set([...first, ...inTheme, ...pool.slice(0, 80).map(p => p.id), ...pool.filter(p => p.pass && p.amt > 3e7).map(p => p.id)])].slice(0, MAX_CORE), rest = has('--core') ? [] : quoted.filter(id => !core.includes(id)).sort((a, b) => raw.quotes[b].amt - raw.quotes[a].amt);
   raw.core = new Set(core); const ids = [...core, ...rest];
 
   // 新聞：每次更新都抓、逐日累積。成交最熱的幾檔連個股新聞一起抓，用掉的次數不超過剩下的四分之一
@@ -106,7 +108,7 @@ async function real() {
   // 集保大戶持股分級：每週公布一次，留存歷史
   const big = async () => { const t = await use('tdcc/latest', 20, P.tdcc); if (t?.date) await writeCache(`tdcc/${t.date}`, t.rows); const l = (await readCache('tdcc/dates') || []).concat(t?.date || []); raw.big = {}; const ds = [...new Set(l)].sort().slice(-110); if (!OFFLINE) await writeCache('tdcc/dates', ds); for (const d of ds) { const r = await readCache(`tdcc/${d}`); if (r) raw.big[d] = r; } };
   // 歷史一檔一檔補，成交金額大的先補；法人先於其他。補的時候只用 FinMind，所以要等 Yahoo 的日 K 抓完，才換成官方的
-  const amt = id => raw.quotes[id]?.amt || 0, top = [...core].sort((a, b) => amt(b) - amt(a)), F = makeFill({ P, read: readCache, write: writeCache, log, meter, cal, last, today, listed, splits: raw.splits, exAll });
+  const amt = id => raw.quotes[id]?.amt || 0, top = [...new Set([...first, ...[...core].sort((a, b) => amt(b) - amt(a))])], F = makeFill({ first, P, read: readCache, write: writeCache, log, meter, cal, last, today, listed, splits: raw.splits, exAll });
   if (has('--no-fetch') || NEWS) { await Promise.all([usa(), big()]); if (NEWS) await writeCache('fm-used', meter.book); }
   else {
     // 平常：法人和 Yahoo 的日 K 同時抓，並留一些次數給有異常的日 K。只補歷史（--fill）時，這些都不用做

@@ -1,7 +1,7 @@
 // 持股帳本與健檢：成本、損益、股利、貼上與匯出、每一條規則
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { book, value, peak, stats, missing, parsePaste, toCSV, feeOf, taxRate, live, newId } from '../web/core/ledger.js';
+import { book, dayGain, value, peak, stats, missing, offDay, parsePaste, toCSV, feeOf, taxRate, live, newId } from '../web/core/ledger.js';
 import { health, alike } from '../web/core/health.js';
 
 let k = 0; const T = (t, id, d, q, p, o = {}) => ({ i: String(++k).padStart(6, '0'), t, id, d, q, p, ...o }), near = (a, b, e = 0.01) => assert.ok(Math.abs(a - b) <= e, `${a} ≠ ${b}`);
@@ -21,7 +21,7 @@ test('配股、分割只改股數，總成本不變；刪除的紀錄不算；�
   const r = book([T('buy', '0050', '2025-01-02', 1000, 200), T('split', '0050', '2025-06-18', 4, 0), T('stk', '0050', '2025-08-01', 100, 0), T('buy', '0050', '2025-09-01', 9999, 1, { x: 1 })]); assert.equal(r.hold[0].shares, 4100); near(r.hold[0].amt, 200000);
   const d = book([T('buy', '2330', '2026-01-02', 1000, 100), T('sell', '2330', '2026-01-02', 1000, 101)]); assert.equal(d.hold.length, 0); assert.equal(d.bad.length, 0);
 });
-test('估值：美股換成台幣，今日損益由漲跌幅反推', () => { const h = book([T('buy', '2330', '2026-01-02', 1000, 100), T('buy', 'NVDA', '2026-01-02', 10, 100)]).hold, v = value(h, { 2330: { c: 110, chg: 10 }, NVDA: { c: 120, chg: 0 } }, { fx: 32 }); near(v[0].today, 10000); near(v[1].value, 38400); near(v[1].pnl, 6400); assert.ok(v[0].pnl < 10000 && v[0].pnl > 9000); });
+test('估值：美股換成台幣，今日損益用昨收算', () => { const a = [T('buy', '2330', '2026-01-02', 1000, 100), T('buy', 'NVDA', '2026-01-02', 10, 100)], P = { 2330: { c: 110, pv: 100, chg: 10 }, NVDA: { c: 120, pv: 120, chg: 0 } }, h = book(a).hold, v = value(h, P, { fx: 32, gain: dayGain(a, P, '2026-12-24') }); near(v[0].today, 10000); near(v[1].value, 38400); near(v[1].pnl, 6400); assert.ok(v[0].pnl < 10000 && v[0].pnl > 9000); });
 test('最多曾經賺多少：用還原價算，除息不會被當成下跌', () => { const bars = [['2026-01-02', 0, 0, 0, 100], ['2026-01-05', 0, 0, 0, 150], ['2026-01-06', 0, 0, 0, 90], ['2026-01-07', 0, 0, 0, 99]], h = book([T('buy', '2330', '2026-01-02', 1000, 100)]).hold[0], p = peak(h, bars, [0.9, 0.9, 1, 1]); near(p.pct, 50); assert.equal(p.d, '2026-01-05'); near(p.now, 10); });
 test('分割前買的：最多曾經賺多少不會算錯，並提醒補記分割；股數已經換算過的，舊配息也跟著換算', () => {
   const K = { bars: [['2025-01-02', 0, 0, 0, 50], ['2025-06-18', 0, 0, 0, 60], ['2025-12-01', 0, 0, 0, 55]], factor: [1, 1, 1], sp: [['2025-06-18', 0.25]] }, dv = { '0050': [['2025-03-03', 2.7, 0, 1.4, 0.25], ['2025-07-21', 0.36, 0, 0.7]] }, KK = { '0050': K };

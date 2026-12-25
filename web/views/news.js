@@ -1,10 +1,10 @@
 // 新聞：大盤財經標題、我的股票、公司公告。只列標題，點下去到原網站看
-import { $, $$, esc, load, all, n, delta, go, store, settings, lists, newsLive, press, PACK } from '../util.js';
+import { $, $$, esc, load, all, n, md, delta, go, store, settings, lists, newsLive, press, PACK } from '../util.js';
 import { KINDS, dedupe, kind, risk } from '../core/news.js';
 import { mine } from '../book.js';
 import { subnav } from './parts.js';
 
-const MK = { tw: '台股', intl: '國際', ex: '證交所' }, WD = '日一二三四五六', dayName = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}（${WD[new Date(d.slice(0, 10) + 'T00:00:00Z').getUTCDay()]}）`;
+const MK = { tw: '台股', intl: '國際', ex: '證交所' }, WD = '日一二三四五六', dayName = d => `${md(d)}（${WD[new Date(d.slice(0, 10) + 'T00:00:00Z').getUTCDay()]}）`;
 const warn = t => t ? `<span class="tag warn">${esc(t)}</span> ` : '';
 // 一則新聞；一則公告
 export const item = ([d, t, s, h], extra = '', byDay = false) => `<li><a href="${esc(h)}" target="_blank" rel="noopener">${esc(t)}</a><small>${extra}${esc([byDay ? '' : dayName(d), d.slice(11)].filter(Boolean).join(' '))}${byDay && d.length < 11 ? '' : '　'}${esc(s)}</small></li>`;
@@ -21,7 +21,7 @@ export function homeNews(N, by, ids) {
 // 個股頁的新聞：公告和預先抓好的先顯示；網站版捲到這裡才查最新的
 export function stockNews(el, { code, co, hl }) {
   const live = !PACK && settings().fm, L = r => `<ul class="news">${r.map(x => item(x)).join('')}</ul>`; let gone = false;
-  const draw = (l, note) => { el.innerHTML = `${co.length ? `<h3>公司公告</h3><ul class="news">${co.map(notice).join('')}</ul>` : ''}<h3${co.length ? ' style="margin-top:14px"' : ''}>近幾天的新聞</h3>${l.length ? L(l.slice(0, 8)) + (l.length > 8 ? `<details><summary>再看 ${l.length - 8} 則</summary>${L(l.slice(8))}</details>` : '') : ''}<small>${note}</small>`; }, TIP = '標題由 FinMind 彙整，內容以原網站為準。新聞常在漲完之後才出現，不要只因為好消息就買。', NONE = `沒有查到這檔最近的新聞${co.length ? '' : '和公告'}，可以用下面的 Yahoo 股市連結再看一次。`;
+  const draw = (l, note) => { el.innerHTML = `${co.length ? `<h3>公司公告</h3><ul class="news">${co.slice(0, 5).map(notice).join('')}</ul>${co.length > 5 ? `<details><summary>再看 ${co.length - 5} 則公告</summary><ul class="news">${co.slice(5).map(notice).join('')}</ul></details>` : ''}` : ''}<h3${co.length ? ' style="margin-top:14px"' : ''}>近幾天的新聞</h3>${l.length ? L(l.slice(0, 8)) + (l.length > 8 ? `<details><summary>再看 ${l.length - 8} 則</summary>${L(l.slice(8))}</details>` : '') : ''}<small>${note}</small>`; }, TIP = '標題由 FinMind 彙整，內容以原網站為準。新聞常在漲完之後才出現，不要只因為好消息就買。', NONE = `沒有查到這檔最近的新聞${co.length ? '' : '和公告'}，可以用下面的 Yahoo 股市連結再看一次。`;
   if (!live) { draw(hl, hl.length ? TIP : PACK ? '這份快照沒有收這檔的新聞，可以用下面的 Yahoo 股市連結看。' : '在設定打開 FinMind 查詢，這裡就會自動列出新聞。'); return null; }
   draw(hl, hl.length ? TIP : '讀取新聞中…');
   const io = new IntersectionObserver(async e => { if (!e.some(x => x.isIntersecting)) return; io.disconnect(); try { const r = await newsLive(code); if (!gone) { const v = dedupe([...(r || []), ...hl]).slice(0, 30); draw(v, v.length ? TIP : NONE); } } catch { if (!gone) draw(hl, hl.length ? TIP : '這次查不到新聞，可能是 FinMind 的免費次數用完了，一小時後再試，或用下面的 Yahoo 股市連結。'); } }, { rootMargin: '300px' }); io.observe(el);
@@ -47,7 +47,7 @@ export default async function (box) {
   }
   function company() {
     const v = N.co.filter(r => (!st.k || kind(r[3]) === st.k) && (!q || r[2].startsWith(q) || (by[r[2]]?.name || '').toUpperCase().includes(q)));
-    out.innerHTML = `<div class="chips" role="group" aria-label="公告種類">${KINDS.map(([k, t]) => `<button data-k="${k}" aria-pressed="${st.k === k}">${t}</button>`).join('')}</div><label for="nq" class="sr">找公司</label><input id="nq" type="search" placeholder="輸入代號或公司名稱" value="${esc(q)}" autocomplete="off" style="margin-top:10px;max-width:340px"><div class="card" style="margin-top:12px">${v.length ? byDay(v.slice(0, count), ([d, t, id, title]) => `<li>${warn(risk(title))}${esc(title)}<small><a href="${go(id)}">${esc(by[id]?.name || id)}</a> ${esc(id)}　${esc(t)}${own.has(id) ? '　<b class="info">你的股票</b>' : ''}</small></li>`) : '<p>沒有符合的公告。</p>'}</div>${v.length > count ? `<p style="margin-top:10px"><button data-more="1">再看 100 則（共 ${n(v.length)} 則）</button></p>` : ''}<small>近 9 天上市與上櫃公司的重大訊息，來自公開資訊觀測站。「要留意」是用標題的關鍵字挑的，可能會漏掉或多標。</small>`;
+    out.innerHTML = `<div class="chips" role="group" aria-label="公告種類">${KINDS.map(([k, t]) => `<button data-k="${k}" aria-pressed="${st.k === k}">${t}</button>`).join('')}</div><label for="nq" class="sr">找公司</label><input id="nq" type="search" placeholder="輸入代號或公司名稱" value="${esc(q)}" autocomplete="off" style="margin-top:10px;max-width:340px"><div class="card" style="margin-top:12px">${v.length ? byDay(v.slice(0, count), ([d, t, id, title]) => `<li>${warn(risk(title))}${esc(title)}<small><a href="${go(id)}">${esc(by[id]?.name || id)}</a> ${esc(id)}　${esc(t)}${own.has(id) ? '　<b class="info">你的股票</b>' : ''}</small></li>`) : '<p>沒有符合的公告。</p>'}</div>${v.length > count ? `<p style="margin-top:10px"><button data-more="1">再看 100 則（共 ${n(v.length)} 則）</button></p>` : ''}<small>近兩週上市與上櫃公司的重大訊息，來自公開資訊觀測站；從 12/24 開始每天累積，個股頁的「新聞」可以看到近 90 天。「要留意」是用標題的關鍵字挑的，可能會漏掉或多標。</small>`;
   }
   const draw = () => { io?.disconnect(); ({ mk: market, my, co: company })[st.tab](); };
   box.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset; if (d.t) { st.tab = d.t; press(b.parentNode, b); count = 60; keep(); draw(); } else if (d.g) { st.g = d.g; keep(); draw(); } else if (d.k != null) { st.k = d.k; count = 60; keep(); draw(); } else if (d.more) { count += 100; draw(); } });

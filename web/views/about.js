@@ -1,13 +1,15 @@
 // 關於：這個網頁做什麼、資料來源與授權、方法出處、隱私、免責聲明
-import { esc, load, PACK, VERSION } from '../util.js';
+import { esc, load, n, PACK, VERSION } from '../util.js';
 import { rowsTable } from './parts.js';
 import { LOCKED } from '../lock.js';
 const link = (t, h) => `<a href="${esc(h)}" target="_blank" rel="noopener">${esc(t)}</a>`;
 const SOURCES = [
-  ['臺灣證券交易所 OpenAPI', 'https://openapi.twse.com.tw/', '上市股票收盤、本益比、營收、財報、公告、注意與處置股、除權息、董監持股、股東會、個股融資', '官方開放介接，標示採用政府資料開放授權條款'],
+  ['臺灣證券交易所 OpenAPI', 'https://openapi.twse.com.tw/', '上市股票收盤、本益比、營收、財報、公告、注意與處置股、除權息、董監持股、股東會、個股融資、新聞稿、ETF 的追蹤指數與規模、定期定額排行', '官方開放介接，標示採用政府資料開放授權條款'],
   ['證券櫃檯買賣中心 OpenAPI', 'https://www.tpex.org.tw/openapi/', '上櫃股票的同類資料，以及上櫃法人買賣超', '官方開放介接。要公開散布時，限已列入政府資料開放平臺的項目'],
   ['FinMind', 'https://finmindtrade.com/', '整理好的官方歷史：個股逐日成交、除權息參考價、法人、融資、營收與財報，法人總額、外資期貨、大盤歷史；另有個股新聞', '教育與非商業用途'],
   ['Yahoo Finance', 'https://finance.yahoo.com/', '國際指數、匯率、美股；還沒換成官方資料的台股日 K', '個人使用'],
+  ['Yahoo 股市新聞 RSS', 'https://tw.stock.yahoo.com/rss-index', '台股與國際的財經新聞標題，只放標題和連結，內文到原網站看', '個人、非商業使用，保留出處'],
+  ['中央社 RSS', 'https://www.cna.com.tw/about/rss.aspx', '財經新聞標題，只放標題和連結，內文到原網站看', '個人、非商業使用，保留出處'],
   ['集保結算所開放資料', 'https://www.tdcc.com.tw/', '每週大戶持股分級', '政府開放資料'],
   ['富果行情 API（選用）', 'https://developer.fugle.tw/', '盤中看盤頁的即時價、五檔與分時走勢，用你自己申請的金鑰', '依富果的使用規範，只給自己看，不能轉傳給別人'],
 ];
@@ -24,18 +26,29 @@ const METHODS = [
   ['族群的領先、轉強、降溫、落後', 'Julius de Kempenaer 的 RRG 概念', 'https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-types/relative-rotation-graphs-rrg-charts', '只借用四象限的想法，計算方式是本站自己的簡化版。'],
   ['大跌機率與可能範圍', 'Barone-Adesi 等人的過濾歷史模擬法', 'https://ideas.repec.org/a/wly/jfutmk/v19y1999i5p583-602.html', '原方法用 GARCH 模型調整波動，本站用較簡單的 20 日波動比例。'],
 ];
+// 每種資料什麼時候自動更新（和 .github/workflows 的排程一致）
+const WHEN = [
+  ['收盤價、三大法人、燈號、選股、策略訊號', '週一到週五 17:43'],
+  ['融資融券', '週一到週五 21:23'],
+  ['美股與國際指數', '週二到週六 06:47'],
+  ['財經新聞、公司公告', '上面每次都會抓，週一到週五 12:37 再多抓一次'],
+  ['營收、財報、除權息、行事曆', '公司公布後的下一次更新'],
+  ['大戶持股', '集保每週公布一次，公布後的下一次更新'],
+  ['十年股價與籌碼歷史', '一天 17 次，一檔一檔換成官方資料'],
+];
 export default async function (box) {
-  const m = await load('market').catch(() => null);
+  const [m, S, T, U] = await Promise.all(['market', 'stocks', 'themes', 'us'].map(f => load(f).catch(() => null))), rows = S?.rows || [], N = f => n(rows.filter(f).length);
   box.innerHTML = `<h1>關於 DDstock</h1>
   <section class="card creed"><img src="icon.svg" alt="" width="64" height="64"><div><h2>不一定賺很多，但風險控制一定做好</h2><p>先想會賠多少，再想能賺多少。這裡只幫你看盤、選股和記錄，不連證券帳戶，也不能下單。</p></div></section>
   <h2>這句話怎麼做到</h2><div class="card"><ol class="steps" style="margin:0"><li><b>先看燈號，決定最多放多少錢。</b>${m ? m.levels.map(x => `${esc(x.name)} ${x.max}%`).join('、') : '燈號越差，上限越低'}。</li><li><b>先定停損，再算能買幾股。</b>預設每一筆最多賠總資金的 1%。</li><li><b>不把錢壓在同一個地方。</b>預設單一個股最多 20%，同一族群最多 40%。</li><li><b>先刷掉不該碰的公司。</b>本益比過高、虧損、沒有營收或還在轉型的，選股時預設排除。</li><li><b>買了以後每天檢查。</b>持股只要違反一條規則，封面和持股頁就會直接說出來。</li><li><b>做不到的就說做不到。</b>每條規則都用歷史檢驗，成績好壞都放在<a href="#check">這些判斷準不準</a>。</li></ol><p class="mute" style="margin-top:10px">這些規則能限制每次賠多少，不能保證不賠。遇到跳空或跌停，實際賣出的價格可能比停損價差很多。</p></div>
+  <h2>資料多久更新</h2><div class="card"><p>${PACK ? '<b>這是私人快照，不會自己更新</b>，要重新做一份才有新的資料。放到自己的網站後，會照下面的時間自動更新，' : '照下面的時間自動更新（台灣時間），'}整個過程由固定的程式執行，不需要 AI。</p><table class="wrap" style="margin-top:8px"><tbody>${WHEN.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</tbody></table><p style="margin-top:10px">排程偶爾會晚幾分鐘到幾十分鐘。這些資料盤中不會跳動。${PACK ? '想看盤中的價格，按個股頁的「盤中即時價（證交所）」。' : '想看即時價，可以在<a href="#live">盤中看盤</a>接上自己的富果金鑰，或按個股頁的「盤中即時價（證交所）」。'}${m ? `目前是 ${esc(m.asOf)} 收盤的資料，於 ${esc(new Date(m.generatedAt).toLocaleString('zh-TW', { hour12: false }))} 算好。` : ''}</p></div>
+  ${rows.length && m ? `<h2>收了哪些股票</h2><div class="card">${rowsTable([['上市櫃股票', `${n(PACK ? rows.filter(r => !/^00/.test(r.id)).length : m.total)} 檔`], ['ETF', `${N(r => /^00/.test(r.id))} 檔`], ['優先整理的股票', `${N(r => r.core)} 檔`], ...(T ? [['族群裡的股票', `${n(new Set(T.themes.flatMap(x => x.members.map(s => s.id))).size)} 檔`]] : []), ...(U ? [['美股', `${n(U.stocks?.length ?? U.rows?.length ?? 0)} 檔`]] : [])])}<small>「優先整理的股票」是族群裡的股票，加上每天成交比較大的和通過兩大條件的。它們的籌碼和財報歷史最完整，也最先換成官方股價。${PACK ? `這份快照為了縮小檔案只收一部分，完整版有 ${n(m.total)} 檔股票。` : '其他股票的籌碼，打開個股頁時才由瀏覽器去查。'}</small></div>` : ''}
+  ${m?.official?.all[1] && !m.demo ? `<h2>股價有多準</h2><div class="card"><p>每天的收盤價、最高最低和成交量，直接來自證交所與櫃買中心。十年歷史會一檔一檔換成官方逐日成交，除權息用官方參考價還原。目前換好的：</p>${rowsTable([['優先整理的股票', `${m.official.core[0].toLocaleString()}／${m.official.core[1].toLocaleString()} 檔`], ['全部有 K 線的股票與 ETF', `${m.official.all[0].toLocaleString()}／${m.official.all[1].toLocaleString()} 檔`]])}<small>還沒換的暫時用 Yahoo。隨機抽 60 檔和官方逐日比對：近一年的收盤價 99.6% 的日子相同，5 到 10 年前只有 78%；成交量近一年約四分之一的日子差 2% 以上。每檔的 K 線下方會寫是不是官方資料。現金增資那天照交易所公布的漲跌，不另外調整。剛上市櫃的股票，掛牌前在興櫃的那段沒有官方參考價，照 Yahoo 的配息還原，只適合看大方向。</small></div>` : ''}
   <h2>判斷方法是哪來的</h2><p class="lead mute">所有判斷都是固定規則，不使用 AI。方法都公開多年，不是哪位老師的明牌。把它們組合起來的權重和門檻是本站自己設定的，再用歷史資料檢驗，結果在<a href="#check">這些判斷準不準</a>。</p>
   <div class="card scroll" style="margin-top:10px"><table class="wrap"><thead><tr><th>方法</th><th>出處</th><th>本站怎麼用</th></tr></thead><tbody>${METHODS.map(([a, b, h, d]) => `<tr><td>${esc(a)}</td><td>${h ? link(b, h) : esc(b)}</td><td>${esc(d)}</td></tr>`).join('')}</tbody></table></div>
   <h2>資料來源與授權</h2><div class="card scroll"><table class="wrap"><thead><tr><th>來源</th><th>用在哪裡</th><th>授權</th></tr></thead><tbody>${SOURCES.map(([a, h, d, l]) => `<tr><td>${link(a, h)}</td><td>${esc(d)}</td><td>${esc(l)}</td></tr>`).join('')}</tbody></table></div>
   <p class="mute" style="margin-top:8px">本站含有臺灣證券交易所、證券櫃檯買賣中心與集保結算所的開放資料，依${link('政府資料開放授權條款', 'https://data.gov.tw/license')}與各機關使用條款利用；各機關不為本站的計算結果背書。FinMind 與 Yahoo Finance 只開放個人或非商業使用，所以本站只適合自己看。要公開上架或收費，必須先換成有授權的資料來源，並確認投資顧問的相關法規。</p>
-  ${m?.official?.all[1] && !m.demo ? `<h2>股價有多準</h2><div class="card"><p>每天的收盤價、最高最低和成交量，直接來自證交所與櫃買中心。十年歷史會一檔一檔換成官方逐日成交，除權息用官方參考價還原。目前換好的：</p>${rowsTable([['追蹤名單', `${m.official.core[0].toLocaleString()}／${m.official.core[1].toLocaleString()} 檔`], ['全部股票與 ETF', `${m.official.all[0].toLocaleString()}／${m.official.all[1].toLocaleString()} 檔`]])}<small>還沒換的暫時用 Yahoo。隨機抽 60 檔和官方逐日比對：近一年的收盤價 99.6% 的日子相同，5 到 10 年前只有 78%；成交量近一年約四分之一的日子差 2% 以上。每檔的 K 線下方會寫是不是官方資料。現金增資那天照交易所公布的漲跌，不另外調整。剛上市櫃的股票，掛牌前在興櫃的那段沒有官方參考價，照 Yahoo 的配息還原，只適合看大方向。</small></div>` : ''}
-  <h2>資料多久更新</h2><div class="card"><p>${PACK ? '這是私人快照，不會自己更新，要重新做一份才有新的資料。放到自己的網站後，' : ''}交易日台灣時間約 17:43 更新收盤與法人，21:23 補融資融券，隔天 6:47 補美股；其他時間每小時補一些歷史資料。整個過程由固定的程式執行，不需要 AI。這些資料盤中不會跳動。${PACK ? '想看盤中的價格，按個股頁的「盤中即時價（證交所）」。' : '想看即時價，可以在<a href="#live">盤中看盤</a>接上自己的富果金鑰，或按個股頁的「盤中即時價（證交所）」。'}${m ? `目前是 ${esc(m.asOf)} 收盤的資料，於 ${esc(new Date(m.generatedAt).toLocaleString('zh-TW', { hour12: false }))} 算好。` : ''}</p></div>
-  <h2>隱私</h2><div class="card"><ul class="brief">${LOCKED ? '<li>這個網站上了鎖：資料檔全部用密碼加密。檔案本身誰都下載得到，但沒有密碼就打不開，所以密碼要夠長，也不要和別的網站共用。</li>' : ''}<li>不登入也能用全部功能。沒有廣告、沒有追蹤程式、不使用 Cookie。</li><li>自選、持股、資金、策略、提醒和畫線預設只存在你的瀏覽器，不會上傳。</li>${globalThis.claude?.use ? '<li>這是私人快照版：上面這些紀錄會存一份到你的 Claude 帳號，只有你自己看得到，隨時可以在<a href="#acct">帳號與同步</a>刪除。按「請 Claude 分析」時，才會把那一頁的資料交給 Claude。</li>' : '<li>用 Google 登入後，上面這些紀錄會存一份到網站管理者的 Google Firebase 資料庫，讓你在別的裝置看到。本站只會取得你的名字和信箱。其他使用者看不到你的紀錄，但網站管理者在後台技術上看得到。你可以隨時在<a href="#acct">帳號與同步</a>刪除雲端那份。</li>'}<li>看追蹤名單以外的股票，或按「查近 5 天的新聞」時，瀏覽器會把股票代號送到 FinMind。可以在<a href="#set">設定</a>關掉。</li><li>自己開啟盤中看盤時，瀏覽器會用你的金鑰直接連到富果，對方會知道你在看哪些股票。金鑰只存在這個瀏覽器，不會上傳、備份或同步。</li><li>自己開啟手機推播時，通知內容會經過 ntfy.sh 的伺服器。</li><li>點外部連結（證交所、Yahoo、Goodinfo 等）會離開本站，適用對方的隱私政策。</li></ul></div>
+  <h2>隱私</h2><div class="card"><ul class="brief">${LOCKED ? '<li>這個網站上了鎖：資料檔全部用密碼加密。檔案本身誰都下載得到，但沒有密碼就打不開，所以密碼要夠長，也不要和別的網站共用。</li>' : ''}<li>不登入也能用全部功能。沒有廣告、沒有追蹤程式、不使用 Cookie。</li><li>自選、持股、資金、策略、提醒和畫線預設只存在你的瀏覽器，不會上傳。</li>${globalThis.claude?.use ? '<li>這是私人快照版：上面這些紀錄會存一份到你的 Claude 帳號，只有你自己看得到，隨時可以在<a href="#acct">帳號與同步</a>刪除。按「請 Claude 分析」時，才會把那一頁的資料交給 Claude。</li>' : '<li>用 Google 登入後，上面這些紀錄會存一份到網站管理者的 Google Firebase 資料庫，讓你在別的裝置看到。本站只會取得你的名字和信箱。其他使用者看不到你的紀錄，但網站管理者在後台技術上看得到。你可以隨時在<a href="#acct">帳號與同步</a>刪除雲端那份。</li>'}<li>看「優先整理」以外的股票，或按「查近 5 天的新聞」時，瀏覽器會把股票代號送到 FinMind。可以在<a href="#set">設定</a>關掉。</li><li>自己開啟盤中看盤時，瀏覽器會用你的金鑰直接連到富果，對方會知道你在看哪些股票。金鑰只存在這個瀏覽器，不會上傳、備份或同步。</li><li>自己開啟手機推播時，通知內容會經過 ntfy.sh 的伺服器。</li><li>點外部連結（證交所、Yahoo、Goodinfo 等）會離開本站，適用對方的隱私政策。</li></ul></div>
   <h2>免責聲明</h2><div class="card"><p>本站不是證券投資顧問，內容是依固定規則整理公開資料的結果，僅供個人研究，不構成買賣建議，也不保證獲利或避免虧損。資料可能延遲、缺漏或有誤，下單前請以證交所、櫃買中心和券商公布的為準。投資盈虧由你自己負責。</p></div>
   <h2>使用的開放原始碼</h2><div class="card"><p>K 線圖使用 ${link('TradingView Lightweight Charts™', 'https://www.tradingview.com/')}，Copyright (с) 2025 TradingView, Inc.，以 Apache License 2.0 授權。<a href="vendor/lightweight-charts.LICENSE.txt" target="_blank" rel="noopener">授權全文</a></p><p style="margin-top:8px">最初的想法參考 ${link('wakin61043/tw-trading-dashboard', 'https://github.com/wakin61043/tw-trading-dashboard')}，程式碼為重新撰寫。</p></div><p class="mute" style="margin-top:16px">版本 ${VERSION}</p>`;
 }

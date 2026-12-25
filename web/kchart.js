@@ -21,23 +21,25 @@ export function kchart(host, opt) {
   const keep = () => store.set('kc.' + kind, st), hasAdj = factor.some(f => Math.abs(f - 1) > 1e-4), id = `kc${++uid}`;
   let ink = store.get('ink.' + key, []); const saveInk = () => { if (!store.set('ink.' + key, ink)) say('瀏覽器不允許儲存，重新整理後畫線會消失'); };
 
+  const popHead = t => `<div class="pop-h"><b>${t}</b><button data-do="close">完成</button></div>`;
   host.innerHTML = `<div class="kc" id="${id}">
     <div class="kc-head"><b>${esc(title)}</b><span class="row">${nav ? '<button data-nav="-1" aria-label="上一檔">‹<span class="wide"> 上一檔</span></button><button data-nav="1" aria-label="下一檔"><span class="wide">下一檔 </span>›</button>' : ''}<button data-do="exit" aria-label="離開全螢幕">離開<span class="wide">全螢幕</span></button></span></div>
     <div class="kc-bar">
       <span class="seg o1" role="group" aria-label="K 線週期">${['D', 'W', 'M'].map(u => `<button data-unit="${u}" aria-label="${UNIT[u]}線">${UNIT[u]}<span class="wide">線</span></button>`).join('')}</span>
       <span class="seg o3" role="group" aria-label="顯示範圍" data-g="span"></span>
       <span class="seg o3" role="group" aria-label="縮放"><button data-do="out" aria-label="縮小，看更長的時間">－</button><button data-do="in" aria-label="放大，看更短的時間">＋</button></span>
-      <details class="menu"><summary>指標</summary><div class="pop" data-g="opt"></div></details>
-      <details class="menu"><summary>策略</summary><div class="pop" data-g="play"></div></details>
-      <details class="menu"><summary>畫線</summary><div class="pop">${Object.entries(TOOLS).map(([k, t]) => `<button data-tool="${k}">${t.name}</button>`).join('')}<button data-do="clear">清除全部畫線</button></div></details>
+      ${hasAdj ? '<button data-do="adj" title="把除權息造成的缺口補平，看報酬用；關掉就是當時實際成交的價格">還原權息</button>' : ''}
+      <details class="menu"><summary>指標</summary><div class="pop">${popHead('指標')}<div data-g="opt"></div></div></details>
+      <details class="menu"><summary>策略</summary><div class="pop">${popHead('策略')}<div data-g="play"></div></div></details>
+      <details class="menu"><summary>畫線</summary><div class="pop">${popHead('畫線')}${Object.entries(TOOLS).map(([k, t]) => `<button data-tool="${k}">${t.name}</button>`).join('')}<button data-do="clear">清除全部畫線</button></div></details>
       <button data-do="full" aria-label="全螢幕">全螢幕</button>
     </div>
-    <div class="kc-read num" data-g="read"></div><div class="kc-ma num" data-g="ma"></div><div class="kc-play" data-g="said" hidden></div>
-    <div class="kc-wrap"><div class="kc-tip" data-g="hint" role="status" hidden></div><div class="kc-plot" tabindex="0" role="group" aria-label="K 線圖。左右方向鍵移動十字線，加減鍵縮放，Esc 取消"></div></div>
+    <div class="kc-info"><div class="kc-read num" data-g="read"></div><div class="kc-ma num" data-g="ma"></div><div class="kc-tip" data-g="hint" role="status" hidden></div></div><div class="kc-play" data-g="said" hidden></div>
+    <div class="kc-wrap"><div class="kc-plot" tabindex="0" role="group" aria-label="K 線圖。左右方向鍵移動十字線，加減鍵縮放，Esc 取消"></div></div>
     <p class="sr" aria-live="polite" data-g="live"></p>
     <div class="kc-foot"><details class="kc-how"><summary>現在這些副圖怎麼看</summary><dl data-g="how"></dl></details><small>圖表元件：<a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts™</a></small></div>
   </div>`;
-  const root = $('.kc', host), plot = $('.kc-plot', root), G = k => $(`[data-g="${k}"]`, root), say = t => { const h = G('hint'); h.hidden = !t; h.textContent = t || ''; };
+  const root = $('.kc', host), plot = $('.kc-plot', root), G = k => $(`[data-g="${k}"]`, root), say = t => { const h = G('hint'); h.hidden = !t; h.textContent = t || ''; }, C = c => c.startsWith('--') ? css(c) : c, V = c => c.startsWith('--') ? `var(${c})` : c, zoomFont = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
   const num = v => n(v, Math.abs(v) >= 10000 ? Math.min(dp, 0) : dp), full = v => n(v, dp);
 
   // ── 資料：還原 → 換週期 → 指標 ──
@@ -62,7 +64,7 @@ export function kchart(host, opt) {
     return { m, p };
   }
   const paintMarks = (D, k, dense) => {
-    const c = D.play, a = c.m.map(q => ({ time: D.b[q.i][0], position: q.buy ? 'belowBar' : 'aboveBar', shape: q.buy ? 'arrowUp' : 'arrowDown', color: q.buy ? '#ffd35c' : '#ffffff', size: 1, text: dense ? '' : q.text })), b = dense ? [] : c.p.flatMap(q => q.l.slice(0, 1).map(z => ({ time: D.b[q.i][0], position: z.side > 0 ? 'belowBar' : 'aboveBar', shape: 'square', color: '#8cc3ff', size: 0.5, text: z.tag })));
+    const c = D.play, a = c.m.map(q => ({ time: D.b[q.i][0], position: q.buy ? 'belowBar' : 'aboveBar', shape: q.buy ? 'arrowUp' : 'arrowDown', color: css(q.buy ? '--mark' : '--mark2'), size: 1, text: dense ? '' : q.text })), b = dense ? [] : c.p.flatMap(q => q.l.slice(0, 1).map(z => ({ time: D.b[q.i][0], position: z.side > 0 ? 'belowBar' : 'aboveBar', shape: 'square', color: css('--t-info'), size: 0.5, text: z.tag })));
     const all = [...a, ...b].sort((x, y) => x.time < y.time ? -1 : x.time > y.time ? 1 : 0); if (D.marker) D.marker.setMarkers(all); else if (all.length) D.marker = createSeriesMarkers(k, all); D.dense = dense;
   };
 
@@ -70,18 +72,18 @@ export function kchart(host, opt) {
   function build(range = null) {
     const D = data(), up = css(PX.up), dn = css(PX.dn), last = D.b.length - 1; chart?.remove(); plot.replaceChildren(); if (chart) ro?.disconnect();
     chart = createChart(plot, {
-      autoSize: true, layout: { background: { color: 'transparent' }, textColor: css('--mute'), fontSize: 12, fontFamily: getComputedStyle(document.body).fontFamily, attributionLogo: false, panes: { separatorColor: css('--line'), separatorHoverColor: '#ffffff22' } },
-      grid: { vertLines: { visible: false }, horzLines: { color: '#262626' } }, rightPriceScale: { borderVisible: false, entireTextOnly: true, minimumWidth: narrow() ? 52 : 64 }, timeScale: { borderVisible: false, rightOffset: 3, minBarSpacing: 0.02 }, localization: { locale: 'zh-TW', dateFormat: 'yyyy/MM/dd' }, crosshair: { mode: 0 },
-      handleScroll: { vertTouchDrag: false },
+      autoSize: true, layout: { background: { color: 'transparent' }, textColor: css('--mute'), fontSize: Math.round(12 * zoomFont), fontFamily: getComputedStyle(document.body).fontFamily, attributionLogo: false, panes: { separatorColor: css('--line'), separatorHoverColor: css('--axis') + '44' } },
+      grid: { vertLines: { visible: false }, horzLines: { color: css('--grid') } }, rightPriceScale: { borderVisible: false, entireTextOnly: true, minimumWidth: narrow() ? 52 : 64 }, timeScale: { borderVisible: false, rightOffset: 3, minBarSpacing: 0.02 }, localization: { locale: 'zh-TW', dateFormat: 'yyyy/MM/dd' }, crosshair: { mode: 0 },
+      handleScroll: { vertTouchDrag: false, mouseWheel: isFull() }, handleScale: { mouseWheel: isFull() },
     });
     const k = chart.addSeries(CandlestickSeries, { upColor: up, borderUpColor: up, wickUpColor: up, downColor: dn, borderDownColor: dn, wickDownColor: dn, priceLineVisible: false, priceFormat: { type: 'custom', minMove: 10 ** -dp, formatter: num } });
     k.setData(D.b.map(r => ({ time: r[0], open: r[1], high: r[2], low: r[3], close: r[4] }))); k.priceScale().applyOptions({ mode: st.log ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal, scaleMargins: { top: 0.08, bottom: 0.06 } });
     const pts = v => v.map((x, i) => x == null ? { time: D.b[i][0] } : { time: D.b[i][0], value: x });
-    const addLine = (v, color, pane = 0, o = {}) => { const s = chart.addSeries(LineSeries, { color, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...o }, pane); s.setData(pts(v)); return s; };
-    for (const m of D.ma) addLine(m.v, m.color); if (D.boll) for (const q of ['up', 'dn']) addLine(D.boll[q], '#8fa3b8', 0, { lineStyle: LineStyle.Dashed, lineWidth: 1 });
-    if (st.mark) for (const l of lines) if (l.p > 0) k.createPriceLine({ price: l.p, color: l.color, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: l.title });
+    const addLine = (v, color, pane = 0, o = {}) => { const s = chart.addSeries(LineSeries, { color: C(color), lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...o }, pane); s.setData(pts(v)); return s; };
+    const cb = document.documentElement.dataset.color === 'cb'; for (const m of D.ma) addLine(m.v, m.color, 0, cb && m.n >= 120 ? { lineStyle: m.n === 240 ? LineStyle.Dotted : LineStyle.LargeDashed } : {}); if (D.boll) for (const q of ['up', 'dn']) addLine(D.boll[q], '--c0', 0, { lineStyle: LineStyle.Dashed, lineWidth: 1 });
+    if (st.mark) for (const l of lines) if (l.p > 0) k.createPriceLine({ price: l.p, color: C(l.color), lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: l.title });
     // 除權息：當天參考價會往下調，標出來才不會誤以為是大跌
-    if (st.ex) { const at = new Map(); for (const e of exDays(bars, factor)) at.set(slotOf(D.b, e.date), e); if (at.size) createSeriesMarkers(k, [...at].sort((a, b) => a[0] - b[0]).map(([i]) => ({ time: D.b[i][0], position: 'belowBar', shape: 'circle', color: '#9a9a9a', size: 0.4, text: narrow() ? '' : '權息' }))); D.ex = at; }
+    if (st.ex) { const at = new Map(); for (const e of exDays(bars, factor)) at.set(slotOf(D.b, e.date), e); if (at.size) createSeriesMarkers(k, [...at].sort((a, b) => a[0] - b[0]).map(([i]) => ({ time: D.b[i][0], position: 'belowBar', shape: 'circle', color: css('--mute'), size: 0.4, text: narrow() ? '' : '權息' }))); D.ex = at; }
 
     D.play = playMarks(D); paintMarks(D, k, false);
 
@@ -93,8 +95,8 @@ export function kchart(host, opt) {
         const o = { priceLineVisible: false, lastValueVisible: false, priceFormat: fmt, ...(p.range ? { autoscaleInfoProvider: () => ({ priceRange: { minValue: p.range[0], maxValue: p.range[1] } }) } : {}) };
         if (s.type === 'bar') { const h = chart.addSeries(HistogramSeries, o, j + 1); h.setData(s.v.map((v, i) => v == null ? { time: D.b[i][0] } : { time: D.b[i][0], value: v, color: tone[s.tone](v, i) })); first ??= h; } else first ??= addLine(s.v, s.color, j + 1, o); if (s.type === 'line' && first && s !== out[0]) addLine(s.v, s.color, j + 1, o);
       }
-      for (const m of p.marks || []) first.createPriceLine({ price: m, color: '#555', lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false, title: '' });
-      first.priceScale().applyOptions({ entireTextOnly: true, scaleMargins: { top: 0.28, bottom: 0.04 } }); return { p, out };
+      for (const m of p.marks || []) first.createPriceLine({ price: m, color: css('--axis'), lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false, title: '' });
+      first.priceScale().applyOptions({ mode: PriceScaleMode.Normal, entireTextOnly: true, scaleMargins: { top: 0.28, bottom: 0.04 } }); return { p, out };
     });
     chart.panes().forEach((p, i) => p.setStretchFactor(i ? 1.25 : 5));
     k.attachPrimitive(layer(D)); S = { D, k, last };
@@ -108,19 +110,23 @@ export function kchart(host, opt) {
     if (D.play.m.length || D.play.p.length) chart.timeScale().subscribeVisibleLogicalRangeChange(r => { const t = !!r && r.to - r.from > (narrow() ? 140 : 320); if (t !== D.dense) paintMarks(D, k, t); });
     chart.subscribeCrosshairMove(e => { if (tool && draft && e.point && e.paneIndex === 0) { draft.b = pick(e, true); S.redraw?.(); } show(e.point && e.logical != null ? Math.max(0, Math.min(last, e.logical)) : null); });
     chart.subscribeClick(click); chart.subscribeDblClick(() => { if (!tool) span(); });
+    // 自己拖曳或縮放之後，範圍按鈕就不該還亮著
+    chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (r && aim && (Math.abs(r.from - aim.from) > 2 || Math.abs(r.to - aim.to) > 2)) { aim = null; lit(null); } });
     G('how').innerHTML = D.sub.map(({ p }) => `<dt>${esc(p.name)}</dt><dd>${esc(p.how)}</dd>`).join(''); show(null);
   }
   const place = () => { if (!chart) return; const t = plot.getBoundingClientRect().top, ax = chart.priceScale('right').width() + 6; chart.panes().slice(1).forEach((p, j) => { const e = p.getHTMLElement(), h = $$('.kc-ph', plot)[j]; if (e && h) { h.style.top = e.getBoundingClientRect().top - t + 2 + 'px'; h.style.right = ax + 'px'; } }); };
   const view = () => { const r = chart?.timeScale().getVisibleLogicalRange(); return r ? { from: r.from, to: r.to } : null; };
-  function span(m = st.span[st.unit] ?? (narrow() ? { D: 3, W: 12, M: 36 } : { D: 6, W: 36, M: 60 })[st.unit]) { const b = S?.D.b || data().b, a = m ? slotOf(b, monthsBack(b.at(-1)[0], m)) : 0; chart.timeScale().setVisibleLogicalRange({ from: a - 0.5, to: b.length + Math.max(1, (b.length - a) * 0.03) }); $$('[data-span]', root).forEach(x => x.setAttribute('aria-pressed', +x.dataset.span === m)); }
-  function zoom(f) { const r = view(), len = S.D.b.length; if (!r) return; const w = r.to - r.from, nw = Math.max(12, Math.min(len + 6, w * f)), to = r.to >= len - 1 ? r.to : (r.from + r.to) / 2 + nw / 2; chart.timeScale().setVisibleLogicalRange({ from: to - nw, to }); $$('[data-span]', root).forEach(x => x.setAttribute('aria-pressed', false)); }
+  const wantSpan = () => st.span[st.unit] ?? (narrow() ? { D: 3, W: 12, M: 36 } : { D: 6, W: 36, M: 60 })[st.unit]; let aim = null;
+  const lit = m => $$('[data-span]', root).forEach(x => x.setAttribute('aria-pressed', m != null && +x.dataset.span === m));
+  function span(m = wantSpan()) { const b = S?.D.b || data().b, a = m ? slotOf(b, monthsBack(b.at(-1)[0], m)) : 0; aim = { from: a - 0.5, to: b.length + Math.max(1, (b.length - a) * 0.03) }; chart.timeScale().setVisibleLogicalRange(aim); lit(m); }
+  function zoom(f) { const r = view(), len = S.D.b.length; if (!r) return; const w = r.to - r.from, nw = Math.max(12, Math.min(len + 6, w * f)), to = r.to >= len - 1 ? r.to : (r.from + r.to) / 2 + nw / 2; aim = null; chart.timeScale().setVisibleLogicalRange({ from: to - nw, to }); lit(null); }
 
   // ── 數值列 ──
   function show(i) {
-    const { D, last } = S, unit = p => opt.units?.[p.id] ?? opt.units?.[p.unit] ?? (p.unit === 'pct' ? '%' : ''); cursor = i; const j = i ?? last, r = D.b[j], p = D.b[j - 1]?.[4], c = p ? (r[4] / p - 1) * 100 : null, amp = p ? (r[2] - r[3]) / p * 100 : null, t = v => `<b class="${p ? cls(v - p) : ''}">${full(v)}</b>`, from = st.unit === 'D' ? null : bars[(D.end[j - 1] ?? -1) + 1][0], e = D.ex?.get(j);
-    G('read').innerHTML = `<span>${from && from !== r[0] ? `${esc(from.replaceAll('-', '/'))}～${esc(r[0].slice(5).replace('-', '/'))}` : `${esc(r[0].replaceAll('-', '/'))}（${DAYS[new Date(r[0] + 'T00:00:00Z').getUTCDay()]}）`}</span><span>開 ${t(r[1])}</span><span>高 ${t(r[2])}</span><span>低 ${t(r[3])}</span><span>收 ${t(r[4])}</span>${c == null ? '' : `<span class="${cls(c)}"><b>${c > 0 ? '▲' : c < 0 ? '▼' : ''} ${Math.abs(c).toFixed(2)}%</b></span><span>振幅 ${amp.toFixed(1)}%</span>`}${r[5] ? `<span>量 ${short(r[5])}${esc(opt.volUnit || '')}</span>` : ''}${e ? `<span class="mute">除權息（還原 ${e.pct.toFixed(1)}%）</span>` : ''}${st.unit === 'D' && r[5] && r[1] === r[4] && r[2] === r[3] && Math.abs(c) < 9 ? '<span class="mute">來源只有收盤價</span>' : ''}`;
-    G('ma').innerHTML = D.ma.map(m => `<span><i style="background:${m.color}"></i>${maName(m.n, st.unit)} ${m.v[j] == null ? '—' : full(m.v[j])}${m.v[j] != null && m.v[j - 1] != null ? (m.v[j] >= m.v[j - 1] ? '↑' : '↓') : ''}</span>`).join('') + (D.boll ? `<span><i style="background:#8fa3b8"></i>布林 ${D.boll.up[j] == null ? '—' : `${full(D.boll.dn[j])}～${full(D.boll.up[j])}`}</span>` : '');
-    $$('.kc-ph>span', plot).forEach((el, k) => { el.innerHTML = D.sub[k].out.map(s => { const v = s.v[j]; return `<span>${s.color ? `<i style="background:${s.color}"></i>` : ''}${D.sub[k].out.length > 1 && s.name !== D.sub[k].p.name ? `<em${s.name.length > 4 ? ' class="long"' : ''}>${esc(s.name)}</em> ` : ''}<b class="${s.tone === 'sign' ? cls(v) : ''}">${v == null ? '沒有資料' : (s.tone === 'sign' && v > 0 ? '+' : '') + short(v) + unit(D.sub[k].p)}</b></span>`; }).join(''); });
+    const { D, last } = S, unit = p => opt.units?.[p.id] ?? opt.units?.[p.unit] ?? (p.unit === 'pct' ? '%' : ''); cursor = i; const j = i ?? last, r = D.b[j], p = D.b[j - 1]?.[4], c = p ? (r[4] / p - 1) * 100 : null, amp = p ? (r[2] - r[3]) / p * 100 : null, t = v => `<b class="${p ? cls(v - p) : ''}">${full(v)}</b>`, from = st.unit === 'D' ? null : bars[(D.end[j - 1] ?? -1) + 1][0], e = D.ex?.get(j), real = st.adj && hasAdj ? bars[st.unit === 'D' ? j : D.end[j]]?.[4] : null;
+    G('read').innerHTML = `<span>${from && from !== r[0] ? `${esc(from.replaceAll('-', '/'))}～${esc(r[0].slice(5).replace('-', '/'))}` : `${esc(r[0].replaceAll('-', '/'))}（${DAYS[new Date(r[0] + 'T00:00:00Z').getUTCDay()]}）`}</span><span>開 ${t(r[1])}</span><span>高 ${t(r[2])}</span><span>低 ${t(r[3])}</span><span>收 ${t(r[4])}</span>${real != null && Math.abs(real - r[4]) > 0.005 ? `<span class="mute">當時實際收 ${full(real)}</span>` : ''}${c == null ? '' : `<span class="${cls(c)}"><b>${c > 0 ? '▲' : c < 0 ? '▼' : ''} ${Math.abs(c).toFixed(2)}%</b></span><span>振幅 ${amp.toFixed(1)}%</span>`}${r[5] ? `<span>量 ${short(r[5])}${esc(opt.volUnit || '')}</span>` : ''}${e ? `<span class="mute">除權息（還原 ${e.pct.toFixed(1)}%）</span>` : ''}${st.unit === 'D' && r[5] && r[1] === r[4] && r[2] === r[3] && Math.abs(c) < 9 ? '<span class="mute">來源只有收盤價</span>' : ''}`;
+    G('ma').innerHTML = D.ma.map(m => `<span><i style="background:${V(m.color)}"></i>${maName(m.n, st.unit)} ${m.v[j] == null ? '—' : full(m.v[j])}${m.v[j] != null && m.v[j - 1] != null ? (m.v[j] >= m.v[j - 1] ? '↑' : '↓') : ''}</span>`).join('') + (D.boll ? `<span><i style="background:var(--c0)"></i>布林 ${D.boll.up[j] == null ? '—' : `${full(D.boll.dn[j])}～${full(D.boll.up[j])}`}</span>` : '');
+    $$('.kc-ph>span', plot).forEach((el, k) => { el.innerHTML = D.sub[k].out.map(s => { const v = s.v[j]; return `<span>${s.color ? `<i style="background:${V(s.color)}"></i>` : ''}${D.sub[k].out.length > 1 && s.name !== D.sub[k].p.name ? `<em${s.sn ? ' class="wide"' : ''}>${esc(s.name)}</em>${s.sn ? `<em class="thin">${esc(s.sn)}</em>` : ''} ` : ''}<b class="${s.tone === 'sign' ? cls(v) : ''}">${v == null ? '沒有資料' : (s.tone === 'sign' && v > 0 ? '+' : '') + short(v) + unit(D.sub[k].p)}</b></span>`; }).join(''); });
   }
 
   // ── 畫線圖層：可視範圍的最高最低、使用者畫的線 ──
@@ -129,19 +135,19 @@ export function kchart(host, opt) {
     let ch = null, sr = null, req = () => {}; const X = i => ch.timeScale().logicalToCoordinate(i), Y = p => sr.priceToCoordinate(p);
     const place2 = s => { const q = z => ({ x: s.t === 'h' ? 0 : X(slotOf(D.b, z.d)), y: Y(s.t === 'h' ? z.p : priceAt(z)) }), a = q(s.a), b = s.b ? q(s.b) : null; return [a, b].some(z => z && (z.x == null || z.y == null)) ? null : { ...s, a, b, s }; };
     const draw = target => target.useMediaCoordinateSpace(({ context: c, mediaSize: { width: W, height: H } }) => {
-      c.save(); c.font = '12px ' + getComputedStyle(document.body).fontFamily; c.textBaseline = 'middle';
-      const label = (t, x, y, color, align = 'left') => { const w = c.measureText(t).width, x0 = align === 'right' ? x - w - 8 : align === 'center' ? x - w / 2 - 4 : x; c.fillStyle = '#131313d9'; c.fillRect(x0, y - 9, w + 8, 18); c.fillStyle = color; c.fillText(t, x0 + 4, y); };
+      c.save(); c.font = `${Math.round(12 * zoomFont)}px ` + getComputedStyle(document.body).fontFamily; c.textBaseline = 'middle';
+      const label = (t, x, y, color, align = 'left') => { const w = c.measureText(t).width, x0 = align === 'right' ? x - w - 8 : align === 'center' ? x - w / 2 - 4 : x; c.fillStyle = css('--glass'); c.fillRect(x0, y - 9 * zoomFont, w + 8, 18 * zoomFont); c.fillStyle = color; c.fillText(t, x0 + 4, y); };
       const stroke = (a, b, color, w = 1.5, dash = []) => { c.strokeStyle = color; c.lineWidth = w; c.setLineDash(dash); c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); c.setLineDash([]); };
       if (st.tag) {
-        const r = ch.timeScale().getVisibleLogicalRange(); if (r) { const a = Math.max(0, Math.ceil(r.from)), z = Math.min(D.b.length - 1, Math.floor(r.to)); let hi = a, lo = a; for (let i = a; i <= z; i++) { if (D.b[i][2] > D.b[hi][2]) hi = i; if (D.b[i][3] < D.b[lo][3]) lo = i; } if (z > a) for (const [i, p, up] of [[hi, D.b[hi]?.[2], 1], [lo, D.b[lo]?.[3], 0]]) { const x = X(i), y = Y(p); if (x == null || y == null) continue; const right = x < W / 2, yy = Math.max(10, Math.min(H - 10, y + (up ? -4 : 6))); stroke({ x, y }, { x: x + (right ? 18 : -18), y: yy }, '#8a8a8a', 1); label(`${num(p)}（${D.b[i][0].slice(st.unit === 'D' ? 5 : 2).replaceAll('-', '/')}）`, x + (right ? 18 : -18), yy, '#e6e6e6', right ? 'left' : 'right'); } }
+        const r = ch.timeScale().getVisibleLogicalRange(); if (r) { const a = Math.max(0, Math.ceil(r.from)), z = Math.min(D.b.length - 1, Math.floor(r.to)); let hi = a, lo = a; for (let i = a; i <= z; i++) { if (D.b[i][2] > D.b[hi][2]) hi = i; if (D.b[i][3] < D.b[lo][3]) lo = i; } if (z > a) for (const [i, p, up] of [[hi, D.b[hi]?.[2], 1], [lo, D.b[lo]?.[3], 0]]) { const x = X(i), y = Y(p); if (x == null || y == null) continue; const right = x < W / 2, yy = Math.max(10, Math.min(H - 10, y + (up ? -4 : 6))); stroke({ x, y }, { x: x + (right ? 18 : -18), y: yy }, css('--c0'), 1); label(`${num(p)}（${D.b[i][0].slice(st.unit === 'D' && z - a < 230 ? 5 : 2).replaceAll('-', '/')}）`, x + (right ? 18 : -18), yy, css('--ink'), right ? 'left' : 'right'); } }
       }
       const one = s => {
-        const v = place2(s); if (!v) return; const on = s.id === sel, color = on ? '#ffffff' : '#ffd35c', dot = q => { c.fillStyle = color; c.beginPath(); c.arc(q.x, q.y, 4, 0, 7); c.fill(); };
+        const v = place2(s); if (!v) return; const on = s.id === sel, color = css(on ? '--mark2' : '--mark'), dot = q => { c.fillStyle = color; c.beginPath(); c.arc(q.x, q.y, 4, 0, 7); c.fill(); };
         if (s.t === 'h') { stroke({ x: 0, y: v.a.y }, { x: W, y: v.a.y }, color, on ? 2 : 1.5); label(num(s.a.p), 6, v.a.y - 11, color); return; }
         if (!v.b) { dot(v.a); return; }
         if (s.t === 'l') { const [a, b] = ordered(v.a, v.b), e = extend(a, b, W); stroke(a, b, color, on ? 2.5 : 2); stroke(b, e, color, 1.5, [5, 4]); dot(a); dot(b); }
         if (s.t === 'f') { const x = Math.min(v.a.x, v.b.x), pa = priceAt(s.a), pb = priceAt(s.b); stroke(v.a, v.b, color, 1, [3, 3]); for (const l of fibLevels(pa, pb)) { const y = Y(l.p); if (y == null) continue; stroke({ x, y }, { x: W, y }, color, l.r === 0.5 || l.r === 0.618 || l.r === 0.382 ? 1.5 : 0.75); label(`${(l.r * 100).toFixed(1).replace('.0', '')}%　${num(l.p)}`, Math.max(4, x + 4), y - 9, color); } }
-        if (s.t === 'r') { const pa = priceAt(s.a), pb = priceAt(s.b), m = measure(pa, pb, slotOf(D.b, s.a.d), slotOf(D.b, s.b.d)), good = m.pct >= 0, col = css(good ? PX.up : PX.dn); c.fillStyle = col + '2e'; c.fillRect(Math.min(v.a.x, v.b.x), Math.min(v.a.y, v.b.y), Math.abs(v.b.x - v.a.x), Math.abs(v.b.y - v.a.y)); stroke(v.a, v.b, col, 1.5); dot(v.a); dot(v.b); label(`${good ? '+' : ''}${m.pct.toFixed(1)}%　${good ? '+' : ''}${full(m.diff)}　${m.bars} 根`, Math.max(70, Math.min(W - 90, (v.a.x + v.b.x) / 2)), Math.max(12, Math.min(v.a.y, v.b.y) - 12), '#fff', 'center'); }
+        if (s.t === 'r') { const pa = priceAt(s.a), pb = priceAt(s.b), m = measure(pa, pb, slotOf(D.b, s.a.d), slotOf(D.b, s.b.d)), good = m.pct >= 0, col = css(good ? PX.up : PX.dn); c.fillStyle = col + '2e'; c.fillRect(Math.min(v.a.x, v.b.x), Math.min(v.a.y, v.b.y), Math.abs(v.b.x - v.a.x), Math.abs(v.b.y - v.a.y)); stroke(v.a, v.b, col, 1.5); dot(v.a); dot(v.b); label(`${good ? '+' : ''}${m.pct.toFixed(1)}%　${good ? '+' : ''}${full(m.diff)}　${m.bars} 根`, Math.max(70, Math.min(W - 90, (v.a.x + v.b.x) / 2)), Math.max(12, Math.min(v.a.y, v.b.y) - 12), css('--ink'), 'center'); }
       };
       for (const s of ink) one(s); if (ruler) one(ruler); if (draft) one(draft); c.restore();
     });
@@ -154,7 +160,7 @@ export function kchart(host, opt) {
     if (!e.point) return; if ((e.paneIndex ?? 0) !== 0) { if (!tool && matchMedia('(pointer:coarse)').matches) peek(e); return; } ruler = null;
     if (tool) {
       const q = pick(e); if (!(q.p > 0)) return;
-      if (TOOLS[tool].points === 1) finish({ t: tool, a: q }); else if (!draft) { draft = { t: tool, a: q, b: null }; say('再點第二個位置。按 Esc 取消'); } else finish({ t: tool, a: draft.a, b: q });
+      if (TOOLS[tool].points === 1) finish({ t: tool, a: q }); else if (!draft) { draft = { t: tool, a: q, b: null }; ask('再點第二個位置'); } else finish({ t: tool, a: draft.a, b: q });
       S.redraw?.(); return;
     }
     const touch = matchMedia('(pointer:coarse)').matches, got = hit(S.screen?.() || [], e.point, plot.clientWidth, touch ? 16 : 9); select(got); S.redraw?.(); if (touch && !got) peek(e);
@@ -162,7 +168,8 @@ export function kchart(host, opt) {
   // 觸控：點一下看那一天的數值，再點同一天取消
   function peek(e) { const { D, k, last } = S, i = Math.max(0, Math.min(last, Math.round(chart.timeScale().coordinateToLogical(e.point.x) ?? last))); if (i === peeked) { peeked = null; chart.clearCrosshairPosition(); show(null); } else { peeked = i; chart.setCrosshairPosition(D.b[i][4], D.b[i][0], k); show(i); } }
   function finish(s) { s.id = Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36); draft = null; if (s.t === 'r') { ruler = s; } else { ink = [...ink, s].slice(-40); saveInk(); } setTool(null); if (s.t !== 'r') select(s.id); }
-  function setTool(t) { tool = t; draft = null; if (t) { ruler = null; select(null); } plot.classList.toggle('drawing', !!t); say(t ? TOOLS[t].hint + '。按 Esc 取消' : ''); S.redraw?.(); }
+  function setTool(t) { tool = t; draft = null; if (t) { ruler = null; select(null); } plot.classList.toggle('drawing', !!t); if (t) ask(TOOLS[t].hint); else say(''); S.redraw?.(); }
+  const ask = t => { const h = G('hint'); h.hidden = false; h.innerHTML = `<span>${esc(t)}</span><button data-do="stop">取消</button>`; };
   function select(i) {
     sel = i; const s = ink.find(x => x.id === i), h = G('hint'); if (!s) { if (!tool) say(''); return; }
     h.hidden = false; h.innerHTML = `<span>已選取${TOOLS[s.t].name}</span>${s.t === 'h' && onAlert ? '<button data-ink="alert">到這個價位提醒我</button>' : ''}<button data-ink="del">刪除</button><button data-ink="ok">完成</button>`;
@@ -172,15 +179,15 @@ export function kchart(host, opt) {
 
   // ── 工具列 ──
   function menus() {
-    $$('[data-unit]', root).forEach(b => b.setAttribute('aria-pressed', b.dataset.unit === st.unit)); const cur = st.span[st.unit];
-    G('span').innerHTML = SPAN[st.unit].map(([t, m]) => `<button data-span="${m}" aria-pressed="${cur === m}">${t}</button>`).join('');
-    G('opt').innerHTML = `<fieldset><legend>均線</legend>${MA.map(m => `<label class="ck"><input type="checkbox" data-ma="${m.n}" ${st.ma.includes(m.n) ? 'checked' : ''}><i style="background:${m.color}"></i>${m.n} ${UNIT[st.unit]}${maName(m.n, st.unit) !== `${m.n} ${UNIT[st.unit]}` ? `（${maName(m.n, st.unit)}）` : ''}</label>`).join('')}</fieldset>
-      <fieldset><legend>主圖</legend>${[['boll', '布林通道（20, 2）'], ...(hasAdj ? [['adj', '還原權息']] : []), ['log', '對數刻度（看長期）'], ...(hasAdj ? [['ex', '標示除權息']] : []), ['tag', '標示最高最低價'], ...(lines.length ? [['mark', '顯示停損與成本線']] : [])].map(([k, t]) => `<label class="ck"><input type="checkbox" data-opt="${k}" ${st[k] ? 'checked' : ''}>${t}</label>`).join('')}</fieldset>
+    $$('[data-unit]', root).forEach(b => b.setAttribute('aria-pressed', b.dataset.unit === st.unit)); const cur = wantSpan(); $('[data-do=adj]', root)?.setAttribute('aria-pressed', !!st.adj);
+    G('span').innerHTML = SPAN[st.unit].map(([t, m]) => `<button data-span="${m}" aria-pressed="${!!aim && cur === m}">${t}</button>`).join('');
+    G('opt').innerHTML = `<fieldset><legend>均線</legend>${MA.map(m => `<label class="ck"><input type="checkbox" data-ma="${m.n}" ${st.ma.includes(m.n) ? 'checked' : ''}><i style="background:${V(m.color)}"></i>${m.n} ${UNIT[st.unit]}${maName(m.n, st.unit) !== `${m.n} ${UNIT[st.unit]}` ? `（${maName(m.n, st.unit)}）` : ''}</label>`).join('')}</fieldset>
+      <fieldset><legend>主圖</legend>${[['boll', '布林通道（20, 2）'], ['log', '對數刻度（看長期）'], ...(hasAdj ? [['ex', '標示除權息']] : []), ['tag', '標示最高最低價'], ...(lines.length ? [['mark', '顯示停損與成本線']] : [])].map(([k, t]) => `<label class="ck"><input type="checkbox" data-opt="${k}" ${st[k] ? 'checked' : ''}>${t}</label>`).join('')}</fieldset>
       <fieldset><legend>副圖</legend><span class="row" style="flex-wrap:nowrap;gap:8px"><button data-do="more" ${S?.D.panels.length >= 4 ? 'disabled' : ''}>多加一個</button><button data-do="less" ${S?.D.panels.length <= 1 ? 'disabled' : ''}>拿掉一個</button></span><small>副圖左上角可以換成別的指標</small></fieldset>`;
     G('play').innerHTML = `<fieldset><legend>把買賣點畫在圖上</legend>${[['', '不畫'], ...RULES.map(r => [r.id, r.name])].map(([k, t]) => `<label class="ck"><input type="radio" name="${id}-rule" data-rule="${k}" ${st.rule === k ? 'checked' : ''}>${esc(t)}${opt.grades?.[k] ? ` <small class="${GRADES[opt.grades[k]][1]}">${GRADES[opt.grades[k]][0]}</small>` : ''}</label>`).join('')}</fieldset><fieldset><legend>K 線型態</legend><label class="ck"><input type="checkbox" data-opt="pat" ${st.pat ? 'checked' : ''}>標出近一年的型態（日線）</label></fieldset><small>沒有一種穩賺。先看<a href="#learn">策略教室</a>的成績再決定要不要用。</small>`;
   }
   const isFull = () => root.classList.contains('full');
-  function setFull(on, push = true) { if (on === isFull()) return; root.classList.toggle('full', on); $('[data-do=full]', root).textContent = on ? '離開' : '全螢幕'; document.documentElement.classList.toggle('kc-lock', on); if (on && push) history.pushState({ kc: id }, ''); if (!on && push && history.state?.kc === id) history.back(); requestAnimationFrame(place); if (on) plot.focus({ preventScroll: true }); }
+  function setFull(on, push = true) { if (on === isFull()) return; root.classList.toggle('full', on); $('[data-do=full]', root).textContent = on ? '離開' : '全螢幕'; document.documentElement.classList.toggle('kc-lock', on); chart?.applyOptions({ handleScroll: { mouseWheel: on }, handleScale: { mouseWheel: on } }); if (on && push) history.pushState({ kc: id }, ''); if (!on && push && history.state?.kc === id) history.back(); requestAnimationFrame(place); if (on) plot.focus({ preventScroll: true }); }
   const back = () => { if (isFull()) { setFull(false, false); } };
   root.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || !root.contains(b)) return; const d = b.dataset;
@@ -188,6 +195,7 @@ export function kchart(host, opt) {
     else if (d.span != null) { st.span = { ...st.span, [st.unit]: +d.span }; keep(); span(+d.span); }
     else if (d.tool) { setTool(d.tool); b.closest('details').open = false; plot.focus({ preventScroll: true }); }
     else if (d.nav) { wantFull = isFull(); nav(+d.nav); }
+    else if (d.do === 'close') b.closest('details').open = false; else if (d.do === 'stop') { setTool(null); plot.focus({ preventScroll: true }); } else if (d.do === 'adj') { st.adj = !st.adj; keep(); build(view()); menus(); }
     else if (d.do === 'in') zoom(0.65); else if (d.do === 'out') zoom(1.55); else if (d.do === 'full') setFull(!isFull()); else if (d.do === 'exit') setFull(false);
     else if (d.do === 'clear') { if (!ink.length) return say('這檔還沒有畫線'); if (d.sure) { ink = []; saveInk(); select(null); delete d.sure; b.textContent = '清除全部畫線'; S.redraw?.(); } else { d.sure = 1; b.textContent = `確定清除 ${ink.length} 個`; setTimeout(() => { if (d.sure) { delete d.sure; b.textContent = '清除全部畫線'; } }, 3000); } }
     else if (d.do === 'more') { const next = S.D.ok.find(p => !S.D.panels.includes(p.id)); if (next) { st.panels = [...S.D.panels, next.id].slice(0, 4); keep(); build(view()); menus(); } }
@@ -199,14 +207,17 @@ export function kchart(host, opt) {
     if (e.target !== plot) return; const { D, k, last } = S, i = cursor ?? last, move = j => { j = Math.max(0, Math.min(last, j)); const r = view(); if (r && (j < r.from + 1 || j > r.to - 1)) { const w = r.to - r.from, f = j < r.from + 1 ? j - 1 : j - w + 1; chart.timeScale().setVisibleLogicalRange({ from: f, to: f + w }); } chart.setCrosshairPosition(D.b[j][4], D.b[j][0], k); show(j); const c = j ? (D.b[j][4] / D.b[j - 1][4] - 1) * 100 : 0; G('live').textContent = `${D.b[j][0]} 收 ${full(D.b[j][4])}，${c >= 0 ? '漲' : '跌'} ${Math.abs(c).toFixed(2)}%`; };
     const act = { ArrowLeft: () => move(i - (e.shiftKey ? 10 : 1)), ArrowRight: () => move(i + (e.shiftKey ? 10 : 1)), Home: () => move(0), End: () => move(last), '+': () => zoom(0.65), '=': () => zoom(0.65), '-': () => zoom(1.55), Delete: () => sel && remove(sel), Backspace: () => sel && remove(sel) }[e.key]; if (act) { e.preventDefault(); act(); }
   });
-  const esckey = e => { if (e.key !== 'Escape') return; if (tool || draft || sel || ruler) { setTool(null); ruler = null; select(null); S.redraw?.(); } else if (isFull()) setFull(false); };
+  const esckey = e => { if (e.key !== 'Escape') return; const m = $('details.menu[open]', root); if (m) { m.open = false; $('summary', m).focus(); } else if (tool || draft || sel || ruler) { setTool(null); ruler = null; select(null); S.redraw?.(); } else if (isFull()) setFull(false); };
   const outside = e => $$('details.menu[open]', root).forEach(m => { if (!m.contains(e.target)) m.open = false; });
+  // 滾輪：沒按 Ctrl 時頁面照常捲動；按著 Ctrl 才縮放，左右滑則移動圖。全螢幕時直接縮放
+  let told = false; const wheel = e => { if (isFull() || !S) return; if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(e.deltaY > 0 ? 1.18 : 0.85); } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { e.preventDefault(); const r = view(), w = r.to - r.from, dx = e.deltaX / plot.clientWidth * w; if (r.to + dx < S.last + w * 0.5 && r.from + dx > -w * 0.5) chart.timeScale().setVisibleLogicalRange({ from: r.from + dx, to: r.to + dx }); } else if (!told && !tool) { told = true; say('按住 Ctrl 再滾，可以放大縮小'); setTimeout(() => { if (!tool && !sel) say(''); }, 1800); } };
+  plot.addEventListener('wheel', wheel, { passive: false }); const look = () => { build(view()); menus(); }; addEventListener('dd:look', look);
   addEventListener('keydown', esckey); addEventListener('popstate', back); document.addEventListener('pointerdown', outside); plot.addEventListener('pointermove', e => { if (e.buttons) place(); });
 
   menus(); build(); menus(); if (wantFull) { wantFull = false; setFull(true); }
   return {
     // 籌碼晚一步載入時，補上資料重畫，不動目前的縮放位置
     update(o = {}) { if ('chip' in o) chip = o.chip; if ('big' in o) big = o.big; if ('lines' in o) lines = o.lines; if ('ref' in o) ref = o.ref; if ('rule' in o) { st.rule = o.rule; keep(); } if ('pat' in o) { st.pat = o.pat; keep(); } if (o.panels && !saved.panels) st.panels = o.panels.slice(0, narrow() ? 2 : 3); build(view()); menus(); },
-    destroy() { removeEventListener('keydown', esckey); removeEventListener('popstate', back); document.removeEventListener('pointerdown', outside); document.documentElement.classList.remove('kc-lock'); ro?.disconnect(); chart?.remove(); chart = null; },
+    destroy() { removeEventListener('dd:look', look); removeEventListener('keydown', esckey); removeEventListener('popstate', back); document.removeEventListener('pointerdown', outside); document.documentElement.classList.remove('kc-lock'); ro?.disconnect(); chart?.remove(); chart = null; },
   };
 }

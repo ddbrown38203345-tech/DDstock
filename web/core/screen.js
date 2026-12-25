@@ -1,18 +1,19 @@
 // 自訂選股：條件的欄位說明、判斷、內建組合與儲存格式。純函式。沒有資料一律算不符合，不猜。
 // 條件：{ f 欄位, op '>=' | '<=' | 'in', v 數值, w 上限（只有 in 用） }；是非題只有 { f }
-import { qualify, rowFund, rowCyclic } from './stock.js';
+import { qualify, rowFund, rowCyclic, CHIP } from './stock.js';
 import { RULES } from './strategy.js';
 
 // [欄位, 名稱, 單位, 白話說明, 預設運算, 預設值, 小數位]
 export const FIELDS = {
   安全檢查: [
-    ['pass', '通過兩大條件', null, '本益比 25 倍以下，而且有營收、有獲利、營收還在成長。'], ['healthy', '沒有虧損或轉型問題', null, '近四季和本業都有賺錢，不是靠業外，營收有成長。沒有限制本益比。'], ['clean', '沒有交易所警示', null, '沒有被列為注意、處置、變更交易。'], ['nocyc', '不是景氣循環股', null, '排除載板、記憶體、航運、鋼鐵這類獲利起落很大的股票。'],
+    ['pass', '通過兩大條件', null, '本益比 25 倍以下，而且有營收、有獲利、營收還在成長。'], ['healthy', '沒有虧損或轉型問題', null, '近四季和本業都有賺錢，不是靠業外，營收有成長。沒有限制本益比。'], ['clean', '沒有交易所警示', null, '沒有被列為注意、處置、變更交易。'], ['ok', '燈號不是避開', null, '排除趨勢向下或風險高、現在先不要買的股票。'], ['go', '燈號是可分批', null, '只留下現在條件不錯、可以分批買的股票。'], ['nocyc', '不是景氣循環股', null, '排除載板、記憶體、航運、鋼鐵這類獲利起落很大的股票。'],
     ['risk', '風險分數', '分', '5 到 100，越低越穩。看平常的波動、是不是漲過頭、近半年最深的跌幅；成交太少的至少 40。', '<=', 50], ['vol', '一年的波動', '%', '股價平常上下震動多大。台積電約 30 到 40。', '<=', 40], ['mdd', '近半年從高點最深跌', '%', '負數。-20 代表曾經從高點跌掉兩成。', '>=', -20], ['amt', '當日成交金額', '億', '太小的股票急著賣時會賣不掉。', '>=', 0.5, 1],
   ],
   基本面: [
     ['pe', '本益比', '倍', '股價是一年獲利的幾倍，越低越便宜。', '<=', 20], ['pb', '股價淨值比', '倍', '股價是公司淨資產的幾倍。', '<=', 2, 1], ['yd', '殖利率', '%', '去年配的現金股利除以現在股價。', '>=', 4, 1], ['dy', '連續配息', '年', '連續幾年都有發股利。', '>=', 5], ['roe', '股東權益報酬率', '%', '公司用股東的錢一年賺多少，15 以上算好。', '>=', 15], ['gm', '毛利率', '%', '賣東西扣掉成本還剩多少，越高代表越有競爭力。', '>=', 30], ['debt', '負債比', '%', '借錢經營的比重。金融業本來就高，不適用。', '<=', 50], ['rc', '今年累計營收年增', '%', '今年到現在的營收比去年同期多多少。', '>=', 20], ['ry', '單月營收年增', '%', '最近一個月比去年同月多多少。', '>=', 20], ['rev', '單月營收', '億', '公司規模。', '>=', 10], ['epsTTM', '近四季每股盈餘', '元', '一年每股賺多少錢。', '>=', 5, 1], ['cap', '市值', '億', '整家公司值多少錢。大型股通常比較穩。', '>=', 100], ['dir', '董監事持股', '%', '老闆自己持有多少，越高代表越有切身利益。', '>=', 15], ['pl', '董監事質押', '%', '老闆把股票拿去借錢的比重，太高時股價下跌會有賣壓。', '<=', 20],
   ],
   大戶籌碼: [
+    ['cv', '籌碼一句話', '級', '近 5 天外資加投信的買賣超占成交量：2 是大買、1 是小買、0 是中立、-1 是小賣、-2 是大賣。', '>=', 1],
     ['ts', '投信連續買超', '天', '負數代表連續賣超。', '>=', 3], ['fs', '外資連續買超', '天', '負數代表連續賣超。', '>=', 3], ['t5', '投信 5 日買超', '億', '近 5 個交易日合計。', '>=', 1, 1], ['f5', '外資 5 日買超', '億', '近 5 個交易日合計。', '>=', 1, 1], ['t1', '投信今日買超', '億', '最近一個交易日。', '>=', 0.5, 1], ['f1', '外資今日買超', '億', '最近一個交易日。', '>=', 0.5, 1], ['tp', '投信 20 日買超占成交', '%', '投信買的量占總成交量多少，超過 3 代表很積極。', '>=', 2, 1], ['fp', '外資 20 日買超占成交', '%', '外資買的量占總成交量多少。', '>=', 5, 1], ['mu', '融資使用率', '%', '散戶借錢買的程度，太高容易被迫賣出。', '<=', 20], ['chip', '籌碼分數', '分', '0 到 100，綜合法人與融資。', '>=', 60],
   ],
   技術面: [
@@ -24,11 +25,11 @@ export const F = Object.fromEntries(Object.entries(FIELDS).flatMap(([g, l]) => l
 // 建立一個欄位的預設條件
 export const make = k => F[k].yes ? { f: k } : F[k].op === 'in' ? { f: k, op: 'in', v: F[k].v, w: F[k].w } : { f: k, op: F[k].op, v: F[k].v };
 // 總表的一列加上是非題的答案
-export const widen = r => { const q = qualify(rowFund(r)), sg = (r.sg || '').split(' '); return { ...r, ...Object.fromEntries(RULES.map(x => ['g_' + x.id, sg.includes(x.id) ? 1 : 0])), pass: q.pass ? 1 : 0, healthy: q.healthy ? 1 : 0, clean: r.w ? 0 : 1, nocyc: rowCyclic(r) ? 0 : 1 }; };
+export const widen = r => { const q = qualify(rowFund(r)), sg = (r.sg || '').split(' '); return { ...r, ...Object.fromEntries(RULES.map(x => ['g_' + x.id, sg.includes(x.id) ? 1 : 0])), pass: q.pass ? 1 : 0, healthy: q.healthy ? 1 : 0, clean: r.w ? 0 : 1, ok: r.act && r.act !== 'avoid' ? 1 : 0, go: r.act === 'buy' ? 1 : 0, nocyc: rowCyclic(r) ? 0 : 1 }; };
 export function hit(r, c) { const d = F[c.f], x = r[c.f]; if (!d) return true; if (d.yes) return x === 1; if (c.f === 'debt' && r.ind === '金融保險業') return true; if (c.f === 'pl' && x == null) return true; if (x == null) return false; return c.op === '>=' ? x >= c.v : c.op === '<=' ? x <= c.v : x >= c.v && x <= c.w; }
 // 逐條篩選，並記下每加一條剩幾檔
 export function run(rows, conds) { let v = rows; const left = conds.map(c => (v = v.filter(r => hit(r, c))).length); return { rows: v, left }; }
-export const say = c => { const d = F[c.f]; if (!d) return ''; const n = v => `${v}${d.unit || ''}`; if (d.yes) return d.name; if (c.f === 'd20' || c.f === 'd60' || c.f === 'd240') { const t = d.name.replace('離', ''); if (c.op === '>=' && c.v === 0) return `站上${t}`; if (c.op === '<=' && c.v === 0) return `跌破${t}`; } return c.op === 'in' ? `${d.name} ${n(c.v)} 到 ${n(c.w)}` : `${d.name} ${n(c.v)} ${c.op === '>=' ? '以上' : '以下'}`; };
+export const say = c => { const d = F[c.f]; if (!d) return ''; const n = v => `${v}${d.unit || ''}`; if (d.yes) return d.name; if (c.f === 'cv' && CHIP[c.v] && c.op !== 'in') return `籌碼${CHIP[c.v]}${Math.abs(c.v) === 2 && (c.op === '>=') === (c.v > 0) ? '' : c.op === '>=' ? '以上' : '以下'}`; if (c.f === 'd20' || c.f === 'd60' || c.f === 'd240') { const t = d.name.replace('離', ''); if (c.op === '>=' && c.v === 0) return `站上${t}`; if (c.op === '<=' && c.v === 0) return `跌破${t}`; } return c.op === 'in' ? `${d.name} ${n(c.v)} 到 ${n(c.w)}` : `${d.name} ${n(c.v)} ${c.op === '>=' ? '以上' : '以下'}`; };
 
 const c = (f, op, v, w) => op ? { f, op, v, ...(w == null ? {} : { w }) } : { f }, base = [c('pass'), c('clean')];
 // 內建組合：[代號, 名稱, 條件, 排序欄位, 方向（1＝小到大）, 說明]

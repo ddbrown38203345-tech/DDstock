@@ -37,13 +37,19 @@ export function themeScore(t, index, total, i) {
   const quad = rs20 >= 0 ? (rs5 >= 0 ? '領先' : '降溫') : (rs5 >= 0 ? '轉強' : '落後');
   return { score, raw, rs20, rs5, r5: r5 * 100, r20: r20 * 100, r60: r60 * 100, heat: heat * 100, share: s5 == null ? null : s5 * 100, ext, quad, hot: ext > 20 };
 }
-// 四種狀態的意思，以及風控優先的做法
+// 「領先」只給強度前 10 名，而且近 20 天真的有漲；其餘贏大盤的叫「偏強」，不然一大半的族群都是領先，等於沒有篩選
+export const LEAD = 10;
+export function settle(list) { const top = new Set(list.filter(Boolean).sort((a, b) => b.raw - a.raw).slice(0, LEAD)); for (const x of list) if (x?.quad === '領先' && !(top.has(x) && x.r20 > 0)) x.quad = '偏強'; return list; }
+// 五種狀態的意思，以及風控優先的做法
 export const QUAD = {
-  領先: { tip: '比大盤強，而且還在加速', todo: '資金正在進來。想買就挑族群裡離月線近的，不要追離月線最遠的那一檔。' },
+  領先: { tip: '比大盤強又在加速，排在前 10 名', todo: '資金正在進來。想買就挑族群裡離月線近的，不要追離月線最遠的那一檔。' },
+  偏強: { tip: '比大盤強，但還不突出', todo: '有些只是跌得比大盤少。先看它能不能擠進前 10 名，不急著買。' },
   轉強: { tip: '之前落後，最近開始贏大盤', todo: '可能是新的一波，也可能只是跌深反彈。先觀察能不能連續贏大盤兩週，再小量試。' },
   降溫: { tip: '之前很強，最近開始輸大盤', todo: '已持有的把移動停利拉高，不要加碼；這是抱上去又抱下來最常發生的階段。' },
   落後: { tip: '比大盤弱，還沒有起色', todo: '先不要碰。跌深不等於便宜，等狀態變成「轉強」再看。' },
 };
+// 大盤紅燈時，再強的族群也先觀察，和封面的建議一致
+export const todo = (k, light) => light?.level === 0 && ['領先', '偏強', '轉強'].includes(k) ? '大盤是紅燈，先放進觀察名單，不要新買進。等燈號轉好，再挑離月線近的。' : QUAD[k].todo;
 export function themeBacktest(themes, index, total, { h = 20, top = 5 } = {}) {
   let n = 0, win = 0; const ex = [], abs = [];
   for (let i = 80; i + h < index.length; i += h) {

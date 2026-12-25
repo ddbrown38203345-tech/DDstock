@@ -47,9 +47,10 @@ test('刪除雲端資料會清得一乾二淨，別台知道後停止同步', as
   const F = platform(), P = await open(F), Q = await open(F), A = device(), B = device(); A.set('tx', [buy('aaaa1'), buy('aaaa2')]); await syncOnce({ store: A, P, uid: 'U1' }); F.now += 2000; await syncOnce({ store: B, P: Q, uid: 'U1' }); assert.equal(B.get('tx').length, 2); await P.drop(); assert.equal(F.docs.size, 0); assert.equal((await syncOnce({ store: B, P: Q, uid: 'U1' })).state, 'gone'); assert.equal(F.docs.size, 0); assert.equal(B.get('tx').length, 2);
 });
 test('三台隨機增刪改、同時同步：最後每台都一樣，沒刪的一筆都沒少', async () => {
-  let s = 11; const rnd = n => (s = (s * 1103515245 + 12345) % 2147483648) % n; for (let round = 0; round < 15; round++) {
-    const F = platform(), D = [], alive = new Set(); for (let i = 0; i < 3; i++) D.push({ d: device(), P: await open(F, 'U1', { me: 'M' + i, cut: 400 }) }); let id = 0, clock = Date.now(); const go = async x => { F.now += 1500; try { await syncOnce({ store: x.d, P: x.P, uid: 'U1', choice: 'both' }); } catch (e) { assert.ok(e.net, e.message); } };
-    for (let k = 0; k < 30; k++) { const x = D[rnd(3)], tx = x.d.get('tx', []), op = rnd(5); clock++; if (op < 2) { const i = 'item' + ++id; alive.add(i); x.d.set('tx', [...tx, buy(i, { u: clock, n: '備註😀'.repeat(rnd(9)) })]); } else if (op === 2 && tx.some(t => !t.x)) { const t = tx.filter(t => !t.x)[0]; alive.delete(t.i); x.d.set('tx', tx.map(y => y.i === t.i ? { ...y, x: 1, u: clock } : y)); } else if (op === 3) await go(x); else await Promise.all(D.map(go)); }
+  // 十五回合各用自己的雲端和裝置，同時進行：碰到別台正在同步時會真的等一下再試，依序做要一分多鐘
+  await Promise.all(Array.from({ length: 15 }, async (_, round) => {
+    let s = 11 + round * 7919; const rnd = n => (s = (s * 1103515245 + 12345) % 2147483648) % n, F = platform(), D = [], alive = new Set(); for (let i = 0; i < 3; i++) D.push({ d: device(), P: await open(F, 'U1', { me: 'M' + i, cut: 400 }) }); let id = 0, clock = Date.now(); const go = async x => { F.now += 1500; try { await syncOnce({ store: x.d, P: x.P, uid: 'U1', choice: 'both' }); } catch (e) { assert.ok(e.net, e.message); } };
+    for (let k = 0; k < 30; k++) { const x = D[rnd(3)], tx = x.d.get('tx', []), op = rnd(5); clock++; if (op < 2) { const i = 'item' + ++id; alive.add(i); x.d.set('tx', [...tx, buy(i, { u: clock, p: 100 + id, n: '備註😀'.repeat(rnd(9)) })]); } else if (op === 2 && tx.some(t => !t.x)) { const t = tx.filter(t => !t.x)[0]; alive.delete(t.i); x.d.set('tx', tx.map(y => y.i === t.i ? { ...y, x: 1, u: clock } : y)); } else if (op === 3) await go(x); else await Promise.all(D.map(go)); }
     for (let k = 0; k < 3; k++) for (const x of D) { F.now += 31000; await go(x); } for (const x of D) assert.deepEqual(x.d.get('tx', []).filter(t => !t.x).map(t => t.i).sort(), [...alive].sort());
-  }
+  }));
 });

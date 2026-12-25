@@ -2,13 +2,17 @@
 import { atr, sma } from './indicators.js';
 
 export const FEE = 0.001425, TAX = 0.003;
+// 掛單的跳動單位：股票越貴跳越大，ETF 50 元以下 0.01、以上 0.05
+export const tick = (p, etf = false) => etf ? (p < 50 ? 0.01 : 0.05) : p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5;
+export const onTick = (p, etf = false) => { if (!(p > 0)) return p; const t = tick(p, etf); return Math.round(Math.round(p / t) * t * 100) / 100; };
 export const cost = (buy, sell, shares) => Math.round(buy * shares * FEE) + Math.round(sell * shares * (FEE + TAX));
 
 // 先決定「賠了最多賠多少」，再反推能買幾股
-export function positionSize({ capital, riskPct = 1, entry, stop, maxPct = 20, exposureMax = 100, invested = 0 }) {
+// fee、tax：費率，美股用自己券商的；金額單位要一致（美股先把資金換成美元）
+export function positionSize({ capital, riskPct = 1, entry, stop, maxPct = 20, exposureMax = 100, invested = 0, fee = FEE, tax = TAX }) {
   if (!(capital > 0) || !(entry > 0) || !(stop > 0)) return { ok: false, reason: '請填入資金、買進價與停損價（選了股票會自動帶入）' };
   if (stop >= entry) return { ok: false, reason: '停損價要低於買進價' };
-  const perShare = entry - stop + entry * FEE + stop * (FEE + TAX), budget = capital * riskPct / 100;
+  const perShare = entry - stop + entry * fee + stop * (fee + tax), budget = capital * riskPct / 100;
   const byRisk = Math.floor(budget / perShare), byCap = Math.floor(capital * maxPct / 100 / entry), byLight = Math.max(0, Math.floor((capital * exposureMax / 100 - invested) / entry));
   const shares = Math.min(byRisk, byCap, byLight), limit = shares === byLight ? '大盤燈號的水位上限' : shares === byCap && byCap < byRisk ? `單一個股不超過 ${maxPct}%` : `每筆最多賠 ${riskPct}%`;
   return { ok: true, shares, lots: Math.floor(shares / 1000), odd: shares % 1000, amount: shares * entry, pct: shares * entry / capital * 100, loss: shares * perShare, lossPct: shares * perShare / capital * 100, stopPct: (stop / entry - 1) * 100, limit };

@@ -6,10 +6,11 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { keyOf, makeLock, seal, weak } from '../web/core/lock.js';
 
+// 鹽由專案名稱決定，每次更新都一樣，記住密碼的裝置才不用重新輸入。手機推播的設定（notify.mjs）也用同一把金鑰
+export const saltOf = (repo = 'ddstock') => new Uint8Array(createHash('sha256').update(`ddstock:${repo.toLowerCase()}`).digest()).slice(0, 16);
 export async function lock({ from = 'web', to = 'site', password = '', repo = 'ddstock', rounds } = {}) {
   const bad = weak(password); if (bad) throw new Error(`SITE_PASSWORD ${bad}`);
-  // 鹽由專案名稱決定，每次更新都一樣，記住密碼的裝置才不用重新輸入
-  const salt = new Uint8Array(createHash('sha256').update(`ddstock:${repo.toLowerCase()}`).digest()).slice(0, 16), key = await keyOf(password, salt, rounds);
+  const salt = saltOf(repo), key = await keyOf(password, salt, rounds);
   await rm(to, { recursive: true, force: true }); await mkdir(to, { recursive: true }); for (const f of await readdir(from)) if (!f.startsWith('data')) await cp(`${from}/${f}`, `${to}/${f}`, { recursive: true });
   const html = await readFile(`${from}/index.html`, 'utf8'); if (!html.includes('</title>')) throw new Error('index.html 沒有標題，不知道鎖頭要放哪裡'); await writeFile(`${to}/index.html`, html.replace('</title>', `</title>\n<meta name="dd-lock" content="${await makeLock(key, salt, rounds)}">`));
   const files = (await readdir(`${from}/data`, { recursive: true })).filter(f => f.endsWith('.json')).map(f => f.replaceAll('\\', '/')); if (!files.length) throw new Error('沒有資料可以打包，請先執行 npm run data'); for (const d of new Set(files.map(f => dirname(`${to}/data/${f}`)))) await mkdir(d, { recursive: true });
