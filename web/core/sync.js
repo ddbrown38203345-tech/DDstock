@@ -5,7 +5,7 @@ export function snapshot(store) { const data = {}, t = {}, tm = store.get('tm', 
 function put(store, out, keys) { const tm = store.get('tm', {}); for (const k of keys) { if (out.data[k] === undefined) { store.del(k); delete tm[k]; } else { if (!store.raw(k, out.data[k])) throw new Error('這台瀏覽器的儲存空間不夠，沒有同步完成'); tm[k] = out.t[k] || 0; } } store.raw('tm', tm); }
 const size = d => { const c = count(d); return c.tx + c.notes + c.scr + c.watch + c.al + c.memo; }, wait = ms => new Promise(ok => setTimeout(ok, ms));
 
-// store：{ get, raw（不觸發同步的寫入）, del, keys }。P：{ read(), write(text, rev) }
+// store：{ get, raw（不觸發同步的寫入）, del, keys }。P：{ read(), write(text, rev), lazy 還沒有紀錄時先不在雲端建立 }
 // choice：第一次把這台接上雲端、兩邊又都有資料時，使用者選的做法（both 合併、cloud 用雲端、here 用這台）
 // 回傳 state：ok 完成、ask 要使用者選、gone 雲端那份已經在別處刪除
 export async function syncOnce({ store, P, uid, choice }) {
@@ -15,6 +15,7 @@ export async function syncOnce({ store, P, uid, choice }) {
     const mine = () => decode(encode(snapshot(store))), cloud = decode(cur?.text), local = mine(), both = !linked && size(local.data) > 0 && size(cloud.data) > 0;
     if (both && !choice) return { state: 'ask', down: [], here: count(local.data), there: count(cloud.data) };
     let r = merge(local, cloud, linked ? last.base : {}); if (both && choice === 'cloud') r = { out: cloud, up: false, down: [...new Set([...Object.keys(local.data), ...Object.keys(cloud.data)])] }; if (both && choice === 'here') r = { out: local, up: true, down: [] };
+    if (!cur && P.lazy && !Object.keys(r.out.data).length) return { state: 'ok', down: [] };
     if (r.up || !cur) {
       const text = encode(r.out); if (new TextEncoder().encode(text).length > 95e4) throw new Error('資料太多，超過雲端單一帳號的上限，請刪掉一些不需要的筆記');
       try { await P.write(text, cur?.rev); } catch (e) { if (!e.conflict) throw e; await wait(150 * (i + 1)); continue; }

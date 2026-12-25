@@ -41,7 +41,7 @@ export const packOf = (id, k) => [...id].reduce((s, c) => (s * 31 + c.charCodeAt
 const widen = t => t.cols ? { asOf: t.asOf, rows: t.rows.map(r => Object.fromEntries(t.cols.map((c, i) => [c, r[i]]))) } : t;
 export const load = name => memo['=' + name] ??= (async () => { const [d, id] = name.split('/'); if (id && PK[d]) { const p = (await get(`${d}-${packOf(id, PK[d])}`))[id]; if (!p) throw new Error(`讀不到 ${name}`); return p; } return widen(await get(name)); })().catch(e => { delete memo['=' + name]; throw e; });
 // K 線：解壓縮成 { bars, factor, chip, big }
-export const loadK = async id => { const r = await load('k/' + id), { k, id: _, name, index, us, big, ...chip } = r; r.u ??= unpack(k); return { ...r.u, chip, big: big || null, name }; };
+export const loadK = async id => { const r = await load('k/' + id), { k, id: _, name, index, us, theme, big, ...chip } = r; r.u ??= unpack(k); return { ...r.u, chip, big: big || null, name }; };
 export const all = async () => { const [a, b] = await Promise.all([load('stocks'), load('us').catch(() => ({ rows: [] }))]); return Object.fromEntries([...a.rows, ...b.rows].map(r => [r.id, r])); };
 
 // ── 只存在這個瀏覽器的資料 ──

@@ -5,6 +5,7 @@ import { CLOUD } from './config.js';
 import { firebase, ready, signInURL, readReturn, claims, wrong } from './core/google.js';
 import { syncOnce } from './core/sync.js';
 import { syncable } from './core/merge.js';
+import { claudeStore } from './core/claude.js';
 
 // kind：off 還沒設定、wait 確認中、out 沒登入、in 已登入。ask：第一次連結時兩邊各有多少資料
 export const S = { kind: 'off', who: null, at: 0, err: '', ask: null, busy: false, claude: false };
@@ -14,26 +15,13 @@ export const conf = () => { const own = store.get('cloud', null); return ready(C
 export const home = () => location.origin + location.pathname.replace(/index\.html$/, '');
 const rand = n => [...crypto.getRandomValues(new Uint8Array(n))].map(v => v.toString(16).padStart(2, '0')).join('');
 
-// ── 私人快照版：每個人只看得到自己的資料。單一文件有大小上限，太長時切成幾段，寫完才換過去，中途關掉也不會壞 ──
-async function claudeStore() {
-  const C = globalThis.claude; if (!C?.use) return null; const [db, user] = await Promise.all([C.use('db'), C.use('user')]), id = await user?.id(); if (!db || !id) return null;
-  const col = db.collection('data/users/' + id), head = col.doc('sync'), CUT = 6e4, soon = p => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('慢')), 10000))]).catch(e => { throw Object.assign(new Error(e?.code === 'quota_exceeded' ? '雲端空間滿了' : '連不到雲端，稍後會自動再試'), { net: true }); });
-  return {
-    uid: id,
-    async read() { for (let i = 0; i < 4; i++) { const s = await soon(head.get()); if (s.metadata?.fromCache) { await new Promise(ok => setTimeout(ok, 700)); continue; } if (!s.exists) return null; const h = s.data(); if (!h.n) return { text: h.d || '', rev: h.g }; const p = await soon(Promise.all(Array.from({ length: h.n }, (_, k) => col.doc(`part-${h.slot}-${k}`).get()))); if (p.every(x => x.exists && x.data().g === h.g)) return { text: p.map(x => x.data().d).join(''), rev: h.g }; await new Promise(ok => setTimeout(ok, 700)); } throw Object.assign(new Error('別的裝置正在同步，稍後會自動再試'), { net: true }); },
-    async write(text, rev) { const s = await soon(head.get()), h = s.exists ? s.data() : {}; if ((h.g || undefined) !== rev) throw Object.assign(new Error('雲端剛被更新'), { conflict: true }); const g = rand(8), n = text.length > CUT ? Math.ceil(text.length / CUT) : 0, slot = h.slot === 'a' ? 'b' : 'a'; for (let k = 0; k < n; k++) await soon(col.doc(`part-${slot}-${k}`).set({ g, d: text.slice(k * CUT, (k + 1) * CUT) })); await soon(head.set(n ? { g, n, slot, at: Date.now() } : { g, n: 0, slot: h.slot || 'b', d: text, at: Date.now() })); },
-    async drop() { for (const d of (await soon(col.get())).docs) await soon(col.doc(d.id).delete()); return true; },
-    forget() {},
-  };
-}
-
 // ── 同步 ──
 const later = ms => { clearTimeout(timer); timer = setTimeout(() => { timer = 0; run(); }, ms); };
 export function run(choice) {
   if (S.kind !== 'in' || !P) return Promise.resolve(); if (going) { dirty = true; return going; } clearTimeout(timer); timer = 0; S.busy = true; S.err = ''; tell(); const me = S.who.uid;
   going = (async () => {
     try {
-      const r = await syncOnce({ store, P, uid: me, choice }); if (S.who?.uid !== me) return; if (r.state === 'gone') return quit('雲端那份已經在別的裝置刪除，這台停止同步。這台的資料都還在。', true);
+      const r = await syncOnce({ store, P, uid: me, choice: choice || (S.claude && !store.get('sync', null) ? 'both' : undefined) }); if (S.who?.uid !== me) return; if (r.state === 'gone') return quit('雲端那份已經在別的裝置刪除，這台停止同步。這台的資料都還在。', true);
       S.ask = r.state === 'ask' ? { here: r.here, there: r.there } : null; if (r.state === 'ok') S.at = Date.now(); if (r.more) dirty = true; if (r.down.length) dispatchEvent(new CustomEvent('dd:synced', { detail: r.down }));
     } catch (e) { console.warn('同步沒有完成：', e.message); if (e.out) quit(e.message); else { S.err = e.message; if (e.net) later(6e4); } }
     finally { going = null; S.busy = false; tell(); if (dirty) { dirty = false; later(1500); } }
@@ -74,6 +62,6 @@ export async function start(back) {
   addEventListener('online', () => later(500)); addEventListener('visibilitychange', () => { if (S.kind !== 'in') return; if (document.hidden) { if (timer) run(); } else if (Date.now() - S.at > 6e4) later(300); });
   // 別的分頁登入或登出時，這一頁跟著換
   addEventListener('storage', e => { if (e.key === 'dd.auth' && !S.claude) { P?.forget(); begin(); } });
-  if (globalThis.claude?.use) { S.kind = 'wait'; S.claude = true; tell(); P = await claudeStore().catch(() => null); if (!P) { S.kind = 'off'; tell(); return; } if (store.get('nosync', 0)) { S.kind = 'out'; tell(); return; } }
+  if (globalThis.claude?.use) { S.kind = 'wait'; S.claude = true; tell(); P = await claudeStore(globalThis.claude).catch(() => null); if (!P) { S.kind = 'off'; tell(); return; } if (store.get('nosync', 0)) { S.kind = 'out'; tell(); return; } }
   if (back) return finish(back); begin();
 }
