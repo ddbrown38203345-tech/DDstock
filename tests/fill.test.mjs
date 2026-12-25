@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeFill, makeMeter, official, plus, toB, toK } from '../lib/fill.mjs';
+import { makeFill, makeMeter, official, plus, redo, toB, toK, VER } from '../lib/fill.mjs';
 import { pack, scaleOf, unpack } from '../web/core/kbars.js';
 
 const MIN = 6e4, HOUR = 36e5, days = (from, n) => Array.from({ length: n * 2 }, (_, i) => plus(from, i)).filter(d => ![0, 6].includes(new Date(d).getUTCDay())).slice(0, n);
@@ -52,6 +52,13 @@ test('法人資料還沒出來那天，只補更早的缺口，把次數留給�
   const inst = n => CAL.slice(0, n).map(d => [d, 1, 1, 1]), { F, mem, calls } = setup({ 'c/2330': { full: true, inst: inst(199) }, 'c/3333': { full: true, inst: inst(190) } }, { inst: { 2330: inst(199), 3333: inst(199) } });
   const upto = await F.ready(); assert.equal(upto, CAL[198]); const T = await F.chips(['2330', '3333', '4444'], upto); assert.deepEqual(T, [['chips', '4444'], ['chips', '3333']]); await F.run(T);
   assert.equal(mem['c/3333'].inst.at(-1)[0], CAL[198]); assert.equal(calls.find(c => c[1] === '3333')[2], plus(CAL[189], 1)); assert.equal(mem['c/4444'].full, true);
+});
+test('用舊方法換過的：掛牌前就有資料、或還原係數往回變大的，要重抓來源重做一次；做過就不再做', async () => {
+  const real = bars(100), on = CAL[100], wrong = real.map((r, i) => r[4] * (i < 50 ? 1.08 : 1)), c = { k: kOf(real, wrong), dv: [], sp: [], off: TODAY, fm: TODAY, xq: TODAY, xr: {} }, ctx = { listed: { 1111: on } }, b = toB(c.k);
+  assert.equal(redo('1111', c, b, { 1111: on }), true); assert.equal(redo('1111', c, b, {}), true, '係數往回變大'); assert.equal(redo('1111', { ...c, k: kOf(real) }, { bars: real, adj: real.map(r => r[4]) }, {}), false, '掛牌前沒有資料、係數正常的不用'); assert.equal(redo('1111', { k: c.k }, b, { 1111: on }), false, '還沒換過的照一般流程');
+  const s = setup({ 'k/1111': c }, { price: { 1111: real }, ex: { 1111: {} }, ctx }), src = { bars: real, adj: real.map((r, i) => r[4] * (i < 50 ? 0.97 : 1)), sp: [] }; await s.F.job.bars('1111'); assert.equal(s.mem['k/1111'].v, undefined, '平常的核對沒有重抓來源，不算重做過'); assert.equal(redo('1111', s.mem['k/1111'], toB(s.mem['k/1111'].k), { 1111: on }), true);
+  assert.equal(await s.F.job.bars('1111', src), true); const n = s.mem['k/1111'], u = unpack(n.k); assert.equal(n.v, VER); assert.ok(Math.abs(u.factor[10] - 0.97) < 1e-4 && u.factor[60] === 1, u.factor[10] + ' ' + u.factor[60]); assert.equal(redo('1111', n, toB(n.k), { 1111: on }), false);
+  await s.F.job.bars('1111'); assert.equal(s.mem['k/1111'].v, VER, '之後的核對會留著記號'); const t = setup({ 'k/1111': { k: kOf(real), dv: [], sp: [] } }, { price: { 1111: real }, ex: { 1111: {} }, ctx }); await t.F.job.bars('1111'); assert.equal(t.mem['k/1111'].v, VER, '第一次換就是新方法');
 });
 test('排隊：有異常的最先，再來是重要的，最後才是其他；ETF 不問財報和融資', async () => {
   const ok = { k: kOf(bars(30)), dv: [], sp: [] }, odd = bars(30).map((r, i) => i < 190 ? r : [r[0], 15, 15.5, 14.5, 15, 1e6]), { F } = setup({ 'k/1111': ok, 'k/0099': ok, 'k/3333': ok, 'k/4444': { k: kOf(odd), dv: [], sp: [] } });

@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { readFile } from 'node:fs/promises';
-import { exFactor, tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, mergeRev, mergeFin, unsplit, still, suspect, rebuild, carry, fixDiv, etfDiv, oddDiv, toNow, addSp, trusted } from '../lib/series.mjs';
+import { exFactor, tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, mergeRev, mergeFin, unsplit, still, suspect, rebuild, carry, fixDiv, etfDiv, oddDiv, toNow, addSp, trusted, climbs } from '../lib/series.mjs';
 import * as P from '../lib/providers.mjs'; import { getText } from '../lib/http.mjs';
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 const B = { bars: [['2026-12-18', 10, 11, 9, 10, 5], ['2026-12-22', 10, 11, 9, 10, 5], ['2026-12-23', 10, 11, 9, 10, 0]], adj: [9, 9, 10] };
@@ -104,6 +104,39 @@ test('配息和還原價互相對帳：金額或還原價有一個錯就列出�
 test('用官方資料重建時，掛牌前（興櫃）的除權息官方表沒有列，照來源的留著', () => {
   const rows = Array.from({ length: 6 }, (_, i) => row(i, i < 2 ? 100 : i < 4 ? 97 : 95)), adj = rows.map((r, i) => r[4] * (i < 2 ? 0.97 * 0.98 : i < 4 ? 0.98 : 1)), b = { bars: rows, adj }, f = r => r.adj.map((v, i) => Math.round(v / r.bars[i][4] * 1e4) / 1e4);
   assert.deepEqual(f(rebuild(b, rows, {}, true, [], D(3))), [0.97, 0.97, 1, 1, 1, 1]); assert.deepEqual(f(rebuild(b, rows, {}, true)), [1, 1, 1, 1, 1, 1]); assert.deepEqual(f(rebuild(b, rows, { [D(4)]: 0.98 }, true, [], D(3))), [0.9506, 0.9506, 0.98, 0.98, 1, 1]);
+});
+// 掛牌前（興櫃）：官方交易到下午三點，來源常只記到一點半，六成的日子差 1% 到 4%。wob：固定的假雜訊；src：來源的資料，f 是來源的還原係數
+const wob = i => i % 5 < 2 ? 1 : 1 + [0.012, -0.02, 0.036][i % 3] * (i % 7 < 4 ? 1 : -0.6), factors = b => b.adj.map((v, i) => v / b.bars[i][4]), src = (rows, on, f = () => 1, k = () => 1) => { const px = rows.map((r, i) => r[4] * k(i) * (i < on ? wob(i) : 1)); return { bars: px.map((c, i) => row(i, c)), adj: px.map((c, i) => c * f(i)) }; };
+test('掛牌前兩邊收盤價常差一點：不能當成股價調整，誤差才不會累積；配息、配股照來源的', () => {
+  const rows = Array.from({ length: 80 }, (_, i) => row(i, 100 + Math.sin(i / 6) * 8)), f = i => i < 20 ? 0.96 * 0.8 : i < 30 ? 0.96 : 1, r = rebuild(src(rows, 60, f), rows, {}, true, [], D(60)); // 第 20 天配股兩成五、第 30 天除息 4%
+  factors(r).forEach((v, i) => near(v, f(i), 1e-9)); assert.equal(climbs(r), null); assert.deepEqual(r.bars.map(x => x[4]), rows.map(x => x[4])); factors(rebuild(src(rows, 60, f), rows, {}, false, [], D(60))).forEach((v, i) => near(v, f(i), 1e-9)); // 沒有官方表也一樣
+});
+test('掛牌前整段都差同一個倍數的是現金增資，和掛牌後一樣不調整；真的分割才換算', () => {
+  const rows = Array.from({ length: 80 }, (_, i) => row(i, 100)); factors(rebuild(src(rows, 60, undefined, i => i < 40 ? 0.93 : 1), rows, {}, true, [], D(60))).forEach(v => near(v, 1, 1e-9));
+  const cut = rows.map((r, i) => i < 40 ? row(i, 1000) : r), r = rebuild(src(cut, 60, undefined, i => i < 40 ? 0.1 : 1), cut, {}, true, [[D(40), 0.1]], D(60)); r.bars.forEach(x => near(x[4], 100, 1e-9)); factors(r).forEach(v => near(v, 1, 1e-9));
+});
+test('掛牌首日沒有漲跌幅限制：真的大跌不能當成除權；來源那天的價格記錯也不受影響；還沒有掛牌後的資料也可以算', () => {
+  const rows = Array.from({ length: 60 }, (_, i) => row(i, i < 40 ? 245 : 187)), y = src(rows, 40); y.bars[40] = row(40, 245); y.adj[40] = 245; for (const full of [true, false]) { const r = rebuild(y, rows, {}, full, [], D(40)); factors(r).forEach(v => near(v, 1, 1e-9)); assert.equal(r.bars[40][4], 187); }
+  factors(rebuild(src(rows, 60), rows, {}, true, [], D(61))).forEach(v => near(v, 1, 1e-9)); const first = rows.slice(40); factors(rebuild({ bars: [row(40, 245), ...first.slice(1)], adj: [245, ...first.slice(1).map(x => x[4])] }, first, {}, true, [], D(40))).forEach(v => near(v, 1, 1e-9)); // 從掛牌日才有資料
+});
+test('比官方更早、又在掛牌前的日子：來源的價格整段低了 9%（現金增資），接起來不會有假的跳動；換股成立的公司也接得上', () => {
+  const rows = Array.from({ length: 60 }, (_, i) => row(i, 200)), y = src(rows, 40, i => i < 20 ? 0.97 : 1, i => i < 30 ? 0.91 : 1), r = rebuild(y, rows.slice(5), {}, true, [], D(40)); assert.equal(r.bars.length, 60); r.bars.slice(0, 5).forEach((x, i) => near(x[4] / 200, wob(i), 0.02)); factors(r).forEach((v, i) => near(v, i < 20 ? 0.97 : 1, 1e-9));
+  // 掛牌那天一股換成原本的兩股：掛牌前只有來源的資料，已經換算過；官方從掛牌那天開始
+  const z = { bars: rows.map((x, i) => i < 30 ? row(i, 198) : x), adj: rows.map((x, i) => (i < 30 ? 198 : 200) * (i < 10 ? 0.95 : 1)) }, q = rebuild(z, rows.slice(30), {}, true, [[D(30), 2]], D(30)); assert.equal(q.bars.length, 60); near(q.bars[29][4], 198, 1e-9); factors(q).forEach((v, i) => near(v, i < 10 ? 0.95 : 1, 1e-9));
+});
+test('來源記了分割、官方的表沒有：採用了就要連還原價一起換算', () => {
+  const rows = [100, 100, 108, 109].map((c, i) => row(i, c)), m = 1.15, y = { bars: [115, 115, 108, 109].map((c, i) => row(i, c)), adj: [115, 115, 108, 109] }; for (const on of ['', D(0), D(2)]) { const r = rebuild(y, rows, {}, true, [[D(2), m]], on); same(r.bars.map(x => x[4]), [115, 115, 108, 109]); same(r.adj, [115, 115, 108, 109], on); assert.equal(climbs(r), null); }
+});
+test('掛牌以後照舊：減資只在恢復交易前幾天反映在來源的價格裡，也要算進去', () => {
+  const rows = [40, 39.9, 40.1, 40, 39.8, 40, 44.4, 43.6].map((c, i) => row(i, c)), k = 1.136, px = rows.map((r, i) => i < 3 || i > 5 ? r[4] : r[4] * k), y = { bars: px.map((c, i) => row(i, c)), adj: px.map((c, i) => c) }, r = rebuild(y, rows, {}, true, [[D(6), k]]); assert.deepEqual(r.sp, [[D(6), k]]);
+  same(r.adj, rows.map((x, i) => i < 6 ? x[4] * k : x[4])); same(r.bars.map(x => x[4]), r.adj);
+});
+test('減資退還現金、恢復交易又跌停：原價只漲 16%，仍然是減資，要換算成現在的股數', () => {
+  const m = 1 / 0.7, rows = [31.1, 31.1, 36.15, 33.75].map((c, i) => row(i, c)), y = { bars: [31.1 * m, 31.1 * m, 36.15, 33.75].map((c, i) => row(i, c)), adj: [31.1 * m * 0.9035, 31.1 * m * 0.9035, 36.15, 33.75] }, r = rebuild(y, rows, {}, true, [[D(2), m]]);
+  assert.deepEqual(r.sp, [[D(2), m]]); near(r.bars[1][4], 31.1 * m, 1e-6); near(r.adj[1], 31.1 * m * 0.9035, 1e-6); assert.equal(climbs(r), null); assert.equal(rebuild(y, [31.1, 31.1, 32, 33.75].map((c, i) => row(i, c)), {}, true, [[D(2), m]]).sp.length, 0, '沒有超過漲停的不算');
+});
+test('還原係數往回變大就是算錯：漏了減資，或把雜訊當成調整', () => {
+  const b = f => ({ bars: f.map((_, i) => row(i, 100)), adj: f.map(v => v * 100) }); assert.equal(climbs(b([0.9, 0.95, 0.95, 1])), null); assert.equal(climbs(b([0.9, 0.95, 0.93, 1])), D(2)); assert.equal(climbs(b([1.005, 1, 1])), null, '四捨五入的誤差'); assert.equal(climbs(b([1])), null);
 });
 test('颱風臨時休市：官方寫原定的除息日、來源寫恢復交易那天，算同一筆；來源差幾天的以官方日期為準', () => {
   const bars = [row(0, 100), row(1, 100), row(4, 96), row(5, 96), row(6, 96)], ex = { [D(3)]: 0.96 }, o = { upto: D(6) }, one = [[D(4), 4, 0, 4]];
