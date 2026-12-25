@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { readFile } from 'node:fs/promises';
-import { exFactor, tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, mergeRev, mergeFin } from '../lib/series.mjs';
+import { exFactor, tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, mergeRev, mergeFin, unsplit } from '../lib/series.mjs';
 import * as P from '../lib/providers.mjs'; import { getText } from '../lib/http.mjs';
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 const B = { bars: [['2026-12-18', 10, 11, 9, 10, 5], ['2026-12-22', 10, 11, 9, 10, 5], ['2026-12-23', 10, 11, 9, 10, 0]], adj: [9, 9, 10] };
@@ -25,3 +25,7 @@ test('櫃買法人、質押、內部人轉讓、體質、集保分級的解析',
 });
 test('財報歷史：單季、歸屬母公司淨利優先', () => assert.deepEqual(P.parseFinHist([{ date: '2026-09-30', type: 'Revenue', value: 9 }, { date: '2026-09-30', type: 'EPS', value: 1.5 }, { date: '2026-09-30', type: 'IncomeAfterTaxes', value: 4 }, { date: '2026-09-30', type: 'EquityAttributableToOwnersOfParent', value: 3 }, { date: '2026-06-30', type: 'Other', value: 1 }]), [[20263, 9, null, null, 3, 1.5]]));
 test('條款禁止用程式下載的網站，底層直接擋下，程式裡也沒有引用', async () => { await assert.rejects(getText('https://www.twse.com.tw/rwd/zh/fund/T86'), /條款/); await assert.rejects(getText('https://mis.twse.com.tw/stock/api/getStockInfo.jsp'), /條款/); for (const f of ['lib/providers.mjs', 'scripts/build-data.mjs', 'server.mjs']) assert.ok(!/https:\/\/(www|mis)\.twse\.com\.tw/.test(await readFile(new URL('../' + f, import.meta.url), 'utf8')), f); });
+test('來源漏掉分割：接近整數倍的跳動會自動還原，一般漲跌與新上市的大波動不動它', () => {
+  const B = c => c.map((v, i) => [`2026-01-${String(i + 1).padStart(2, '0')}`, v, v, v, v, 1]), run = c => unsplit(B(c), c), ok = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-9, `${a} ≠ ${b}`));
+  ok(run([1490, 74.5, 75]), [74.5, 74.5, 75]); ok(run([18, 189, 180, 18.5]), [18, 18.9, 18, 18.5]); ok(run([10, 21, 22]), [20, 21, 22]); assert.equal(run([100, 110, 99, 90]), null); assert.equal(run([245.5, 184, 180]), null); assert.equal(run([609, 795]), null);
+});

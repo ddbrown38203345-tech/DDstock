@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import * as P from '../lib/providers.mjs';
 import { cached, readCache, writeCache, failures } from '../lib/http.mjs';
 import { compose, qualify } from '../lib/compose.mjs';
-import { tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows } from '../lib/series.mjs';
+import { tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, unsplit } from '../lib/series.mjs';
 import { pack, unpack } from '../web/core/kbars.js';
 import { THEMES, US } from '../lib/universe.mjs';
 import { INDEX } from '../web/core/indices.js';
@@ -115,7 +115,7 @@ async function real() {
 
   // 計算時才逐檔讀進來，避免一次把全市場十年資料放進記憶體
   const read = f => { try { return JSON.parse(readFileSync(join(CACHE, f + '.json'), 'utf8')); } catch { return null; } };
-  raw.ids = ids; raw.exAll = exAll; raw.bar = id => { const c = read(`k/${id}`); if (!c?.k?.d0) return null; const u = unpack(c.k); return { bars: u.bars, adj: u.bars.map((r, i) => r[4] * u.factor[i]), factor: u.factor, k: c.k, div: c.dv || null }; }; raw.chip = id => read(`c/${id}`) || {}; raw.finHist = id => read(`fin/${id}`) || {};
+  raw.ids = ids; raw.exAll = exAll; raw.bar = id => { const c = read(`k/${id}`); if (!c?.k?.d0) return null; const u = unpack(c.k), adj = u.bars.map((r, i) => r[4] * u.factor[i]), fix = unsplit(u.bars, adj); return fix ? { bars: u.bars, adj: fix, factor: fix.map((v, i) => v / u.bars[i][4]), k: pack(u.bars, { adj: fix, lot: 1000 }), div: c.dv || null } : { bars: u.bars, adj, factor: u.factor, k: c.k, div: c.dv || null }; }; raw.chip = id => read(`c/${id}`) || {}; raw.finHist = id => read(`fin/${id}`) || {};
   raw.instLeft = left; raw.failures = failures; return raw;
 }
 

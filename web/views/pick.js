@@ -1,45 +1,53 @@
-// 選股：先用兩大條件刷掉有問題的公司，再用常用組合或自訂條件縮小範圍
-import { $, $$, esc, load, n, px, delta, money, store, act, go, pc, flags, trail } from '../util.js';
-import { qualify, rowFund as toFund, rowCyclic, DEFAULT_RULES } from '../core/stock.js';
+// 選股：內建組合、自己組條件、存成我的選股
+import { $, $$, esc, load, n, px, pc, delta, money, store, act, go, flags, trail, lists, toast } from '../util.js';
+import { FIELDS, F, SETS, make, widen, run, say, cleanConds } from '../core/screen.js';
+import { mine } from '../book.js';
+import { modal } from './forms.js';
+import { sortRows, headCells, turn } from './parts.js';
 
-// [代號, 名稱, 判斷]。沒有資料一律算沒通過，不猜
-const FILTERS = [
-  ['pass', '通過兩大條件', x => x.q.pass], ['clean', '沒有交易所警示', x => !x.r.w], ['nocyc', '不是景氣循環股', x => !x.cyc], ['low', '風險 50 分以下', x => x.r.risk != null && x.r.risk < 50],
-  ['debt', '負債比 60% 以下', x => x.r.ind === '金融保險業' || (x.r.debt != null && x.r.debt <= 60)], ['pledge', '董監質押 30% 以下', x => (x.r.pl ?? 0) <= 30], ['liq', '當日成交 5,000 萬以上', x => x.r.amt >= 0.5],
-  ['season', '股價在季線上', x => x.r.d60 > 0], ['near', '回檔到月線附近', x => x.r.act === 'buy' || /^個股條件可以/.test(x.r.title || '')], ['fbuy', '外資 5 日買超', x => x.r.f5 > 0], ['tbuy', '投信 5 日買超', x => x.r.t5 > 0],
-  ['grow', '營收年增 20% 以上', x => x.r.rc >= 20], ['gm', '毛利率 30% 以上', x => x.r.gm >= 30], ['roe', '股東權益報酬率 15% 以上', x => x.r.roe >= 15], ['yd', '殖利率 4% 以上', x => x.r.yd >= 4],
-], NAME = Object.fromEntries(FILTERS.map(f => [f[0], f[1]]));
-const SETS = [
-  ['safe', '最安全優先', ['pass', 'clean', 'nocyc', 'low', 'debt', 'pledge', 'liq'], 'risk', '體質好、波動小、沒有警示。適合新手先看。'],
-  ['strong', '比大盤抗跌', ['pass', 'clean', 'season', 'liq'], 'r60', '還守在季線上的好公司。大盤止跌時常常先漲。'],
-  ['pull', '回檔可分批', ['pass', 'clean', 'near', 'liq'], 'score', '中期趨勢向上、剛拉回月線附近，停損距離近。'],
-  ['inst', '法人都在買', ['pass', 'clean', 'fbuy', 'tbuy', 'liq'], 't5', '外資和投信近 5 日同時買超。'],
-  ['grow', '高成長', ['pass', 'clean', 'grow', 'gm', 'roe'], 'rc', '營收成長快、毛利高、賺錢效率好。'],
-  ['yield', '穩定配息', ['pass', 'clean', 'yd', 'low', 'debt'], 'yd', '殖利率 4% 以上，負債和波動都不高。'],
-  ['two', '只看兩大條件', ['pass'], 'score', '本益比不過高，而且不是轉型、沒營收或虧損的公司。'],
-];
-const SORT = { score: ['綜合分數', x => -(x.r.score ?? -1)], risk: ['風險低到高', x => x.r.risk ?? 1e9], pe: ['本益比低到高', x => x.r.pe ?? 1e9], rc: ['營收成長', x => -(x.r.rc ?? -1e9)], r20: ['近 20 日漲幅', x => -(x.r.r20 ?? -1e9)], r60: ['近 60 日漲幅', x => -(x.r.r60 ?? -1e9)], t5: ['投信 5 日買超', x => -(x.r.t5 ?? -1e9)], f5: ['外資 5 日買超', x => -(x.r.f5 ?? -1e9)], yd: ['殖利率高到低', x => -(x.r.yd ?? -1)], amt: ['成交金額', x => -x.r.amt] };
+const show = { act: r => act(r.act, 1) || '—', c: r => px(r.c), chg: r => delta(r.chg), pe: r => r.pe == null ? '虧損／無' : n(r.pe, 1), risk: r => r.risk == null ? '—' : (r.risk >= 65 ? '高 ' : r.risk >= 40 ? '中 ' : '低 ') + n(r.risk) }, HEAD = { act: '燈號', c: '收盤' }, RANK = { buy: 4, hold: 3, watch: 2, avoid: 1 };
+const cell = k => show[k] || (r => { const d = F[k], v = r[k]; if (v == null) return '—'; if (/^(f|t)[15]$/.test(k)) return money(v); if (/^(r\d|d\d|off|mdd)/.test(k)) return delta(v, 1); if (/^(rc|ry)$/.test(k)) return pc(v); if (/^(fs|ts)$/.test(k)) return v ? `<span class="${v > 0 ? 'up' : 'dn'}">${v > 0 ? '買' : '賣'} ${Math.abs(v)}</span>` : '—'; return n(v, d?.dp || 0) + (d?.unit === '%' ? '%' : ''); });
+const BASE = ['act', 'c', 'chg', 'score', 'risk', 'pe', 'rc', 'yd', 'r20', 'f5', 't5'];
 
 export default async function (box) {
-  const [S, T] = await Promise.all([load('stocks'), load('themes')]), st = { pe: DEFAULT_RULES.maxPE, th: 'all', set: 'safe', on: SETS[0][2], sort: 'risk', ...store.get('pick2', {}) }; let show = 50; if (!SORT[st.sort]) st.sort = 'score'; st.on = st.on.filter(k => NAME[k]);
-  const names = { all: '追蹤族群全部', mkt: '全市場', ...Object.fromEntries([...T.themes].sort((a, b) => a.order - b.order).map(t => [t.id, t.name])) }, multi = Object.fromEntries(T.themes.map(t => [t.id, new Set(t.members.map(m => m.id))])), any = new Set(T.themes.flatMap(t => t.members.map(m => m.id))); if (!names[st.th]) st.th = 'all';
-  const base = S.rows.filter(r => r.ind !== 'ETF').map(r => ({ r, cyc: rowCyclic(r) }));
-  box.innerHTML = `<h1>選股：先刷掉有問題的公司</h1><p class="lead mute">依你的兩大條件：① 本益比不能太高；② 不能是還在轉型、沒營收或虧損的公司。通過代表體質過關，不代表現在就該買，進場時機看「燈號」欄。</p>
-  <h2>想找哪一種</h2><div class="chips" id="sets">${SETS.map(s => `<button data-k="${s[0]}" aria-pressed="${st.set === s[0]}">${s[1]}</button>`).join('')}</div><p class="mute" id="setn" style="margin-top:8px"></p>
-  <h2>從哪裡找</h2><div class="chips slide" id="th">${Object.entries(names).map(([k, v]) => `<button data-k="${k}" aria-pressed="${st.th === k}">${esc(v)}</button>`).join('')}</div>
-  <details class="card" style="margin-top:14px"><summary>自己調整條件</summary><div class="fields" style="align-items:end"><label for="pe">本益比上限：<b id="pev" style="color:var(--ink)">${st.pe} 倍</b><input id="pe" type="range" min="10" max="60" step="1" value="${st.pe}"></label><label for="sort">排序<select id="sort">${Object.entries(SORT).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></label></div><div class="fields" id="fs" style="margin-top:12px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">${FILTERS.map(f => `<label class="ck"><input type="checkbox" data-f="${f[0]}">${f[1]}</label>`).join('')}</div></details><div id="out" aria-live="polite"></div>`;
-  const draw = () => {
-    store.set('pick2', st); const on = new Set(st.on), set = SETS.find(s => s[0] === st.set); $$('[data-f]', box).forEach(i => { i.checked = on.has(i.dataset.f); }); $('#sort', box).value = st.sort; $$('#sets button', box).forEach(b => b.setAttribute('aria-pressed', b.dataset.k === st.set)); $('#setn', box).textContent = set ? set[4] : '自訂條件：' + (st.on.map(k => NAME[k]).join('、') || '沒有條件');
-    const R = base.filter(x => st.th === 'mkt' || (st.th === 'all' ? any.has(x.r.id) : multi[st.th]?.has(x.r.id))).map(x => ({ ...x, q: qualify(toFund(x.r), { maxPE: st.pe }) })), ok = R.filter(x => x.q.pass), use = FILTERS.filter(f => on.has(f[0])), key = SORT[st.sort][1], v = R.filter(x => use.every(f => f[2](x))).sort((a, b) => key(a) - key(b)); trail.set(v.map(x => x.r.id));
-    const cut = use.map(f => [f[1], R.filter(x => !f[2](x)).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
-    $('#out', box).innerHTML = `<h2>${esc(names[st.th])}：找到 ${v.length} 檔</h2><p class="mute">${R.length} 檔裡有 ${ok.length} 檔通過兩大條件。${cut.length ? `各條件刷掉的檔數：${cut.slice(0, 6).map(([k, c]) => `${esc(k)} ${c}`).join('、')}（可能重複）。` : ''}</p>
-    <div class="card scroll" style="margin-top:10px"><table><thead><tr><th>股票</th><th>燈號</th><th>收盤</th><th>今日</th><th>綜合</th><th>風險</th><th>本益比</th><th>營收年增</th><th>毛利率</th><th>負債比</th><th>殖利率</th><th>20 日</th><th>外資 5 日</th><th>投信 5 日</th>${on.has('pass') ? '' : '<th>兩大條件</th>'}</tr></thead><tbody>${v.slice(0, show).map(({ r, q, cyc }) => `<tr data-go="${go(r.id)}"><td><a href="${go(r.id)}"><b>${esc(r.name)}</b>${cyc ? ' <span class="tag">循環</span>' : ''} ${flags(r.w)}<br><small>${esc(r.id)} ${esc(r.ind)}</small></a></td><td>${act(r.act, 1) || '—'}</td><td class="num">${px(r.c)}</td><td>${delta(r.chg)}</td><td class="num">${n(r.score)}</td><td class="num">${r.risk == null ? '—' : (r.risk >= 65 ? '高 ' : r.risk >= 40 ? '中 ' : '低 ') + n(r.risk)}</td><td class="num">${r.pe == null ? '虧損／無' : n(r.pe, 1)}</td><td class="num">${pc(r.rc)}</td><td class="num">${r.gm == null ? '—' : n(r.gm, 1) + '%'}</td><td class="num">${r.debt == null ? '—' : n(r.debt) + '%'}</td><td class="num">${r.yd == null ? '—' : n(r.yd, 1) + '%'}</td><td>${delta(r.r20, 1)}</td><td>${money(r.f5)}</td><td>${money(r.t5)}</td>${on.has('pass') ? '' : `<td>${esc(q.list.filter(c => c.ok !== true).map(c => `${c.name}（${c.detail}）`).join('；')) || '通過'}</td>`}</tr>`).join('') || '<tr><td colspan="15" style="position:static">沒有符合的股票。可以放寬本益比、少勾一個條件，或改看「全市場」。</td></tr>'}</tbody></table></div><small>「續抱」是給已經持有的人看的，還沒買的先等回檔。法人金額單位：億元。</small>${v.length > show ? `<p style="margin-top:10px"><button id="more">再顯示 ${Math.min(100, v.length - show)} 檔</button></p>` : ''}
-    <details><summary>這些條件怎麼判斷</summary><div class="card"><p>1. 本益比在上限以內（證交所、櫃買公布，以近四季獲利計算）。<br>2. 近四季有賺錢、今年累計本業有賺錢、業外收入不超過獲利的一半、今年累計營收比去年成長、單月營收至少 1 億。<br>缺任何一項資料都算沒通過。</p><p class="mute" style="margin-top:8px">要小心的盲點：載板、記憶體、航運這類循環股，在景氣最高點時本益比反而最低。看到「很便宜」要先想是不是獲利已經到頂。名稱旁有「循環」標記的就是這類股票。</p></div></details>`;
-    $('#more', box)?.addEventListener('click', () => { show += 100; draw(); });
-  };
-  const own = () => { st.set = ''; show = 50; draw(); };
-  $$('#th button', box).forEach(b => b.onclick = () => { st.th = b.dataset.k; show = 50; $$('#th button', box).forEach(x => x.setAttribute('aria-pressed', x === b)); draw(); });
-  $$('#sets button', box).forEach(b => b.onclick = () => { const s = SETS.find(x => x[0] === b.dataset.k); Object.assign(st, { set: s[0], on: [...s[2]], sort: s[3] }); show = 50; draw(); });
-  $('#pe', box).oninput = e => { st.pe = +e.target.value; $('#pev', box).textContent = st.pe + ' 倍'; draw(); }; $('#sort', box).onchange = e => { st.sort = e.target.value; draw(); };
-  $('#fs', box).onchange = e => { const k = e.target.dataset.f; st.on = e.target.checked ? [...new Set([...st.on, k])] : st.on.filter(x => x !== k); own(); }; draw();
+  const [S, T] = await Promise.all([load('stocks'), load('themes')]), groups = Object.fromEntries(T.themes.map(t => [t.id, new Set(t.members.map(m => m.id))])), any = new Set(T.themes.flatMap(t => t.members.map(m => m.id))), rows = S.rows.filter(r => r.ind !== 'ETF').map(widen);
+  const st = { set: 'safe', th: 'mkt', sort: 'risk', dir: 1, c: SETS[0][2], ...store.get('pick3', {}) }; st.c = cleanConds(st.c); let count = 50;
+  const scope = [['mkt', '全市場'], ['all', '追蹤的族群'], ['watch', '我的自選'], ['hold', '我的持股'], ...[...T.themes].sort((a, b) => a.order - b.order).filter(t => t.id !== 'etf').map(t => [t.id, t.name])]; if (!scope.some(s => s[0] === st.th)) st.th = 'mkt';
+  const saved = () => store.get('scr', []).filter(x => !x.x), put = o => { const l = store.get('scr', []), i = l.findIndex(x => x.i === o.i), v = { ...o, u: Date.now() }; if (i < 0) l.push(v); else l[i] = v; return store.set('scr', l); };
+  box.innerHTML = `<h1>選股</h1><p class="lead mute">先選一組現成的，再加上自己的條件。通過代表符合條件，不代表現在就該買，進場時機看「燈號」欄和<a href="#home">大盤燈號</a>。</p>
+  <div id="sets"></div>
+  <div class="card" style="margin-top:14px"><div class="row between"><h3>目前的條件</h3><label for="th" class="row" style="gap:8px;color:var(--mute)">從哪裡找<select id="th" style="width:auto;max-width:190px">${scope.map(([k, v]) => `<option value="${k}" ${k === st.th ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label></div><div id="cs"></div><p class="row" style="gap:8px;margin-top:12px"><button class="main" id="add">加條件</button><button id="save">存成我的選股</button><button class="text" id="zero">全部清掉</button></p></div>
+  <div id="out" aria-live="polite"></div>`;
+  const change = () => { st.set = saved().some(x => x.i === st.set) ? st.set : ''; count = 50; draw(); };
+  const use = (id, c, sort, dir, th) => { Object.assign(st, { set: id, c: structuredClone(c), sort, dir, ...(th ? { th } : {}) }); count = 50; draw(); };
+
+  function draw() {
+    store.set('pick3', st); const my = saved(), set = SETS.find(s => s[0] === st.set), own = my.find(x => x.i === st.set), W = new Set(lists.ids()), H = new Set(mine.calc().hold.map(h => h.id)); $('#th', box).value = st.th;
+    $('#sets', box).innerHTML = `${my.length ? `<h2>我的選股</h2><div class="chips">${my.map(x => `<button data-my="${esc(x.i)}" aria-pressed="${x.i === st.set}">${esc(x.n)}</button>`).join('')}</div>` : ''}<h2>現成組合</h2><div class="chips">${SETS.map(s => `<button data-set="${s[0]}" aria-pressed="${st.set === s[0]}">${s[1]}</button>`).join('')}</div>${set ? `<p class="mute" style="margin-top:8px">${set[5]}</p>` : own ? `<p class="row" style="gap:8px;margin-top:8px"><small>${esc(own.d || '')} 儲存</small><button class="text" data-up="1">用目前的條件更新</button><button class="text" data-del="1">刪除這組</button></p>` : ''}`;
+    const pool = rows.filter(r => st.th === 'mkt' || (st.th === 'all' ? any.has(r.id) : st.th === 'watch' ? W.has(r.id) : st.th === 'hold' ? H.has(r.id) : groups[st.th]?.has(r.id))), R = run(pool, st.c);
+    $('#cs', box).innerHTML = st.c.length ? `<ul class="conds">${st.c.map((c, i) => { const d = F[c.f]; return `<li><span class="cn"><b>${esc(d.name)}</b><small>${esc(d.how)}</small></span>${d.yes ? '<span class="cv"></span>' : `<span class="cv"><select data-op="${i}" aria-label="${esc(d.name)}的比較方式">${[['>=', '至少'], ['<=', '最多'], ['in', '介於']].map(([k, t]) => `<option value="${k}" ${c.op === k ? 'selected' : ''}>${t}</option>`).join('')}</select><input data-v="${i}" type="number" step="any" inputmode="decimal" value="${c.v}" aria-label="${esc(d.name)}的數值">${c.op === 'in' ? `<span>到</span><input data-w="${i}" type="number" step="any" inputmode="decimal" value="${c.w}" aria-label="${esc(d.name)}的上限">` : ''}<span>${esc(d.unit)}</span></span>`}<span class="cl num">剩 ${n(R.left[i])} 檔</span><button data-rm="${i}" aria-label="拿掉${esc(d.name)}">拿掉</button></li>`; }).join('')}</ul>` : '<p class="mute" style="margin-top:8px">還沒有條件，下面列出全部股票。</p>';
+    // 表格：固定欄位加上這次用到的欄位
+    const extra = [...new Set(st.c.map(c => c.f))].filter(k => !F[k].yes && !BASE.includes(k)), cols = [...BASE, ...extra].map(k => [k, HEAD[k] || F[k]?.name + (/^[ft][15]$/.test(k) ? '（億）' : ''), cell(k), k === 'act' ? r => RANK[r.act] : null]); if (!cols.some(c => c[0] === st.sort)) st.sort = 'score';
+    const v = sortRows(R.rows, cols, st); trail.set(v.map(r => r.id)); const worst = st.c.length > 1 && !v.length ? st.c.map((c, i) => [say(c), run(pool, st.c.filter((_, k) => k !== i)).rows.length]).sort((a, b) => b[1] - a[1])[0] : null;
+    $('#out', box).innerHTML = `<div class="row between"><h2>找到 ${n(v.length)} 檔</h2>${v.length ? '<button id="wl">整組加入自選</button>' : ''}</div>${v.length ? `<div class="card scroll"><table><thead><tr><th>股票</th>${headCells(cols, st)}</tr></thead><tbody>${v.slice(0, count).map(r => `<tr data-go="${go(r.id)}"><td><a href="${go(r.id)}"><b>${esc(r.name)}</b>${r.nocyc ? '' : ' <span class="tag">循環</span>'} ${flags(r.w)}<br><small>${esc(r.id)} ${esc(r.ind)}</small></a></td>${cols.map(c => `<td class="num">${c[2](r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${v.length > count ? `<p style="margin-top:10px"><button id="more">再看 100 檔</button></p>` : ''}<small>點欄名可以排序。沒有資料的股票一律算不符合。${pool.length && pool.filter(r => r.ts != null).length / pool.length < 0.95 && st.c.some(c => ['ts', 'fs', 't5', 'f5', 't1', 'f1', 'tp', 'fp'].includes(c.f)) ? `法人資料目前涵蓋 ${n(pool.filter(r => r.ts != null).length)}／${n(pool.length)} 檔，其餘還在分批補齊。` : ''}</small>` : `<div class="card"><p>沒有股票符合全部條件。${worst?.[1] ? `最嚴格的是「${esc(worst[0])}」，拿掉它就有 ${n(worst[1])} 檔。` : st.c.length > 1 ? '只拿掉其中一條也還是沒有。' : ''}</p><p class="mute">找不到也是一種答案：代表現在不是出手的時候。</p></div>`}
+    <details><summary>兩大條件怎麼判斷</summary><div class="card"><p>1. 本益比 25 倍以下（證交所、櫃買公布，以近四季獲利計算）。想改倍數，就用「沒有虧損或轉型問題」加上「本益比」。<br>2. 近四季有賺錢、今年累計本業有賺錢、業外收入不超過獲利的一半、今年累計營收比去年成長、單月營收至少 1 億。</p><p class="mute" style="margin-top:8px">要小心的盲點：載板、記憶體、航運這類循環股，在景氣最高點時本益比反而最低。名稱旁有「循環」標記的就是這類股票。</p></div></details>`;
+  }
+  // 事件都掛在外層，重畫後不用重綁
+  box.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+    if (d.set) { const s = SETS.find(x => x[0] === d.set); use(s[0], s[2], s[3], s[4]); } else if (d.my) { const s = saved().find(x => x.i === d.my); if (s) use(s.i, cleanConds(s.c), s.s, s.r, s.th); }
+    else if (d.rm) { st.c.splice(+d.rm, 1); change(); } else if (d.sort) { turn(st, d.sort, ['risk', 'pe', 'debt', 'vol'].includes(d.sort) ? 1 : -1); draw(); $(`[data-sort="${d.sort}"]`, box)?.focus(); }
+    else if (d.up) { const o = saved().find(x => x.i === st.set); if (o && put({ ...o, c: st.c, s: st.sort, r: st.dir, th: st.th })) toast('已更新'); draw(); }
+    else if (d.del) { if (!d.sure) { d.sure = 1; b.textContent = '確定刪除'; return; } const o = saved().find(x => x.i === st.set); if (o) put({ ...o, x: 1 }); st.set = ''; toast('已刪除'); draw(); }
+    else if (b.id === 'add') adder(); else if (b.id === 'zero') { st.c = []; change(); } else if (b.id === 'more') { count += 100; draw(); }
+    else if (b.id === 'save') modal('存成我的選股', `<label for="sn" style="margin-top:12px">幫這組條件取名字<input id="sn" maxlength="20" required value="${esc(saved().find(x => x.i === st.set)?.n || '')}" placeholder="例如 投信連買＋站上月線"></label><p class="mute" style="margin-top:8px">${st.c.map(c => esc(say(c))).join('、') || '沒有條件'}</p><p style="margin-top:14px"><button class="main">存起來</button></p>`, x => { if (saved().length >= 40) { toast('最多 40 組，請先刪掉一些'); return false; } const i = Date.now().toString(36).padStart(9, '0') + 's'; if (!put({ i, n: $('#sn', x).value.trim(), c: st.c, s: st.sort, r: st.dir, th: st.th, d: new Date().toISOString().slice(0, 10) })) { toast('瀏覽器不允許儲存'); return false; } st.set = i; toast('已存好，下次在最上面就看得到'); draw(); });
+    else if (b.id === 'wl') { const W = lists.all(), name = (SETS.find(s => s[0] === st.set)?.[1] || saved().find(x => x.i === st.set)?.n || '選股結果').slice(0, 12), ids = trail.get().slice(0, 100), g = W.g.find(x => x.n === name); if (g) g.ids = ids; else { if (W.g.length >= 12) return toast('自選群組已經有 12 個，請先刪掉一個'); W.g.push({ n: name, ids }); } toast(lists.save(W) ? `已存成自選群組「${name}」` : '瀏覽器不允許儲存'); }
+  });
+  $('#th', box).onchange = e => { st.th = e.target.value; count = 50; draw(); };
+  $('#cs', box).addEventListener('change', e => { const t = e.target, d = t.dataset; if (d.op != null) { const c = st.c[+d.op]; c.op = t.value; if (c.op === 'in') { c.w ??= c.v; if (c.w < c.v) [c.v, c.w] = [c.w, c.v]; } else delete c.w; } else if (d.v != null || d.w != null) { const v = parseFloat(t.value); if (!Number.isFinite(v)) return draw(); st.c[+(d.v ?? d.w)][d.v != null ? 'v' : 'w'] = v; } change(); });
+  function adder() {
+    const d = modal('加條件', `<label for="fq" style="margin-top:12px">找條件<input id="fq" type="search" placeholder="例如 投信、殖利率、月線" autocomplete="off"></label><div id="fl"></div>`, () => {}), list = q => { $('#fl', d).innerHTML = Object.entries(FIELDS).map(([g, l]) => { const v = l.filter(x => !st.c.some(c => c.f === x[0]) && (!q || (x[1] + x[3] + g).toLowerCase().includes(q.toLowerCase()))); return v.length ? `<h3 style="margin-top:16px">${g}</h3><div class="pickf">${v.map(x => `<button type="button" data-f="${x[0]}"><b>${esc(x[1])}</b><small>${esc(x[3])}</small></button>`).join('')}</div>` : ''; }).join('') || '<p class="mute" style="margin-top:12px">找不到這個條件。</p>'; };
+    list(''); $('#fq', d).oninput = e => list(e.target.value.trim()); $('#fl', d).onclick = e => { const b = e.target.closest('[data-f]'); if (!b) return; st.c.push(make(b.dataset.f)); d.close(); change(); toast(`已加入「${F[b.dataset.f].name}」，可以改數字`); };
+  }
+  draw();
 }

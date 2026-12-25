@@ -73,6 +73,10 @@ details>summary{cursor:pointer;padding:10px 0;min-height:44px}
 .rules{display:grid;gap:16px 24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}.rules label{color:var(--ink);font-size:16px;margin-bottom:4px}.rules input{max-width:120px}.kpis.in>*{background:var(--card2)}
 dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;border:1px solid #4a4a4a;border-radius:var(--r);background:var(--card);color:var(--ink);padding:18px}dialog::backdrop{background:#000b}dialog .slide{margin-inline:-18px;padding-inline:18px}
 
+/* ── 選股條件 ── */
+.conds{list-style:none;margin:8px 0 0;padding:0}.conds li{display:grid;grid-template-columns:minmax(0,1fr) auto 92px auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.conds li:last-child{border:0}.conds small{display:block}.cv{display:flex;gap:6px;align-items:center}.cv select{width:auto;padding:0 6px}.cv input{width:84px}.cl{text-align:right;color:var(--mute);font-size:14px}
+.pickf{display:grid;gap:8px;margin-top:8px}.pickf button{display:grid;justify-items:start;justify-content:start;text-align:left;white-space:normal;padding:10px 14px;gap:0}
+
 /* ── 紅綠燈 ── */
 .hero{display:grid;gap:12px;grid-template-columns:minmax(0,5fr) minmax(0,7fr);align-items:stretch}
 .lamp{border-radius:var(--r);padding:20px;color:#fff;display:flex;flex-direction:column;gap:10px}
@@ -130,6 +134,7 @@ svg text{fill:var(--mute);font-size:12px}
 /* ── 手機 ── */
 @media(max-width:999px){.shell{display:contents}.duo{grid-template-columns:minmax(0,1fr)}.duo>.side{order:-1}}
 @media(max-width:760px){
+  .conds li{grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}.conds .cn,.conds .cv{grid-column:1}.conds button{grid-area:1/2}.conds .cl{grid-area:2/2}.cv:empty{display:none}.cv:empty+.cl{grid-column:1/-1;text-align:left}.cv input{flex:1;min-width:0}
   .alloc{grid-template-columns:minmax(0,1fr);justify-items:center}#dl{width:100%}
   .hero{grid-template-columns:minmax(0,1fr)}#asof,.brand b{display:none}#search{max-width:none}.tree{height:520px}th,td{padding:10px 6px;font-size:14px}h2{margin-top:24px}#tabs a{font-size:14px}
   td:first-child small{display:inline-block;max-width:116px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
