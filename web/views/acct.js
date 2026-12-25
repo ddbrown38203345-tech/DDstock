@@ -42,7 +42,7 @@ export default function (box) {
     const c = count(snapshot(store).data), key = JSON.stringify([S, c, bad]); if (key === shown) return; const err = bad || S.err; shown = key; bad = '';
     const list = x => UNIT.map(([k, t, u]) => `<tr><td>${t}</td>${x.map(v => `<td class="num">${v[k]} ${u}</td>`).join('')}</tr>`).join(''), msg = err ? `<p class="serious" role="alert" style="margin-bottom:12px">${esc(err)}</p>` : '';
     if (S.ask) {
-      o.innerHTML = `<div class="card"><h2 style="margin-top:0">這台和雲端都有資料，要怎麼處理？</h2><div class="scroll"><table><tr><th></th><th>這台</th><th>雲端</th></tr>${list([S.ask.here, S.ask.there])}</table></div>${msg}<p class="row" style="margin-top:14px"><button class="main" id="k1">合併，兩邊都留</button><button id="k2">只用雲端的</button><button id="k3">只用這台的</button></p><p class="mute" style="margin-top:8px">不確定就選合併，不會少任何一筆。另外兩個選項會刪掉另一邊的資料，救不回來。</p></div>`;
+      o.innerHTML = `<div class="card"><h2 style="margin-top:0">這台和雲端都有資料，要怎麼處理？</h2><div class="scroll"><table><tr><td></td><th>這台</th><th>雲端</th></tr>${list([S.ask.here, S.ask.there])}</table></div>${msg}<p class="row" style="margin-top:14px"><button class="main" id="k1">合併，兩邊都留</button><button id="k2">只用雲端的</button><button id="k3">只用這台的</button></p><p class="mute" style="margin-top:8px">不確定就選合併，不會少任何一筆。另外兩個選項會刪掉另一邊的資料，救不回來。</p></div>`;
       $('#k1', o).onclick = () => cloud.run('both'); twice($('#k2', o), '確定刪掉這台的，改用雲端', () => cloud.run('cloud')); twice($('#k3', o), '確定蓋掉雲端，改用這台', () => cloud.run('here')); return;
     }
     if (S.kind === 'in') {

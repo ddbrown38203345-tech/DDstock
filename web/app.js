@@ -44,8 +44,7 @@ addEventListener('dd:synced', () => { applySettings(); const a = document.active
 cloud.watch(S => { const e = $('#me'), n = S.claude ? '我' : S.who?.name || S.who?.email || ''; e.innerHTML = S.kind === 'in' ? `<span class="av">${esc([...n][0] || '我')}</span>${S.err || S.ask ? '<i></i>' : ''}` : S.kind === 'wait' ? '…' : '登入'; e.setAttribute('aria-label', S.kind === 'in' ? `帳號：${n}，${S.ask ? '需要你選擇怎麼合併' : S.err ? '同步沒有成功' : S.busy ? '同步中' : '已同步'}` : '登入與同步'); });
 
 (async () => {
-  try { info = await load('market'); $('#asof').textContent = `資料日 ${info.asOf}`; } catch { /* 由各頁顯示錯誤 */ }
-  notice(); route();
+  route(); load('market').then(m => { info = m; $('#asof').textContent = `資料日 ${info.asOf}`; notice(); }).catch(() => { /* 由各頁顯示錯誤 */ });
   // 搜尋：股票、美股與指數
   const q = $('#q'), hits = $('#hits'); let list = null;
   const find = async () => {

@@ -1,6 +1,6 @@
 /* 顏色：預設紅漲綠跌；設定頁可以改成綠漲紅跌或色弱友善（橘漲藍跌） */
-:root{--head:65px;color-scheme:dark;--bg:#131313;--card:#1c1c1c;--card2:#262626;--line:#333;--ink:#f1f1f1;--mute:#a9a9a9;--brand:#e5484d;--up:#f2555a;--dn:#1fb59b;--up-deep:176 38 46;--dn-deep:8 116 98;--blue:#338ced;--orange:#e76624;--good:#0aac23;--warn:#fbb315;--serious:#f18a59;--crit:#dc3c3d;--r:12px;--nav:56px}
-:root[data-color=us]{--up:#1fb59b;--dn:#f2555a;--up-deep:8 116 98;--dn-deep:176 38 46}
+:root{--head:65px;color-scheme:dark;--bg:#131313;--card:#1c1c1c;--card2:#262626;--line:#333;--ink:#f1f1f1;--mute:#a9a9a9;--brand:#e5484d;--up:#f45b60;--dn:#1fb59b;--up-deep:176 38 46;--dn-deep:8 116 98;--blue:#338ced;--orange:#e76624;--good:#0aac23;--warn:#fbb315;--serious:#f18a59;--crit:#dc3c3d;--r:12px;--nav:56px}
+:root[data-color=us]{--up:#1fb59b;--dn:#f45b60;--up-deep:8 116 98;--dn-deep:176 38 46}
 :root[data-color=cb]{--up:#e4811f;--dn:#4a9ff0;--up-deep:150 78 14;--dn-deep:27 79 143}
 
 /* ── 基本 ── */
@@ -40,7 +40,7 @@ label{display:grid;gap:4px;font-size:14px;color:var(--mute)}label input,label se
 #hits{position:absolute;inset-inline:0;top:48px;margin:0;padding:4px;list-style:none;background:var(--card2);border:1px solid var(--line);border-radius:8px;max-height:60vh;overflow:auto}
 #hits a{display:flex;justify-content:space-between;gap:12px;padding:10px;text-decoration:none;border-radius:6px}#hits a:hover,#hits a:focus,#hits a.on{background:var(--line)}
 #notice{padding:10px 16px;background:#5a3b00;color:#fff;display:flex;gap:12px;align-items:center;flex-wrap:wrap}#notice button{min-height:36px;background:#fff;color:#111;border:0}
-main{max-width:1240px;margin:0 auto;padding:16px;outline:0}
+main{max-width:1240px;min-height:88vh;margin:0 auto;padding:16px;outline:0}
 footer{max-width:1240px;margin:24px auto 0;padding:16px;color:var(--mute);font-size:13px;border-top:1px solid var(--line)}
 #tabs{position:fixed;inset:auto 0 0;z-index:20;display:grid;grid-template-columns:repeat(7,1fr);background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0)}
 #tabs a{display:grid;place-items:center;min-height:var(--nav);text-decoration:none;color:var(--mute);font-size:15px;border-top:3px solid transparent}
