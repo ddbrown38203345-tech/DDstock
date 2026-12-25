@@ -1,5 +1,5 @@
 // 設定、備份與還原
-import { $, $$, esc, store, settings, applySettings, copy, toast, alarms } from '../util.js';
+import { $, esc, store, settings, applySettings, copy, toast, alarms } from '../util.js';
 import { mine } from '../book.js';
 import { makeBackup, readBackup } from '../core/backup.js';
 import { install } from '../pwa.js';

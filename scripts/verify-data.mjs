@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { unpack, later } from '../web/core/kbars.js';
 import { climbs, holes, oddDiv, suspect } from '../lib/series.mjs';
 import { INDEX } from '../web/core/indices.js';
+import { PATTERNS, RULES } from '../web/core/strategy.js';
+import { safe } from '../web/core/news.js';
 
 export function verify(dir, { cache = null, now = Date.now() } = {}) {
   const out = [], add = (lv, name, note = '') => out.push({ lv, name, note }), must = (ok, name, note) => add(ok ? 'ok' : 'bad', name, note), hope = (ok, name, note) => add(ok ? 'ok' : 'warn', name, note);
@@ -61,7 +63,13 @@ export function verify(dir, { cache = null, now = Date.now() } = {}) {
   const chg = Object.fromEntries(rows.map(r => [g(r, 'id'), g(r, 'chg')])), wrong = [], lost = []; for (const t of T.themes) { const s = read(`s/T_${t.id}`), k = ids.has(`T_${t.id}`) ? unpack(read(`k/T_${t.id}`).k).bars : []; if (!s || k.length < 200 || k.at(-1)[0] !== M.asOf) { lost.push(t.name); continue; } const v = t.members.map(m => chg[m.id]).filter(x => x != null && Math.abs(x) < 25), avg = v.reduce((a, x) => a + x, 0) / v.length; if (Math.abs((k.at(-1)[4] / k.at(-2)[4] - 1) * 100 - avg) > 0.35) wrong.push(`${t.name} ${avg.toFixed(2)}%`); }
   must(T.themes.length >= 50 && T.themes.filter(t => t.score != null).length >= T.themes.length * 0.9, '族群輪動有結果', `${T.themes.length} 個`); must(!lost.length, '每個族群都有詳細資料與 K 線', lost.join('、')); hope(!wrong.length, '族群漲跌等於成分股平均', wrong.slice(0, 5).join('、'));
   must(E.events.every(e => e[0] >= M.asOf && Object.hasOwn(E.kinds, e[1])), '行事曆日期與種類正確', `${E.events.length} 件`); hope(E.events.length >= 15, '行事曆有內容', `${E.events.length} 件`);
-  const big = ['market', 'stocks', 'themes', 'us', 'check', 'cal'].map(f => [f, statSync(`${dir}/${f}.json`).size]).filter(([, s]) => s > 2.5e6); must(!big.length, '檔案大小正常', big.map(([f, s]) => `${f} ${(s / 1e6).toFixed(1)}MB`).join('、'));
+  // 策略成績單：規則與型態一個不少、數字合理，成績單說的今天訊號和總表一致
+  const L = read('lab'), pct = v => isNum(v) && v >= 0 && v <= 100; must(L?.rules?.length === RULES.length && L.pats?.length === PATTERNS.length && L.asOf === M.asOf, '每種策略和型態都有成績', `${L?.rules?.length ?? 0} 種策略、${L?.pats?.length ?? 0} 種型態`);
+  if (L) { const odd = L.rules.filter(r => !(pct(r.win) && r.up > 0 && r.dn < 0 && r.worst <= r.p5 && r.p5 <= 0 && r.port?.mdd <= 0)).map(r => r.id); must(!odd.length && L.ways?.length >= 4 && L.long?.length, '策略成績的數字合理', odd.join('、')); hope(L.rules.every(r => r.n >= 300 && r.eg.every(Boolean)), '每種策略的次數夠多，也有真實例子', L.rules.filter(r => r.n < 300 || !r.eg.every(Boolean)).map(r => r.id).join('、'));
+    const sg = col.sg, off = sg == null ? L.rules : L.rules.filter(r => { const a = new Set(r.now); return rows.some(x => (x[sg] || '').split(' ').includes(r.id) !== a.has(g(x, 'id')) && g(x, 'ind') !== 'ETF'); }); must(!off.length, '今天出現訊號的股票，總表和成績單一致', off.map(r => r.id).join('、')); }
+  // 新聞：連結安全、時間合理。抓不到只提醒，不擋發布
+  const W = read('news'), wl = W ? [...Object.values(W.mk).flat()] : []; must(W && wl.every(r => r.length === 4 && safe(r[3]) && r[1]) && W.co.every(r => /^\d{4}-\d{2}-\d{2}$/.test(r[0]) && r[3]), '新聞與公告的格式正確'); if (W) { hope(W.at && now - Date.parse(W.at) < 864e5, '新聞在一天內更新過', W.at || '還沒抓過'); hope(W.mk.tw.length >= 5, '有台股財經新聞', `台股 ${W.mk.tw.length}、國際 ${W.mk.intl.length}、證交所 ${W.mk.ex.length} 則`); hope(W.co.length > 0, '有公司公告', `${W.co.length} 則`); }
+  const big = ['market', 'stocks', 'themes', 'us', 'check', 'cal', 'lab', 'news'].map(f => [f, statSync(`${dir}/${f}.json`).size]).filter(([, s]) => s > 2.5e6); must(!big.length, '檔案大小正常', big.map(([f, s]) => `${f} ${(s / 1e6).toFixed(1)}MB`).join('、'));
   for (const f of M.failures || []) add('warn', `${f.name} 這次沒有更新`, f.stale ? `沿用 ${f.stale.slice(0, 16)}` : '相關欄位會空白'); return out;
 }
 

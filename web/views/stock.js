@@ -1,5 +1,5 @@
 // 個股頁：能不能買、K 線、籌碼、基本面、風險
-import { $, $$, esc, load, loadK, all, n, px, pc, delta, store, settings, act, copy, toast, cls, md, go, fileOf, lists, alarms, trail, chipLive, finLive, newsLive, press, refit, PACK } from '../util.js';
+import { $, $$, esc, load, loadK, all, n, px, pc, delta, store, settings, act, copy, toast, cls, md, go, lists, alarms, trail, chipLive, finLive, press, refit, PACK } from '../util.js';
 import { kchart } from '../kchart.js';
 import { bars, bars as bars_ } from '../charts.js';
 import { probs, warnBox, checks, scores, rowsTable, jumpBar, jump, modeSwitch, easyNote } from './parts.js';
@@ -10,6 +10,8 @@ import { mine } from '../book.js';
 import { line, day } from './cal.js';
 import { txForm, planForm, noteForm } from './forms.js';
 import { askBox } from '../ai.js';
+import { signals } from './lab.js';
+import { stockNews } from './news.js';
 
 const prompt = (s, m) => { const f = s.fund, a = s.a; return `台股 ${s.name}（${s.id}）是做什麼的？請包括公司的業務、近幾年的營收與獲利狀況、未來的發展，以及公司最大的護城河是什麼。
 如果近期有重大新聞或重要合作也一併告訴我。
@@ -48,13 +50,13 @@ function divTable(el, div) {
 }
 
 export default async function (box, id) {
-  const usd = id.startsWith('US_'), code = id.replace('US_', ''), [s, K, m, ix, C] = await Promise.all([load('s/' + id).catch(() => null), loadK(id).catch(() => null), load('market'), loadK(usd ? 'IX_SPX' : 'IX_TWII').catch(() => null), load('cal').catch(() => null)]);
+  const usd = id.startsWith('US_'), code = id.replace('US_', ''), [s, K, m, ix, C, LAB] = await Promise.all([load('s/' + id).catch(() => null), loadK(id).catch(() => null), load('market'), loadK(usd ? 'IX_SPX' : 'IX_TWII').catch(() => null), load('cal').catch(() => null), load('lab').catch(() => null)]);
   if (!s || !K) { const r = (await all())[code]; box.innerHTML = `<h1>${esc(r?.name || code)}</h1><div class="card" style="margin-top:12px"><p>${r ? `收盤 ${px(r.c)}（${pc(r.chg)}），本益比 ${n(r.pe, 1)}，今年累計營收年增 ${pc(r.rc)}。` : '找不到這檔股票。'}</p><p class="mute">${PACK ? '這個快照只收追蹤名單的股票。完整版才有全市場。' : navigator.onLine ? '這檔目前沒有 K 線資料，可能是剛上市或長期停止交易。' : '目前沒有網路，而且這檔之前沒有開過，所以沒有存檔可以看。'}</p></div>`; return; }
   const a = s.a, f = s.fund, etf = s.etf, L = a?.levels, q = a?.qualify, dp = v => usd || v < 1000 ? n(v, 2) : n(v), last = K.bars.at(-1), prev = K.bars.at(-2), close = a?.close ?? last[4], chg = a?.chg ?? (prev ? (last[4] / prev[4] - 1) * 100 : null); refit({ [code]: { name: s.name, sp: K.sp, c: close } });
   const EV = C ? C.events.filter(e => e[2] === code && e[1] !== 'ex') : [], list = trail.get(), at = list.indexOf(code), nav = at >= 0 && list.length > 1 ? d => { location.replace(go(list[(at + d + list.length) % list.length])); } : null, chipOK = !usd && !etf || K.chip.f, full = !usd && !etf;
   const cap = s.cap == null ? '—' : s.cap >= 1e4 ? n(s.cap / 1e4, 2) + ' 兆' : n(s.cap) + ' 億';
   const quote = [['開盤', dp(last[1])], ['最高', dp(last[2])], ['最低', dp(last[3])], ['昨收', prev ? dp(prev[4]) : '—'], ['成交量', usd ? n(last[5] / 1e6, 1) + ' 百萬股' : n(last[5] / 1000) + ' 張'], ...(full ? [['本益比', f.pe == null ? '虧損／無' : n(f.pe, 1)], ['殖利率', f.yield == null ? '—' : n(f.yield, 2) + '%'], ['市值', cap]] : [])];
-  const secs = [...(a ? [['top', '重點']] : []), ['my', '我的計畫'], ['k', 'K 線'], ...(full && q ? [['two', '兩大條件']] : []), ...(chipOK ? [['chip', '籌碼', 'pro']] : []), ...(full ? [['fund', '基本面', 'pro']] : []), ['risk', '風險'], ...(s.div?.length ? [['div', '配息', 'pro']] : []), ...(s.news.length || !usd ? [['news', '新聞']] : [])];
+  const secs = [...(a ? [['top', '重點']] : []), ['my', '我的計畫'], ['k', 'K 線'], ['sig', '策略'], ...(full && q ? [['two', '兩大條件']] : []), ...(chipOK ? [['chip', '籌碼', 'pro']] : []), ...(full ? [['fund', '基本面', 'pro']] : []), ['risk', '風險'], ...(s.div?.length ? [['div', '配息', 'pro']] : []), ...(s.news.length || !usd ? [['news', '新聞']] : [])];
   box.innerHTML = `
   <div class="row between title"><div><h1>${esc(s.name)} <small>${esc(code)}</small></h1><small>${esc([...new Set([s.market, s.industry, ...s.themes.map(t => t.name)])].filter(Boolean).join('・'))}</small></div><div style="text-align:right"><span class="price num ${cls(chg)}">${dp(close)}</span><br>${delta(chg)} <small>${esc(s.asOf)} 收盤</small></div></div>
   <div class="row" style="margin-top:12px;gap:8px"><button id="wl"></button>${L ? '<button id="calc" class="main">算我該買幾股</button>' : ''}<button id="bell" aria-expanded="false" aria-controls="bf">設提醒</button><button id="rec">記到持股</button>${usd ? '' : `<a class="btn" href="https://mis.twse.com.tw/stock/fibest.jsp?stock=${esc(code)}" target="_blank" rel="noopener">盤中即時價（證交所）</a>`}${nav ? `<span class="seg"><button data-n="-1">上一檔</button><button data-n="1">下一檔</button></span>` : ''}</div>
@@ -68,6 +70,7 @@ export default async function (box, id) {
   <section class="card"><h3>如果要買，先看這四個價位</h3>${rowsTable([['比較合理的買進區', `${dp(L.buyLow)} – ${dp(L.buyHigh)}`], ['以現價買進的停損價', `${dp(L.stop)}（${pc((L.stop / a.close - 1) * 100)}）`], ['已持有的移動停利價', `${dp(L.trail)}${a.close < L.trail ? '（已跌破）' : ''}`], ['賺賠比 2 比 1 的目標', `${dp(L.target)}（${pc((L.target / a.close - 1) * 100)}）`]])}<small>買進區＝月線附近；停損＝現價減 2.5 倍日常震幅（限制在 4% 到 12%）；移動停利＝近 22 日最高價減 3 倍日常震幅，只會往上調，不往下調。</small></section></div>` : `<p class="card" style="margin-top:12px">${esc(s.reason || '')}，先只提供 K 線。</p>`}
   <h2 data-sec="my">我的分析與計畫</h2><div class="card" id="my"></div>
   <h2 data-sec="k">K 線與大戶動向</h2><div class="card kcard" id="k"></div><p class="mute" id="kn" style="margin-top:6px"></p>
+  <h2 data-sec="sig">K 線策略訊號</h2><div class="card" id="sg"></div>
   <div class="cols">${etf || usd || !q ? '' : `<section data-sec="two"><h2>你的兩大條件</h2><div class="card"><p><b class="${q.pass ? 'good' : 'serious'}">${q.pass ? '兩大條件都通過' : q.missing ? '有資料缺漏，視為未通過' : '沒有通過'}</b></p><ul class="checks">${q.list.map(c => `<li><span class="${c.ok ? 'good' : 'serious'}">${c.ok ? '✓' : c.ok == null ? '?' : '✕'}</span><span>${esc(c.name)}</span><span>${esc(c.detail)}</span></li>`).join('')}</ul>${isCyclic({ themes: s.themes.map(t => t.id), industry: s.industry, pe: f.pe, revYoY: f.revCumYoY }) ? '<p class="serious" style="margin-top:10px">留意景氣循環：這類股票獲利到頂時本益比反而最低，看起來便宜常是陷阱。</p>' : ''}</div></section>`}
   ${a ? `<section class="pro"><h2>技術面</h2><div class="card">${checks(a.reasons.tech)}</div></section>` : ''}
   ${chipOK ? `<section class="pro" data-sec="chip"><h2>籌碼面</h2><div class="card">${a?.reasons.chip.length ? checks(a.reasons.chip) : ''}<div class="chips" id="iw" style="margin:12px 0"><button data-k="f" aria-pressed="true">外資</button><button data-k="t" aria-pressed="false">投信</button><button data-k="d" aria-pressed="false">自營商</button></div><div id="ib"><p class="mute">讀取法人資料中…</p></div><small>近 40 日每日買賣超張數</small></div></section>` : ''}
@@ -78,7 +81,7 @@ export default async function (box, id) {
   ${s.exdiv.length ? `<section class="pro"><h2>除權息</h2><div class="card">${rowsTable(s.exdiv.map(e => [e.date, [e.cash ? `現金 ${+e.cash.toFixed(4)} 元` : '', e.stock ? `配股 ${n((e.stock > 5 ? e.stock / 1000 : e.stock) * 10, 2)} 元` : '', e.sub ? `現金增資，每股 ${e.price ? n(e.price, 2) + ' 元' : '價格未公告'}` : ''].filter(Boolean).join('、')]))}</div></section>` : ''}</div>
   ${s.themes.length ? `<h2>所屬族群</h2><div class="links">${s.themes.map(t => `<a href="#t-${esc(t.id)}"><b>${esc(t.name)}</b><small>${esc(t.note)}</small></a>`).join('')}</div>` : ''}
   ${EV.length ? `<h2>接下來的重要日子</h2><div class="days">${EV.slice(0, 6).map(e => { const x = day(e[0]); return `<section class="card"><h3>${x.date}<small>${x.when}</small></h3><ul>${line([e[0], e[1], null, e[3]], C)}</ul></section>`; }).join('')}</div>` : ''}
-  ${s.news.length || !usd ? `<h2 data-sec="news">新聞與公告</h2><div class="card">${s.news.length ? `<h3>公司公告（公開資訊觀測站）</h3><ul class="brief">${s.news.map(x => `<li>${esc(x.date || '')} ${esc(x.title)}</li>`).join('')}</ul>` : PACK ? '<p>最近沒有公司公告。想看新聞，可以用下面的 Yahoo 股市連結。</p>' : ''}${usd || PACK ? '' : '<div id="nw"><button>查近 5 天的新聞</button> <small>由你的瀏覽器向 FinMind 查詢，只會送出股票代號</small></div>'}</div>` : ''}
+  ${usd ? '' : '<h2 data-sec="news">新聞與公告</h2><div class="card" id="nw"></div>'}
   <section id="ai"></section>
   <h2>想看更深入</h2><div class="card">${usd || etf || !a ? '' : '<p>把下面的指令複製給任何 AI 聊天工具，它會照你習慣的問法分析，並附上這一頁的最新數字。</p><p style="margin:10px 0"><button id="cp" class="main">複製 AI 分析指令</button></p><details><summary>先看看內容</summary><pre id="pt" style="white-space:pre-wrap;font:inherit"></pre></details>'}<div class="row" style="margin-top:10px">${(usd ? [['Yahoo Finance', `https://finance.yahoo.com/quote/${encodeURIComponent(code)}`]] : [['新聞（Yahoo 股市）', `https://tw.stock.yahoo.com/quote/${code}/news`], ['財報（Goodinfo）', `https://goodinfo.tw/tw/StockDetail.asp?STOCK_ID=${code}`], ['公開資訊觀測站', 'https://mops.twse.com.tw/']]).map(([t, h]) => `<a class="btn" href="${esc(h)}" target="_blank" rel="noopener">${t}</a>`).join('')}</div></div>
   ${easyNote('報價、技術、籌碼、基本面和配息的細節')}<p class="row pro" style="margin-top:20px;gap:8px 12px"><span class="mute">覺得資訊太多？</span>${modeSwitch()}</p>`;
@@ -87,7 +90,8 @@ export default async function (box, id) {
   const refMap = ix ? new Map(ix.bars.map(b => [b[0], b[4]])) : null; let carry = null; const ref = refMap ? K.bars.map(b => carry = refMap.get(b[0]) ?? carry) : null;
   const own = () => mine.calc().hold.find(h => h.id === code) || null, marks = () => [...(L && !mine.memo(code).stop ? [{ p: L.stop, color: '#dc3c3d', title: '停損' }] : []), ...(own() ? [{ p: own().cost, color: '#bdbdbd', title: '成本' }] : []), ...(mine.memo(code).stop ? [{ p: mine.memo(code).stop, color: '#dc3c3d', title: '我的停損' }] : []), ...(mine.memo(code).target ? [{ p: mine.memo(code).target, color: '#0aac23', title: '我的目標' }] : []), ...alarms.all().filter(x => x.id === code && ['up', 'dn'].includes(x.op)).map(x => ({ p: x.p, color: '#fbb315', title: '提醒' }))];
   const addAlarm = (p, op) => { if (!(p > 0)) return toast('請填大於 0 的數字'); const a = { id: code, op: op || (p >= close ? 'up' : 'dn'), p, at: s.asOf }; toast(alarms.add(a) ? `已加入提醒：${s.name}${alarms.say(a)}` : '瀏覽器不允許儲存'); chart.update({ lines: marks() }); drawBell(); };
-  const chart = kchart($('#k', box), { key: id, kind: usd ? 'us' : etf ? 'etf' : 'stock', title: `${s.name} ${code}`, bars: usd ? K.bars : K.bars.map(b => [...b.slice(0, 5), b[5] / 1000]), factor: K.factor, chip: K.chip, big: K.big, ref, dp: 2, volName: '成交量', volUnit: usd ? ' 股' : ' 張', units: usd ? { vol: ' 股' } : { vol: ' 張', flow: ' 張', m: ' 張', sh: ' 張' }, lines: marks(), nav, onAlert: addAlarm, defaults: chipOK ? ['vol', 'f', 't'] : ['vol', 'kd', 'macd'] });
+  const chart = kchart($('#k', box), { key: id, kind: usd ? 'us' : etf ? 'etf' : 'stock', title: `${s.name} ${code}`, bars: usd ? K.bars : K.bars.map(b => [...b.slice(0, 5), b[5] / 1000]), factor: K.factor, chip: K.chip, big: K.big, ref, dp: 2, volName: '成交量', volUnit: usd ? ' 股' : ' 張', units: usd ? { vol: ' 股' } : { vol: ' 張', flow: ' 張', m: ' 張', sh: ' 張' }, lines: marks(), nav, onAlert: addAlarm, on: s.on, grades: full && LAB ? Object.fromEntries(LAB.rules.map(r => [r.id, r.grade])) : null, defaults: chipOK ? ['vol', 'f', 't'] : ['vol', 'kd', 'macd'] });
+  signals($('#sg', box), { bars: K.bars, factor: K.factor, kind: usd ? 'us' : etf ? 'etf' : 'stock', on: s.on, lab: full ? LAB : null, light: usd ? null : m.light, play: o => { chart.update(o); $('#k', box).scrollIntoView({ block: 'start' }); } });
   const note = t => { $('#kn', box).textContent = t; }, from = K.bars[0][0].slice(0, 7).replace('-', '/');
   const chipNote = d => `K 線從 ${from} 開始${usd ? '' : '，價格預設還原權息，可以在「指標」關掉'}。${usd ? '' : s.off ? '股價和成交量都是官方逐日成交。' : '這檔的歷史還沒換成官方資料：近一年很接近，三年前的價格可能有誤差。'}${K.sp.length ? `${K.sp.at(-1)[0].replaceAll('-', '/')} ${K.sp.at(-1)[1] < 1 ? '分割' : '減資'}過，之前的價格已換算成現在的股數。` : ''}${d ? `法人買賣超到 ${d}${d < s.asOf ? '，比股價慢一天' : ''}，單位：張。` : ''}`;
 
@@ -97,7 +101,7 @@ export default async function (box, id) {
   const thin = chipOK && (!chip.f || chip.f.length < 60) && !PACK; let gone = false;
   if (thin && settings().fm) { note(chipNote(null) + '正在向 FinMind 查這檔的法人資料…'); chipLive(code, K.bars, s.asOf, K.sp).then(r => { if (gone) return; if (!r) return note(chipNote(s.instDate)); chip = r; chart.update({ chip: r, panels: ['vol', 'f', 't'] }); drawInst($('#iw [aria-pressed=true]', box)?.dataset.k || 'f'); note(chipNote(r.last)); }).catch(() => { if (!gone) note(chipNote(s.instDate) + '這次查不到法人資料，可能是 FinMind 的免費次數用完了，一小時後再試。'); }); }
   const dv = $('#dv', box); if (dv) divTable(dv, s.div);
-  const nw = $('#nw button', box); if (nw) nw.onclick = async () => { const e = $('#nw', box); if (!settings().fm) return toast('請先到設定打開 FinMind 查詢'); e.innerHTML = '<p class="mute">查詢中…</p>'; try { const r = await newsLive(code, s.asOf); if (gone) return; e.innerHTML = r?.length ? `<h3 style="margin-top:12px">近 5 天新聞</h3><ul class="news">${r.map(x => `<li><a href="${esc(x.h)}" target="_blank" rel="noopener">${esc(x.t)}</a><small>${esc(x.d)}　${esc(x.s)}</small></li>`).join('')}</ul><small>標題由 FinMind 彙整，內容以原網站為準。新聞常在漲完之後才出現，不要只因為好消息就買。</small>` : '<p class="mute">近 5 天沒有查到這檔的新聞。</p>'; } catch { if (!gone) e.innerHTML = '<p class="mute">這次查不到，可能是 FinMind 的免費次數用完了，一小時後再試，或用下面的 Yahoo 股市連結。</p>'; } };
+  const offNews = usd ? null : stockNews($('#nw', box), { code, co: s.news, hl: s.hl || [] });
   const fd = $('#fd', box); if (fd) { const ev = moves(K.sp, s.div); fundCharts(fd, s, ev); if (!s.histOk && s.fin.length < 4 && settings().fm && !PACK) { const io = new IntersectionObserver(e => { if (!e.some(x => x.isIntersecting)) return; io.disconnect(); finLive(code, s.asOf).then(r => { if (!gone && r?.rev?.length) fundCharts(fd, { rev: r.rev, fin: epsNow(r.fin, ev, s.cap / close) }, ev); }).catch(() => {}); }); io.observe(fd); } }
 
   // ── 我的分析 ──
@@ -118,5 +122,5 @@ export default async function (box, id) {
   const cp = $('#cp', box); if (cp) { const t = prompt(s, m); $('#pt', box).textContent = t; cp.onclick = () => copy(t, '已複製，貼到任何 AI 聊天視窗就能用'); askBox($('#ai', box), { title: '請 Claude 整理財報與新聞', note: '公司在做什麼、近幾年營收與獲利、未來發展、護城河、最近的重大新聞，最後說這個價位怎麼看。', label: `分析 ${s.name}`, make: () => t, web: true, save: async b => noteForm('note', { id: code, t: `Claude 分析 ${s.name}`.slice(0, 40), b: b.slice(0, 5000) }, await all(), drawMy) }); }
   // 有填富果金鑰才載入即時區塊
   let unlive = null; const lv = $('#lv', box); if (lv && !PACK && store.get('fg', '')) import('../live.js').then(M => { if (!gone && M.hasKey()) unlive = M.liveStock(lv, { code, name: s.name }); }).catch(() => {});
-  const off = jump(box); return () => { gone = true; unlive?.(); off(); chart.destroy(); };
+  const off = jump(box); return () => { gone = true; unlive?.(); offNews?.(); off(); chart.destroy(); };
 }

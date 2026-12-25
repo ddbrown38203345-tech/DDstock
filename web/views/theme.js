@@ -1,5 +1,5 @@
 // 族群詳細頁：族群 K 線與資金、什麼時候漲跌、體質、風險、成分股比較
-import { $, $$, esc, load, loadK, n, px, pc, delta, money, act, flags, go, cls, trail, toast, lists, store } from '../util.js';
+import { $, esc, load, loadK, n, px, pc, delta, money, act, flags, go, cls, trail, toast, lists, store } from '../util.js';
 import { kchart } from '../kchart.js';
 import { QUAD } from '../core/themes.js';
 import { probs, rowsTable, sortRows, headCells, turn } from './parts.js';

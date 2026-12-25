@@ -1,5 +1,5 @@
 // 帳號與同步：登入、同步狀態、登出、刪除雲端資料。網站還沒設定時，教管理者怎麼開
-import { $, $$, esc, store, copy, toast } from '../util.js';
+import { $, esc, store, copy, toast } from '../util.js';
 import * as cloud from '../cloud.js';
 import { count } from '../core/merge.js';
 import { snapshot } from '../core/sync.js';

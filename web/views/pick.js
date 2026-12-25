@@ -1,9 +1,9 @@
 // 選股：內建組合、自己組條件、存成我的選股
-import { $, $$, esc, load, n, px, pc, delta, money, store, act, go, flags, trail, lists, toast } from '../util.js';
+import { $, esc, load, n, px, pc, delta, money, store, act, go, flags, trail, lists, toast } from '../util.js';
 import { FIELDS, F, SETS, make, widen, run, say, cleanConds } from '../core/screen.js';
 import { mine } from '../book.js';
 import { modal } from './forms.js';
-import { sortRows, headCells, turn, modeSwitch } from './parts.js';
+import { sortRows, headCells, turn, modeSwitch, subnav } from './parts.js';
 
 const show = { act: r => act(r.act, 1) || '—', c: r => `${px(r.c)}<span class="easy"><br>${delta(r.chg)}</span>`, chg: r => delta(r.chg), pe: r => r.pe == null ? '虧損／無' : n(r.pe, 1), risk: r => r.risk == null ? '—' : (r.risk >= 65 ? '高 ' : r.risk >= 40 ? '中 ' : '低 ') + n(r.risk) }, HEAD = { act: '燈號', c: '收盤' }, RANK = { buy: 4, hold: 3, watch: 2, avoid: 1 };
 const cell = k => show[k] || (r => { const d = F[k], v = r[k]; if (v == null) return '—'; if (/^(f|t)[15]$/.test(k)) return money(v); if (/^(r\d|d\d|off|mdd)/.test(k)) return delta(v, 1); if (/^(rc|ry)$/.test(k)) return pc(v); if (/^(fs|ts)$/.test(k)) return v ? `<span class="${v > 0 ? 'up' : 'dn'}">${v > 0 ? '買' : '賣'} ${Math.abs(v)}</span>` : '—'; return n(v, d?.dp || 0) + (d?.unit === '%' ? '%' : ''); });
@@ -15,7 +15,7 @@ export default async function (box) {
   const st = { set: 'safe', th: 'mkt', sort: 'risk', dir: 1, c: SETS[0][2], ...store.get('pick3', {}) }; st.c = cleanConds(st.c); let count = 50;
   const scope = [['mkt', '全市場'], ['all', '追蹤的族群'], ['watch', '我的自選'], ['hold', '我的持股'], ...[...T.themes].sort((a, b) => a.order - b.order).filter(t => t.id !== 'etf').map(t => [t.id, t.name])]; if (!scope.some(s => s[0] === st.th)) st.th = 'mkt';
   const saved = () => store.get('scr', []).filter(x => !x.x), put = o => { const l = store.get('scr', []), i = l.findIndex(x => x.i === o.i), v = { ...o, u: Date.now() }; if (i < 0) l.push(v); else l[i] = v; return store.set('scr', l); };
-  box.innerHTML = `<div class="row between"><h1>選股</h1>${modeSwitch()}</div><p class="lead mute">先選一組現成的，再加上自己的條件。通過代表符合條件，不代表現在就該買，進場時機看「燈號」欄和<a href="#home">大盤燈號</a>。</p>
+  box.innerHTML = `${subnav('pick', 'pick')}<div class="row between"><h1>選股</h1>${modeSwitch()}</div><p class="lead mute">先選一組現成的，再加上自己的條件。通過代表符合條件，不代表現在就該買，進場時機看「燈號」欄和<a href="#home">大盤燈號</a>。</p>
   <div id="sets"></div>
   <p class="easy mute" style="margin-top:12px">想自己加條件、改數字，切換到「專業」。</p>
   <div class="card pro" style="margin-top:14px"><div class="row between"><h3>目前的條件</h3><label for="th" class="row" style="gap:8px;color:var(--mute)">從哪裡找<select id="th" style="width:auto;max-width:190px">${scope.map(([k, v]) => `<option value="${k}" ${k === st.th ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label></div><div id="cs"></div><p class="row" style="gap:8px;margin-top:12px"><button class="main" id="add">加條件</button><button id="save">存成我的選股</button><button class="text" id="zero">全部清掉</button></p></div>

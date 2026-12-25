@@ -7,7 +7,7 @@ on:
     paths: ['.github/workflows/fill.yml', 'lib/fill.mjs']   # 改到補資料的程式時，跑一次確認沒壞
   schedule:
     # 每小時一輪。避開「更新看盤資料」的前後，讓它拿到完整的免費次數
-    - cron: '5 0-8,11,12,15-21 * * *'
+    - cron: '5 0-3,5-8,11,12,15-21 * * *'
 permissions:
   contents: read
 # 和「更新看盤資料」排同一條隊，一次只跑一個，才不會互相蓋掉快取

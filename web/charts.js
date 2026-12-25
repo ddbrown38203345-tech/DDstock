@@ -11,12 +11,16 @@ const hover = (el, tip, rows, L, html) => {
 };
 
 // 迷你 K 線：只看形狀，點下去再看大圖。bars：[[日期, 開, 高, 低, 收], …]
-export function mini(el, bars, { h = 200, count = 90, ma = [20, 60], label = 'K 線縮圖', dp = 2 } = {}) {
-  const C = bars.map(b => b[4]), v = bars.slice(-count), M = ma.map(k => sma(C, k).slice(-count)), color = { 5: '#d8d8d8', 20: '#338ced', 60: '#e76624' };
-  const all = v.flatMap(b => [b[2], b[3]]).concat(...M.map(m => m.filter(x => x != null))), hi = Math.max(...all), lo = Math.min(...all);
-  mount(el, h, (w, H) => { const s = w / v.length, y = p => 18 + (hi - p) / (hi - lo || 1) * (H - 36), bw = Math.max(1, s * 0.68), top = v.reduce((a, b, i) => b[2] > v[a][2] ? i : a, 0), low = v.reduce((a, b, i) => b[3] < v[a][3] ? i : a, 0);
-    const tag = (i, p, dy) => `<text x="${Math.max(26, Math.min(w - 26, i * s + s / 2)).toFixed(1)}" y="${(y(p) + dy).toFixed(1)}" text-anchor="middle">${n(p, p >= 1000 ? 0 : dp)}</text>`;
-    return `<svg width="${w}" height="${H}" role="img" aria-label="${esc(label)}">${v.map((b, i) => { const x = i * s + s / 2, u = b[4] >= b[1], c = u ? 'var(--up)' : 'var(--dn)', a = y(Math.max(b[1], b[4])), z = y(Math.min(b[1], b[4])); return `<path d="M${x.toFixed(1)} ${y(b[2]).toFixed(1)}V${y(b[3]).toFixed(1)}" stroke="${c}"/><rect x="${(x - bw / 2).toFixed(1)}" y="${a.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, z - a).toFixed(1)}" fill="${c}"/>`; }).join('')}${M.map((m, j) => { let d = ''; m.forEach((p, i) => { if (p != null) d += `${d ? 'L' : 'M'}${(i * s + s / 2).toFixed(1)} ${y(p).toFixed(1)}`; }); return `<path d="${d}" fill="none" stroke="${color[ma[j]] || '#999'}" stroke-width="1.5"/>`; }).join('')}${tag(top, v[top][2], -5)}${tag(low, v[low][3], 14)}</svg>`; });
+// end：畫到第幾根為止；marks：買賣點 [{ d 日期, buy, text }]；lines：水平線 [{ p, text }]
+const MC = { 5: '#d8d8d8', 20: '#338ced', 60: '#e76624', 240: '#e24d8b' }; // 和大張 K 線圖同一套顏色
+export function mini(el, bars, { h = 200, count = 90, ma = [20, 60], label = 'K 線縮圖', dp = 2, end = bars.length, marks = [], lines = [] } = {}) {
+  const from = Math.max(0, end - count), C = bars.map(b => b[4]), v = bars.slice(from, end), M = ma.map(k => sma(C, k).slice(from, end)), K = marks.map(m => ({ ...m, i: v.findIndex(b => b[0] >= m.d) })).filter(m => m.i >= 0);
+  const all = v.flatMap(b => [b[2], b[3]]).concat(...M.map(m => m.filter(x => x != null)), lines.map(l => l.p)), hi = Math.max(...all), lo = Math.min(...all), pad = K.length ? 34 : 18;
+  mount(el, h, (w, H) => { const s = w / v.length, y = p => pad + (hi - p) / (hi - lo || 1) * (H - pad * 2), bw = Math.max(1, s * 0.68), top = v.reduce((a, b, i) => b[2] > v[a][2] ? i : a, 0), low = v.reduce((a, b, i) => b[3] < v[a][3] ? i : a, 0), X = i => i * s + s / 2;
+    const tag = (i, p, dy) => `<text x="${Math.max(26, Math.min(w - 26, X(i))).toFixed(1)}" y="${(y(p) + dy).toFixed(1)}" text-anchor="middle">${n(p, p >= 1000 ? 0 : dp)}</text>`;
+    // 買點在 K 棒下方往上指，賣點在上方往下指，旁邊都有字，不只靠顏色分辨
+    const mark = m => { const b = v[m.i], x = X(m.i), a = m.buy ? y(b[3]) + 5 : y(b[2]) - 5, d = m.buy ? 1 : -1, c = m.buy ? '#ffd35c' : '#ffffff'; return `<path d="M${x.toFixed(1)} ${a.toFixed(1)}l-6 ${9 * d}h12z" fill="${c}"/><text x="${Math.max(24, Math.min(w - 24, x)).toFixed(1)}" y="${(a + (m.buy ? 22 : -13)).toFixed(1)}" text-anchor="middle" style="fill:${c};font-weight:700">${esc(m.text || (m.buy ? '買' : '賣'))}</text>`; };
+    return `<svg width="${w}" height="${H}" role="img" aria-label="${esc(label)}">${lines.map(l => `<path d="M0 ${y(l.p).toFixed(1)}H${w}" stroke="#dc3c3d" stroke-dasharray="4 4"/><text x="4" y="${(y(l.p) - 5).toFixed(1)}">${esc(l.text)}</text>`).join('')}${v.map((b, i) => { const x = X(i), u = b[4] >= b[1], c = u ? 'var(--up)' : 'var(--dn)', a = y(Math.max(b[1], b[4])), z = y(Math.min(b[1], b[4])); return `<path d="M${x.toFixed(1)} ${y(b[2]).toFixed(1)}V${y(b[3]).toFixed(1)}" stroke="${c}"/><rect x="${(x - bw / 2).toFixed(1)}" y="${a.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, z - a).toFixed(1)}" fill="${c}"/>`; }).join('')}${M.map((m, j) => { let d = ''; m.forEach((p, i) => { if (p != null) d += `${d ? 'L' : 'M'}${X(i).toFixed(1)} ${y(p).toFixed(1)}`; }); return `<path d="${d}" fill="none" stroke="${MC[ma[j]] || '#999'}" stroke-width="1.5"/>`; }).join('')}${K.length ? K.map(mark).join('') : tag(top, v[top][2], -5) + tag(low, v[low][3], 14)}</svg>`; });
 }
 
 // 長條。color：依每一列決定顏色；tip：滑過去要顯示的文字

@@ -1,5 +1,5 @@
 // 盤中看盤：用自己的富果金鑰看即時價，檢查持股有沒有碰到停損。只看行情，不會下單
-import { $, $$, esc, load, loadK, all, n, pc, cls, delta, go, store, lists, toast, trail, PACK } from '../util.js';
+import { $, esc, load, loadK, all, n, pc, cls, delta, go, store, lists, toast, trail, PACK } from '../util.js';
 import { mine } from '../book.js';
 import { hasKey, join, tryKey, reset, status, liveIndex, watchPrice, tick, session, DOCS } from '../live.js';
 import { keyOk, sweep, clock, dayOf, LIMIT } from '../core/live.js';

@@ -2,7 +2,7 @@
 import { $, $$, esc, all, n, px, pc, cls, go, toast, store } from '../util.js';
 import { mine } from '../book.js';
 import { TYPES, FEES, live, stats, toCSV, isUS } from '../core/ledger.js';
-import { subnav, rowsTable } from './parts.js';
+import { subnav } from './parts.js';
 import { txForm } from './forms.js';
 
 const sign = v => `<span class="num ${cls(v)}">${v > 0 ? '+' : ''}${n(v)}</span>`;

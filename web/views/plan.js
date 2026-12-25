@@ -1,5 +1,5 @@
 // 策略筆記：我的風控規則、我的策略與它的成績、分析筆記
-import { $, $$, esc, load, all, n, pc, cls, go, toast, store } from '../util.js';
+import { $, $$, esc, load, all, n, cls, go, toast, store } from '../util.js';
 import { mine, holdings } from '../book.js';
 import { RULES, RULE_TEXT } from '../core/health.js';
 import { subnav } from './parts.js';

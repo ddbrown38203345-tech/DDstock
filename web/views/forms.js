@@ -1,5 +1,5 @@
 // 記錄用的小視窗：記一筆買賣或股利、寫這檔的計畫
-import { $, $$, esc, n, px, toast, all, load } from '../util.js';
+import { $, $$, esc, n, px, toast, all } from '../util.js';
 import { mine } from '../book.js';
 import { TYPES, isUS } from '../core/ledger.js';
 

@@ -31,7 +31,7 @@ export function jump(box) {
   addEventListener('scroll', on, { passive: true }); on(); return () => { removeEventListener('scroll', on); clearTimeout(held); };
 }
 // 同一個分頁底下的子頁：每頁有自己的網址，按上一頁才回得去
-export const SUBS = { flow: [['flow', '族群輪動'], ['inst', '大戶買賣'], ['map', '資金地圖']], hold: [['hold', '我的持股'], ['log', '交易紀錄'], ['plan', '策略筆記'], ['risk', '風控工具'], ['live', '盤中看盤']] };
+export const SUBS = { home: [['home', '今日速報'], ['news', '新聞'], ['cal', '行事曆'], ['us', '美股']], pick: [['pick', '選股'], ['learn', '策略教室'], ['shape', 'K 線型態']], flow: [['flow', '族群輪動'], ['inst', '大戶買賣'], ['map', '資金地圖']], hold: [['hold', '我的持股'], ['log', '交易紀錄'], ['plan', '策略筆記'], ['risk', '風控工具'], ['live', '盤中看盤']] };
 export const showTab = box => { const s = box.querySelector('nav.sub:not(.jump)'), a = s?.querySelector('[aria-current]'); if (a) { const r = a.getBoundingClientRect(), q = s.getBoundingClientRect(); s.scrollLeft += r.left - q.left - (q.width - r.width) / 2; } };
 export const subnav = (group, now) => `<nav class="sub" aria-label="分頁">${SUBS[group].map(([k, t]) => `<a href="#${k}" ${k === now ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`;
 // 可以點欄名排序的表格。cols：[[鍵, 欄名, 顯示函式, 排序值函式?], …]；st：{ sort, dir }

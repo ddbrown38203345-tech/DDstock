@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { F, FIELDS, SETS, hit, run, say, make, widen, cleanConds } from '../web/core/screen.js';
 import { readBackup, makeBackup } from '../web/core/backup.js';
+import { RULES } from '../web/core/strategy.js';
 
 const R = [{ id: '1', ts: 3, d20: 1, pe: 10, debt: 80, ind: '金融保險業' }, { id: '2', ts: 2, d20: 1, pe: null, debt: 80, ind: '半導體業' }, { id: '3', ts: 5, d20: -1, pe: 30, debt: 20, ind: '半導體業' }];
 test('連續 3 日投信買超＋站上月線：逐條篩選並記下剩幾檔', () => { const r = run(R, [{ f: 'ts', op: '>=', v: 3 }, { f: 'd20', op: '>=', v: 0 }]); assert.deepEqual(r.rows.map(x => x.id), ['1']); assert.deepEqual(r.left, [2, 1]); });
@@ -16,3 +17,7 @@ test('備份與還原：交易、計畫、筆記、規則、選股都收得回�
   const r = readBackup(JSON.stringify(makeBackup(Object.keys(d), k => d[k]))).data; assert.equal(r.tx.length, 1); assert.deepEqual(r.tx[0], d.tx[0]); assert.deepEqual(Object.keys(r.memo), ['2330']); assert.equal(r.memo[2330].why, '第一行\n第二行'); assert.deepEqual(r.notes, d.notes); assert.deepEqual(r.rules, { one: 15 }); assert.deepEqual(r.fee, { off: 0.6, min: 1, rate: 0.1425 }); assert.deepEqual(r.scr, d.scr); assert.deepEqual(r.skip, ['2330|2026-03-17']);
 });
 test('內建組合都不會選到沒人交易的股票', () => { for (const [id, , conds] of SETS) assert.ok(conds.some(c => c.f === 'amt' && c.op === '>=' && c.v >= 0.5) || conds.some(c => c.f === 'cap' && c.op === '>=' && c.v >= 1000), id); });
+test('策略訊號可以當選股條件：每一種策略都有，總表的代號展開成是或不是', () => {
+  const l = FIELDS.策略訊號, g = widen({ ind: '半導體業', sg: 'kd brk60', w: '', th: '' }), z = widen({ ind: '半導體業', w: '', th: '' }); assert.equal(l.length, RULES.length); assert.deepEqual(l.map(x => x[0]), RULES.map(r => 'g_' + r.id)); assert.deepEqual([g.g_kd, g.g_brk60, g.g_rsi, z.g_kd], [1, 1, 0, 0]);
+  assert.deepEqual(run([{ id: 'a', ...g }, { id: 'b', ...z }], [make('g_kd')]).rows.map(r => r.id), ['a']); assert.match(say(make('g_kd')), /KD/); assert.deepEqual(cleanConds([make('g_kd'), { f: 'g_nope', op: '=', v: 1 }]).length, 1);
+});

@@ -3,9 +3,15 @@
 name: 更新看盤資料
 on:
   workflow_dispatch:
+    inputs:
+      news:
+        description: 只更新新聞和公司公告（比較快）
+        type: boolean
+        default: false
   push:
     branches: [main]
   schedule:
+    - cron: '37 4 * * 1-5'    # 台灣 12:37，盤中只更新新聞和公司公告
     - cron: '43 9 * * 1-5'    # 台灣 17:43，收盤價與三大法人公布後
     - cron: '23 13 * * 1-5'   # 台灣 21:23，融資融券公布後
     - cron: '47 22 * * 1-5'   # 台灣隔天 06:47，美股收盤後
@@ -21,6 +27,8 @@ jobs:
   data:
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    env:
+      NEWS: ${{ inputs.news || github.event.schedule == '37 4 * * 1-5' }}   # 這一次是不是只更新新聞
     outputs:
       publish: ${{ steps.pages.outputs.on }}
     steps:
@@ -38,7 +46,7 @@ jobs:
           key: dd2-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: dd2-
       - id: fetch
-        run: npm run data
+        run: npm run data ${{ env.NEWS == 'true' && '-- --news' || '' }}
         env:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
           FINMIND_BUDGET: ${{ github.ref != 'refs/heads/main' && '60' || '' }}   # 其他分支只是試跑，少用一點
@@ -46,7 +54,7 @@ jobs:
       # 不合格就在這裡停下來，網站維持前一次的內容
       - run: npm run verify
       # 選用：有設定 NTFY_TOPIC 才會送手機推播（做法在網頁的「設定」）
-      - if: github.ref == 'refs/heads/main'
+      - if: github.ref == 'refs/heads/main' && env.NEWS != 'true'
         run: node scripts/notify.mjs
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}

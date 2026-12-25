@@ -1,5 +1,5 @@
 // 大盤與國際指數：日、週、月 K 線加上籌碼副圖
-import { $, $$, esc, load, loadK, n, delta, pc, cls } from '../util.js';
+import { $, esc, load, loadK, n, delta, pc, cls } from '../util.js';
 import { kchart } from '../kchart.js';
 import { INDEX, INDEX_BY } from '../core/indices.js';
 import { probs, checks, rowsTable } from './parts.js';

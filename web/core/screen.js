@@ -1,6 +1,7 @@
 // 自訂選股：條件的欄位說明、判斷、內建組合與儲存格式。純函式。沒有資料一律算不符合，不猜。
 // 條件：{ f 欄位, op '>=' | '<=' | 'in', v 數值, w 上限（只有 in 用） }；是非題只有 { f }
 import { qualify, rowFund, rowCyclic } from './stock.js';
+import { RULES } from './strategy.js';
 
 // [欄位, 名稱, 單位, 白話說明, 預設運算, 預設值, 小數位]
 export const FIELDS = {
@@ -17,12 +18,13 @@ export const FIELDS = {
   技術面: [
     ['d20', '離月線', '%', '大於 0 就是站上月線（20 日平均價）。', '>=', 0], ['d60', '離季線', '%', '大於 0 就是站上季線（60 日平均價）。', '>=', 0], ['d240', '離年線', '%', '大於 0 就是站上年線（240 日平均價）。', '>=', 0], ['bull', '均線多頭排列', null, '股價、5 日、月線、季線由上往下排好，代表短中期都向上。'], ['hiD', '創幾日新高', '天', '20 代表收盤價是近 20 天最高。', '>=', 20], ['vr', '量比', '倍', '今天的量是近 20 日平均的幾倍，2 以上算爆量。', '>=', 1.5, 1], ['mx', 'MACD 柱翻正天數', '天', '1 到 3 代表剛轉強；負數代表翻負幾天。', 'in', 1, 0, 3], ['kx', 'KD 黃金交叉天數', '天', '1 到 3 代表剛交叉向上；負數代表死亡交叉。', 'in', 1, 0, 3], ['kv', 'K 值', '', '80 以上偏熱，20 以下偏冷。', '<=', 80], ['rsi', 'RSI', '', '70 以上偏熱，30 以下偏冷。', '<=', 70], ['off', '離一年高點', '%', '負數。-5 代表離一年最高收盤只差 5%。', '>=', -10], ['chg', '今日漲跌', '%', '最近一個交易日。', '>=', 0, 1], ['r5', '5 日漲跌', '%', '近 5 個交易日。', '>=', 0], ['r20', '20 日漲跌', '%', '近一個月。', '>=', 0], ['r60', '60 日漲跌', '%', '近三個月。', '>=', 0], ['r240', '一年漲跌', '%', '近 240 個交易日。', '>=', 0], ['atr', '平常一天震幅', '%', '停損要放得比這個寬，才不會被洗掉。', '<=', 4, 1], ['tech', '技術分數', '分', '0 到 100。', '>=', 60], ['score', '綜合分數', '分', '0 到 100，技術、籌碼、基本面合計。', '>=', 60],
   ],
+  策略訊號: RULES.map(r => ['g_' + r.id, r.name, null, `今天收盤出現買進訊號：${r.buy}`]),
 };
 export const F = Object.fromEntries(Object.entries(FIELDS).flatMap(([g, l]) => l.map(([k, name, unit, how, op, v, dp = 0, w]) => [k, { k, g, name, unit, how, op, v, dp, w, yes: unit === null }])));
 // 建立一個欄位的預設條件
 export const make = k => F[k].yes ? { f: k } : F[k].op === 'in' ? { f: k, op: 'in', v: F[k].v, w: F[k].w } : { f: k, op: F[k].op, v: F[k].v };
 // 總表的一列加上是非題的答案
-export const widen = r => { const q = qualify(rowFund(r)); return { ...r, pass: q.pass ? 1 : 0, healthy: q.healthy ? 1 : 0, clean: r.w ? 0 : 1, nocyc: rowCyclic(r) ? 0 : 1 }; };
+export const widen = r => { const q = qualify(rowFund(r)), sg = (r.sg || '').split(' '); return { ...r, ...Object.fromEntries(RULES.map(x => ['g_' + x.id, sg.includes(x.id) ? 1 : 0])), pass: q.pass ? 1 : 0, healthy: q.healthy ? 1 : 0, clean: r.w ? 0 : 1, nocyc: rowCyclic(r) ? 0 : 1 }; };
 export function hit(r, c) { const d = F[c.f], x = r[c.f]; if (!d) return true; if (d.yes) return x === 1; if (c.f === 'debt' && r.ind === '金融保險業') return true; if (c.f === 'pl' && x == null) return true; if (x == null) return false; return c.op === '>=' ? x >= c.v : c.op === '<=' ? x <= c.v : x >= c.v && x <= c.w; }
 // 逐條篩選，並記下每加一條剩幾檔
 export function run(rows, conds) { let v = rows; const left = conds.map(c => (v = v.filter(r => hit(r, c))).length); return { rows: v, left }; }

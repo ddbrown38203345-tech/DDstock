@@ -6,6 +6,7 @@ import { ID } from './core/backup.js';
 import * as A from './core/alarm.js';
 import { syncable } from './core/merge.js';
 import { fmURL, parseInstStock, parseMarginHist, parseRevHist, parseFinHist, withRev } from './core/finmind.js';
+import { parseStockNews } from './core/news.js';
 
 export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -91,8 +92,12 @@ async function day(kind, id, asOf, fn) {
   const key = `fm.${kind}.${id}`, c = store.get(key, null); if (c?.d === asOf) return c.v; if (!settings().fm || PACK) return null;
   const v = await fn(); const old = store.keys().filter(k => k.startsWith('fm.')); if (old.length > 40) for (const k of old.slice(0, 20)) store.del(k); store.set(key, { d: asOf, v }); return v;
 }
-// 個股新聞：FinMind 一次給一天，所以查最近幾天要分幾次
-export const newsLive = (id, asOf) => day('n', id, new Date().toISOString().slice(0, 10), async () => { const days = Array.from({ length: 5 }, (_, i) => ago(new Date(Date.now() + 288e5).toISOString().slice(0, 10), i)), r = await Promise.all(days.map(d => fm('TaiwanStockNews', id, d).catch(() => null))); if (r.every(x => !x)) throw new Error('查不到'); const seen = new Set(); return r.flatMap(x => x || []).filter(x => /^https?:\/\//.test(x.link || '') && x.title && !seen.has(x.title) && seen.add(x.title)).sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 30).map(x => ({ d: String(x.date).slice(0, 16), t: String(x.title).slice(0, 140), s: String(x.source || '').slice(0, 30), h: x.link })); });
+// 個股新聞：FinMind 一次給一天，所以查最近四天要分四次。三小時內不重查；查不到就先用上次的
+export const newsLive = async id => {
+  const now = new Date(), d = now.toISOString().slice(0, 10), old = store.get(`fm.n.${id}`, null);
+  try { return await day('n', id, `${d} ${Math.floor(now.getUTCHours() / 3)}`, async () => { const r = await Promise.all([0, 1, 2, 3].map(k => fm('TaiwanStockNews', id, ago(d, k)).catch(() => null))); if (r.every(x => !x)) throw new Error('查不到'); return parseStockNews(r.flatMap(x => x || [])).slice(0, 25); }); }
+  catch (e) { if (Array.isArray(old?.v?.[0])) return old.v; throw e; }
+};
 export const chipLive = async (id, bars, asOf, sp) => { const r = await day('c', id, asOf, async () => { const from = ago(asOf, 560), [a, b] = await Promise.all([fm('TaiwanStockInstitutionalInvestorsBuySell', id, from), fm('TaiwanStockMarginPurchaseShortSale', id, from)]); return { inst: parseInstStock(a), mg: parseMarginHist(b) }; }); if (!r?.inst?.length) return null; const i = alignChip(bars, r.inst, true, 3, sp), m = alignChip(bars, r.mg, false, 2, sp), lots = (a, k = 1000) => a.map(v => v == null ? null : Math.round(v / k)); return { last: r.inst.at(-1)[0], ...(i ? { f: lots(i[0]), t: lots(i[1]), d: lots(i[2]) } : {}), ...(m ? { m: lots(m[0], 1), sh: lots(m[1], 1) } : {}) }; };
 export const finLive = (id, asOf) => day('f', id, asOf, async () => { const [a, b] = await Promise.all([fm('TaiwanStockMonthRevenue', id, ago(asOf, 1900)), fm('TaiwanStockFinancialStatements', id, ago(asOf, 2000))]), yi = v => v == null ? null : Math.round(v / 1e6) / 100; const rev = parseRevHist(a); return { rev: rev.map(r => [r[0], yi(r[1])]), fin: withRev(parseFinHist(b), rev).map(r => [r[0], ...r.slice(1, 5).map(yi), r[5]]) }; });
 

@@ -1,5 +1,5 @@
 // 自選：分群組、排序、K 線牆、到價提醒
-import { $, $$, esc, load, loadK, n, px, delta, money, act, go, all, lists, alarms, flags, cls, trail, toast, store, press, fileOf } from '../util.js';
+import { $, $$, esc, load, loadK, n, px, delta, money, act, go, all, lists, alarms, flags, cls, trail, toast, store, fileOf } from '../util.js';
 import { mini } from '../charts.js';
 import { adjust, resample } from '../core/kbars.js';
 
