@@ -37,9 +37,21 @@ jobs:
       - run: npm run data
         env:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      # 還沒開啟 Pages 時不算失敗：資料先存進快取，並在摘要說明下一步
+      - id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${{ github.repository }}/pages" --silent 2>/dev/null; then echo "on=true" >> "$GITHUB_OUTPUT"; else
+            echo "::warning::資料已更新，但 GitHub Pages 還沒開啟，所以沒有發布。請到 Settings → Pages → Source 選 GitHub Actions，再重新執行一次。"
+            echo "資料已更新，但 **GitHub Pages 還沒開啟**。請到 Settings → Pages → Source 選 **GitHub Actions**，再重新執行一次。" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.pages.outputs.on == 'true'
+        uses: actions/configure-pages@v5
+      - if: steps.pages.outputs.on == 'true'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: web
       - id: deploy
+        if: steps.pages.outputs.on == 'true'
         uses: actions/deploy-pages@v4
