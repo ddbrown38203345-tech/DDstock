@@ -84,15 +84,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       // 盤中：先看手機有沒有剛改過設定。這裡只讀不存，也不回條，留給下一次更新處理；連不上就用上次的
       if (has('--live') && key) cfg = (await pull({ key, topic: await topicOf(key), base, old: read(FILE, {}).t || '', ack: false }).catch(() => ({ data: cfg }))).data;
       if (!topic && cfg?.on) topic = await topicOf(key); const a = parseAlerts(env.DD_ALERTS), mix = { al: [...(cfg?.al || []), ...a.al], st: [...(cfg?.st || []), ...a.st], sent: read(`${cache}/notify.json`, {}), live: read(`${cache}/live.json`, {}), mark: marker(topic) }; if (a.bad) console.log('::warning::DD_ALERTS 的內容不完整，請重新貼一次');
+      // 盤中檢查用的對照表：名稱、市場、收盤、分割、除權息。還沒打開推播也先存，打開的當天就用得到
+      const S = !has('--live') && !has('--fail') && read(`${data}/stocks.json`), rows = S ? [...S.rows.map(r => Object.fromEntries(S.cols.map((c, i) => [c, r[i]]))), ...read(`${data}/us.json`, { rows: [] }).rows] : [];
+      if (S) save('px', { day: S.asOf, rows: Object.fromEntries(rows.filter(r => /^\d/.test(r.id)).map(r => [r.id, [r.name, r.mk === '上櫃' ? 1 : 0, r.c, r.sp || null, r.ex || null]])) });
       if (!topic) console.log('沒有打開手機推播');
       else if (has('--fail')) { await send([{ pri: 4, text: '這次資料更新失敗，網站維持前一次的內容。請到 GitHub 的 Actions 看原因。' }], { topic, base, click: env.RUN_URL || '' }); console.log('已送出失敗通知'); }
       else if (has('--live')) {
         const day = dayOf(Date.now()), { rows = {} } = read(`${cache}/px.json`, {}), ids = [...new Set([...mix.st, ...mix.al.filter(x => ['up', 'dn', 'pu', 'pd'].includes(x.op))].map(x => x.id))].filter(id => /^\d/.test(id)), q = ids.length ? await quotes(ids, { otc: Object.fromEntries(Object.entries(rows).map(([id, r]) => [id, !!r[1]])), day, key: env.FUGLE_KEY }) : {};
         const r = watch({ q, rows, ...mix, day }), c = await send(r.out, { topic, base, click }); if (c) { save('live', r.live); tell('changed=true'); } console.log(!ids.length ? '沒有設停損或到價提醒' : Object.keys(q).length ? `盤中檢查完成，送出 ${c} 則` : '今天還沒有報價（還沒開盤或今天休市）');
       }
-      else { const S = read(`${data}/stocks.json`), U = read(`${data}/us.json`, { rows: [] }), rows = [...S.rows.map(r => Object.fromEntries(S.cols.map((c, i) => [c, r[i]]))), ...U.rows], r = decide({ market: read(`${data}/market.json`), rows, ...mix }); console.log(`已送出 ${await send(r.out, { topic, base, click })} 則推播`); save('notify', r.sent);
-        // 給盤中檢查用的對照表：名稱、市場、收盤、分割、除權息
-        save('px', { day: S.asOf, rows: Object.fromEntries(rows.filter(r => /^\d/.test(r.id)).map(r => [r.id, [r.name, r.mk === '上櫃' ? 1 : 0, r.c, r.sp || null, r.ex || null]])) }); }
+      else { if (!S) throw new Error('找不到這次算好的資料'); const r = decide({ market: read(`${data}/market.json`), rows, ...mix }); console.log(`已送出 ${await send(r.out, { topic, base, click })} 則推播`); save('notify', r.sent); }
     }
   } catch (e) { console.log(`::warning::手機推播沒有送出：${e.message}`); } // 推播失敗不影響網站更新
 }
