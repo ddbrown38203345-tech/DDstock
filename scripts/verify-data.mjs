@@ -11,6 +11,7 @@ import { safe } from '../web/core/news.js';
 import { GROUPS } from '../web/core/etf.js';
 import { etfKind } from '../web/core/stock.js';
 import { TRAP } from '../web/core/trap.js';
+import { validNotice } from '../lib/market-notices.mjs';
 import { THEMES } from '../lib/universe.mjs';
 
 export function verify(dir, { cache = null, now = Date.now() } = {}) {
@@ -70,6 +71,9 @@ export function verify(dir, { cache = null, now = Date.now() } = {}) {
   // 族群：每一個都有詳細檔與 K 線，漲跌要等於成分股平均
   const chg = Object.fromEntries(rows.map(r => [g(r, 'id'), g(r, 'chg')])), wrong = [], lost = []; for (const t of T.themes) { const s = read(`s/T_${t.id}`), k = ids.has(`T_${t.id}`) ? unpack(read(`k/T_${t.id}`).k).bars : []; if (!s || k.length < 200 || k.at(-1)[0] !== M.asOf) { lost.push(t.name); continue; } const v = t.members.map(m => chg[m.id]).filter(x => x != null && Math.abs(x) < 25), avg = v.reduce((a, x) => a + x, 0) / v.length; if (Math.abs((k.at(-1)[4] / k.at(-2)[4] - 1) * 100 - avg) > 0.35) wrong.push(`${t.name} ${avg.toFixed(2)}%`); }
   must(T.themes.length >= 50 && T.themes.filter(t => t.score != null).length >= T.themes.length * 0.9, '族群輪動有結果', `${T.themes.length} 個`); must(!lost.length, '每個族群都有詳細資料與 K 線', lost.join('、')); hope(!wrong.length, '族群漲跌等於成分股平均', wrong.slice(0, 5).join('、'));
+  if (E.trading != null) must(typeof E.trading === 'object' && !Array.isArray(E.trading) && Object.entries(E.trading).every(([id, v]) =>
+    /^(?:[1-9]\d{3}|00\d{2,4}[A-Z]?)$/.test(id) && validNotice(v) && v.periods.every(p => p.to < M.asOf || Date.parse(p.to) - Date.parse(M.asOf) > 150 * 864e5 ||
+      E.events.some(e => e[1] === 'punish' && e[2] === id && e[0] === p.to))), '上櫃交易條件、處置公告和行事曆的日期相符');
   must(E.events.every(e => e[0] >= M.asOf && Object.hasOwn(E.kinds, e[1])), '行事曆日期與種類正確', `${E.events.length} 件`); hope(E.events.length >= 15, '行事曆有內容', `${E.events.length} 件`);
   // 策略成績單：規則與型態一個不少、數字合理，成績單說的今天訊號和總表一致
   const L = read('lab'), pct = v => isNum(v) && v >= 0 && v <= 100; must(L?.rules?.length === RULES.length && L.pats?.length === PATTERNS.length && L.asOf === M.asOf, '每種策略和型態都有成績', `${L?.rules?.length ?? 0} 種策略、${L?.pats?.length ?? 0} 種型態`);

@@ -15,6 +15,7 @@ import { record, planForm, noteForm, bellForm } from './forms.js';
 import { stockField, bindStock, seen } from '../lookup.js';
 import { askBox } from '../ai.js';
 import { stockNews } from './news.js';
+import { tradingDetail } from './cal.js';
 import { profile, card, kinTable } from './co.js';
 import { usWord, usTodo, vixWord } from './us.js';
 import { drawValue, drawCash, drawShort } from './deep.js';
@@ -76,6 +77,7 @@ export default async function (box, id, sub) {
   const quote = [['開盤', dp(last[1])], ['最高', dp(last[2])], ['最低', dp(last[3])], ['昨收', prev ? dp(prev[4]) : '—'], ['成交量', usd ? last[5] >= 1e8 ? n(last[5] / 1e8, 2) + ' 億股' : n(last[5] / 1e4) + ' 萬股' : n(last[5] / 1000) + ' 張'], ...(full ? [['本益比', f.pe == null ? '虧損／無' : n(f.pe, 1)], ['殖利率', f.yield == null ? '—' : n(f.yield, 2) + '%'], ['市值', cap]] : [])];
   const chipFacet = () => big ? facet('chip', '籌碼', CHIP[big.lv], big.lv > 0 ? 'up' : big.lv < 0 ? 'dn' : '', '近 5 天法人') : facet('chip', '籌碼', '沒有資料', '', PACK ? '這份快照沒收' : '點進去查');
   const facets = a ? [facet('k', '走勢', ...STATE[a.state], `離季線 ${pc(a.d60, 0)}`), ...(chipOK ? [chipFacet()] : []), ...(full ? [facet('fund', '兩大條件', ...(q.pass ? ['通過', 'good', '本益比、獲利、營收'] : [q.failed ? '沒通過' : '資料不齊', q.failed ? 'crit' : 'warn', esc(q.why)]))] : etf ? [facet(s.div?.length ? 'fund' : 'risk', '種類', GROUPS[s.eg]?.[0] || ETF_NAME[s.kind] || (BROAD.has(code) ? '市值型' : '一般'), AVOID.has(s.eg) || ['lev', 'inv'].includes(s.kind) ? 'crit' : '', 'ETF')] : [facet('k', '近一月', pc(a.r20), a.r20 > 0 ? 'up' : 'dn', `近三月 ${pc(a.r60, 0)}`)]), facet('risk', '風險', esc(a.riskLabel), { 低: 'good', 中: 'warn', 高: 'crit' }[a.riskLabel], `${n(a.risk)} 分，越高越危險`)] : [];
+  const trading = s.market === '上櫃' && C?.asOf === m.asOf ? tradingDetail(C, code) : '';
   const evs = EV.slice(0, 6).map(e => { const x = when(e, T); return `<li><b>${x.on ? '進行中' : x.date}</b> <small>${x.on ? x.when.replace('進行中，', '') : x.when}</small>　<span class="tag ${e[1] === 'punish' ? 'bad' : e[1] === 'halt' ? 'warn' : ''}">${esc(C.kinds[e[1]])}</span> ${esc(e[3])}</li>`; }).join(''), hard = s.warn.filter(x => x[0] === 'critical' && x[2] !== a?.why), soft = s.warn.filter(x => x[0] !== 'critical'), one = oneMonth(s.fc);
 
   // 風險分頁的第一張卡：和總覽同一個分數，再說它是怎麼加起來的
@@ -95,7 +97,7 @@ export default async function (box, id, sub) {
   <div class="row between title"><div><h1>${esc(s.name)} <small>${esc(code)}</small></h1><small>${esc([...new Set([s.market, s.industry, ...s.themes.map(t => t.name)])].filter(Boolean).join('・'))}</small></div><div style="text-align:right"><span class="price num ${cls(chg)}">${dp(close)}</span><br>${delta(chg)} <small>${md(s.asOf)} 收盤</small></div></div>
   <div class="row acts"><button id="wl"></button><button id="rec">記一筆</button><button id="bell">提醒</button>${nav ? `<span class="seg"><button data-n="-1" aria-label="上一檔">‹</button><button data-n="1" aria-label="下一檔">›</button></span>` : ''}</div>
   ${tabBar(items, start, `${esc(s.name)}的分頁`)}
-  ${P('top', `${usd ? '' : '<section id="lv" class="card" style="margin-bottom:12px" hidden></section>'}${warnBox(hard)}<div class="grid ov"><div class="stack"><div id="vd"></div><div id="kn0"></div>${facets.length ? `<div class="fcs">${facets.join('')}</div>` : ''}<div id="pv"></div>${etf ? '<section id="ef" class="card" hidden></section>' : ''}</div>
+  ${P('top', `${usd ? '' : '<section id="lv" class="card" style="margin-bottom:12px" hidden></section>'}${warnBox(hard)}${trading}<div class="grid ov"><div class="stack"><div id="vd"></div><div id="kn0"></div>${facets.length ? `<div class="fcs">${facets.join('')}</div>` : ''}<div id="pv"></div>${etf ? '<section id="ef" class="card" hidden></section>' : ''}</div>
     <div class="stack"><section class="card"><div class="row between"><h3>近四個月</h3><button type="button" class="text" data-to="k">看大張 K 線</button></div><button type="button" class="mk" data-to="k" id="mk"></button><p class="legend"><span><i style="background:var(--m20)"></i>月線</span><span><i style="background:var(--m60)"></i>季線</span>${L ? '<span><i style="background:var(--crit)"></i>停損</span>' : ''}</p></section>
     ${one ? `<section class="card"><p>${one.c === 'serious' ? '<b class="serious">' : '<b>'}${one.text}。</b></p><p><button type="button" class="text" style="margin-left:-8px" data-to="risk">看 1 天到 1 年的機率</button></p></section>` : ''}
     ${U?.mk ? `<section class="card"><h3>美股大盤</h3><p>${usWord(U.mk)}。${usTodo(U.mk)}</p>${U.mk.vix?.fall != null ? `<p class="mute" style="margin-top:6px">${vixWord(U.mk.vix)}</p>` : ''}</section>` : ''}
@@ -107,7 +109,7 @@ export default async function (box, id, sub) {
   ${chipOK ? P('chip', `<div id="cp0"></div>${usd ? '' : '<h2>放空、當沖和外資持股</h2><div class="card" id="sh"></div>'}`) : ''}
   ${full ? P('fund', fund()) : items.some(x => x[0] === 'fund') ? P('fund', '<div class="card" id="dv"></div>') : ''}
   ${usd ? '' : P('news', `<div class="card" id="nw"></div><p class="row" style="margin-top:12px;gap:8px">${[['Yahoo 股市新聞', `https://tw.stock.yahoo.com/quote/${code}/news`], ...(full ? [['財報（Goodinfo）', `https://goodinfo.tw/tw/StockDetail.asp?STOCK_ID=${code}`]] : []), ['公開資訊觀測站', 'https://mops.twse.com.tw/']].map(([t, h]) => `<a class="btn" href="${esc(h)}" target="_blank" rel="noopener">${t}</a>`).join('')}</p>`)}
-  ${P('risk', `${warnBox(s.warn)}${a ? riskCard() : ''}
+  ${P('risk', `${warnBox(s.warn)}${trading}${a ? riskCard() : ''}
     <h2>接下來大跌的機率</h2><div class="card">${probs(s.fc, '用這檔自己的歷史走勢估算，並扣掉它過去的暴漲或暴跌，換成大盤的長期漲幅，避免過度樂觀。突發消息估不到。')}</div>
     ${a ? '' : '<p class="mute" style="margin-top:10px">掛牌時間太短，還算不出風險分數。</p>'}`)}
   ${P('my', '<div id="my" class="stack"></div>')}`;
