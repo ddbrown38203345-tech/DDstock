@@ -1,6 +1,6 @@
 // 發布前的資料檢查：有一項「不合格」就結束並回傳錯誤，讓自動更新停下來，網站維持前一次的正確內容。
 // 用法：npm run verify（檢查 web/data）。黃色提醒不會擋發布，只記下來。
-import { appendFileSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { appendFileSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { unpack, later } from '../web/core/kbars.js';
 import { climbs, holes, oddDiv, suspect } from '../lib/series.mjs';
@@ -93,7 +93,9 @@ export function verify(dir, { cache = null, now = Date.now() } = {}) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const r = verify(process.env.OUT_DIR || 'web/data', { cache: process.env.CACHE_DIR || 'cache' }), bad = r.filter(x => x.lv === 'bad'), warn = r.filter(x => x.lv === 'warn'), mark = { ok: '✔', warn: '△', bad: '✘' };
+  const dir = process.env.OUT_DIR || 'web/data', r = verify(dir, { cache: process.env.CACHE_DIR || 'cache' }), bad = r.filter(x => x.lv === 'bad'), warn = r.filter(x => x.lv === 'warn'), mark = { ok: '✔', warn: '△', bad: '✘' };
   for (const x of r) console.log(`${mark[x.lv]} ${x.name}${x.note ? `：${x.note}` : ''}`); const sum = bad.length ? `不合格 ${bad.length} 項，這次不發布` : `資料檢查通過${warn.length ? `，另有 ${warn.length} 項提醒` : ''}`; console.log(`\n${sum}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${sum}\n\n${r.map(x => `- ${mark[x.lv]} ${x.name}${x.note ? `：${x.note}` : ''}`).join('\n')}\n`); if (bad.length) process.exit(1);
+  // 結果也放進網站，使用者在「更多 → 關於」看得到這次檢查了幾項、哪些要留意
+  writeFileSync(`${dir}/health.json`, JSON.stringify({ at: new Date().toISOString(), n: r.length, warn: warn.map(x => [x.name, x.note || '']) }));
 }

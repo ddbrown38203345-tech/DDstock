@@ -11,7 +11,7 @@ import { merge } from '../web/core/merge.js';
 import { ID } from '../web/core/backup.js';
 import { decide, marker, parseAlerts, watch } from '../scripts/notify.mjs';
 import { saltOf } from '../scripts/lock.mjs';
-import { keyOf } from '../web/core/lock.js';
+import { keyOf, ownSalt } from '../web/core/lock.js';
 import { box, MAX, pack, readBox, tidy, topicOf, unpack } from '../web/core/push.js';
 
 const r = { id: '2330', name: '台積電', c: 100, chg: -6, vr: 2.5, d20: 1, d60: -2, d240: null }, day = v => /^\d{4}-/.test(v || '');
@@ -45,8 +45,8 @@ test('分割後自動換算的停損，不會蓋掉使用者在別台較晚改�
 });
 
 // ── 在自己的網站打開推播：設定加密後寄放在 ntfy，GitHub 執行時取回 ──
-const PW = 'Correct-Horse-99x', REPO = 'someone/ddstock', KEY = keyOf(PW, saltOf(REPO)), line = m => JSON.stringify({ event: 'message', message: m });
-test('主題名稱由密碼算出來：同一個密碼每次一樣，別的密碼不一樣，長度符合 ntfy 的規定', async () => { const k = await KEY, a = await topicOf(k); assert.equal(a, await topicOf(await keyOf(PW, saltOf(REPO)))); assert.match(a, /^dd-[a-z2-7]{20}$/); assert.notEqual(a, await topicOf(await keyOf(PW + '1', saltOf(REPO)))); assert.equal(box(a), a + '-x'); });
+const PW = 'Correct-Horse-99x', REPO = 'someone/ddstock', SALT = ownSalt(saltOf(REPO)), KEY = SALT.then(s => keyOf(PW, s)), line = m => JSON.stringify({ event: 'message', message: m });
+test('主題名稱由密碼算出來：同一個密碼每次一樣，別的密碼不一樣，長度符合 ntfy 的規定', async () => { const k = await KEY, a = await topicOf(k); assert.equal(a, await topicOf(await keyOf(PW, await SALT))); assert.match(a, /^dd-[a-z2-7]{20}$/); assert.notEqual(a, await topicOf(await keyOf(PW + '1', saltOf(REPO)))); assert.equal(box(a), a + '-x'); });
 test('設定加密後寄出：看不到股票代號；解得開、壞掉的和別人亂丟的都略過；取最新的一份', async () => {
   const k = await KEY, o = { u: 100, on: true, al: [{ id: '2330', op: 'dn', p: 2200, at: '2026-12-20' }], st: [{ id: '2454', p: 1000, at: '2026-12-20' }], w: ['2330', '6645'] }, t = await pack(k, o); assert.doesNotMatch(t, /2330|2454|6645/); assert.deepEqual(await unpack(k, t), o); assert.equal(await unpack(await keyOf(PW + '1', saltOf(REPO)), t), null);
   const newer = await pack(k, { ...o, u: 200, on: false }), ack = await pack(k, { ack: 100, at: 5 }), r = await readBox(k, [line('垃圾'), '{壞掉', line(newer), line(t), line(ack), JSON.stringify({ event: 'open' })].join('\n')); assert.deepEqual([r.cfg.u, r.cfg.data.on, r.ack.u], [200, false, 100]); assert.deepEqual(await readBox(k, ''), { cfg: null, ack: null });

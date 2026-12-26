@@ -38,7 +38,9 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - run: npm test
+      - name: 測試程式
+        id: test
+        run: npm test
       # 抓過的歷史留在快取，之後每天只補新的一天。快取的格式改變時，把 dd2 換成新的名字，就會重新抓一次
       - uses: actions/cache/restore@v5
         with:
@@ -81,8 +83,9 @@ jobs:
         with:
           path: cache
           key: dd2-${{ github.run_id }}-${{ github.run_attempt }}
-      # 資料只給自己看，所以先用密碼上鎖才發布；沒有設密碼就不發布。還沒設定好不算失敗，在摘要說明下一步
-      - id: pages
+      # 真實行情只給網站主人和他名單上的人看，所以先上鎖才發布；沒有設密碼就不發布。訪客看的是另外編的示意資料。還沒設定好不算失敗，在摘要說明下一步
+      - name: 上鎖
+        id: pages
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -105,6 +108,8 @@ jobs:
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TRY: ${{ github.run_attempt }}
+          STUCK: ${{ steps.test.outcome == 'failure' || steps.pages.outcome == 'failure' }}
   deploy:
     needs: data
     if: needs.data.outputs.publish == 'true'

@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ROUNDS, fits, keyOf, makeLock, readLock, seal, sealed, unseal, weak } from '../web/core/lock.js';
-import { lock } from '../scripts/lock.mjs';
+import { ROUNDS, bitsOf, fits, fromB64, keyOf, makeLock, ownSalt, readLock, seal, sealed, toB64, toKey, unseal, weak } from '../web/core/lock.js';
+import { MADE, demo } from '../lib/demo.mjs';
+import { topicOf } from '../web/core/push.js';
+import { lock, tour } from '../scripts/lock.mjs';
 
 const salt = new Uint8Array(16).fill(7), PW = 'tango-river-47-maple', key = await keyOf(PW, salt, 1000), text = JSON.stringify({ asOf: '2026-12-24', name: '台積電', n: Array.from({ length: 500 }, (_, i) => i) });
 test('鎖上再打開，內容一模一樣，而且有壓縮', async () => { const b = await seal(key, text, 'market'); assert.ok(sealed(b)); assert.ok(b.length < text.length); assert.equal(await unseal(key, b, 'market'), text); assert.equal(await unseal(key, b.buffer.slice(b.byteOffset, b.byteOffset + b.length), 'market'), text); });
@@ -26,4 +28,13 @@ test('打包：資料全部加密、程式照抄、同一個專案的鹽不變�
   for (const f of ['market', 'k/2330']) { const b = readFileSync(join(to, `data/${f}.json`)); assert.ok(sealed(b)); assert.ok(!b.includes('台積電')); assert.equal(await unseal(k, b, f), text); }
   await lock({ ...o, repo: 'me/ddstock' }); assert.deepEqual([...readLock(/content="([^"]+)"/.exec(readFileSync(join(to, 'index.html'), 'utf8'))[1]).salt], [...L.salt]);
   await assert.rejects(lock({ ...o, password: '  short      ' }), /太短/); await assert.rejects(lock({ ...o, password: undefined }), /太短/); rmSync(join(from, 'data'), { recursive: true }); mkdirSync(join(from, 'data')); await assert.rejects(lock(o), /沒有資料/);
+});
+test('同一個密碼有兩把鑰匙：交給家人的那把打得開行情，解不開推播設定，也算不出推播的主題', async () => {
+  const given = await toKey(fromB64(toB64(await bitsOf(PW, salt, 1000)))), own = await keyOf(PW, await ownSalt(salt), 1000), secret = await seal(own, '停損', 'push'); assert.equal(await unseal(given, await seal(key, text, 'market'), 'market'), text);
+  await assert.rejects(unseal(given, secret, 'push'), /密碼不對/); assert.notEqual(await topicOf(given), await topicOf(own)); assert.notDeepEqual([...await ownSalt(salt)], [...salt]); await assert.rejects(crypto.subtle.exportKey('raw', given));
+});
+test('給訪客看的示意資料：標明是示意，真的公司沒有編出來的壞消息', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dd-tour-')); t.after(() => rmSync(dir, { recursive: true, force: true })); const o = { days: 700, stocks: 30, tour: true }, n = tour(dir, o), J = f => JSON.parse(readFileSync(join(dir, f + '.json'), 'utf8')), made = new Set(MADE.map(s => s.id)); assert.ok(n > 60); assert.equal(J('market').demo, true);
+  const S = J('stocks'), at = k => S.cols.indexOf(k), raw = demo(undefined, o); assert.ok(J('trap').rows.length >= 5); for (const r of J('trap').rows) assert.ok(made.has(r.id), `${r.id} 是真的公司`); for (const r of S.rows) if (!made.has(r[at('id')])) assert.ok(!r[at('w')] && !r[at('tr')], r[at('id')]);
+  for (const id of Object.keys(raw.eps)) if (!made.has(id)) assert.ok(raw.eps[id].netIncome > 0 && !raw.pledge[id], id); assert.ok(raw.feed.co.every(x => made.has(x[2])));
 });

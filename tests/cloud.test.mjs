@@ -10,8 +10,8 @@ const CONF = { apiKey: 'AIzaSyTEST-test_1234567890abcdefghijk', projectId: 'demo
 test('設定：從主控台複製的整段文字找出三個值；少一個就不算設定好', () => {
   const c = readConfig(`const firebaseConfig = {\n  apiKey: "${CONF.apiKey}",\n  authDomain: "demo-dd.firebaseapp.com",\n  projectId: "demo-dd",\n  appId: "1:2:web:3"\n};\n${CONF.clientId}`); assert.deepEqual(c, CONF); assert.ok(ready(c)); assert.equal(ready({ ...c, clientId: '' }), false); assert.equal(ready({ ...c, projectId: '../x' }), false); assert.deepEqual(readConfig('亂打'), { apiKey: '', projectId: '', clientId: '' });
 });
-test('登入網址只要名字和信箱；回來的憑證逐項核對', () => {
-  const u = new URL(signInURL({ clientId: CONF.clientId, redirect: 'https://a.github.io/DD/', state: 's1', nonce: 'n1' })); assert.equal(u.host, 'accounts.google.com'); assert.equal(u.searchParams.get('scope'), 'openid email profile'); assert.equal(u.searchParams.get('redirect_uri'), 'https://a.github.io/DD/');
+test('登入網址只要信箱，不要名字和照片；回來的憑證逐項核對', () => {
+  const u = new URL(signInURL({ clientId: CONF.clientId, redirect: 'https://a.github.io/DD/', state: 's1', nonce: 'n1' })); assert.equal(u.host, 'accounts.google.com'); assert.equal(u.searchParams.get('scope'), 'openid email'); assert.equal(u.searchParams.get('redirect_uri'), 'https://a.github.io/DD/');
   const good = { nonce: 'n1', aud: CONF.clientId, iss: 'https://accounts.google.com', exp: 2000, name: '王小明' }, at = { clientId: CONF.clientId, nonce: 'n1', now: 1e6 }; assert.deepEqual(claims(jwt(good)), good); assert.equal(wrong(good, at), '');
   for (const o of [{ nonce: 'x' }, { aud: 'x' }, { iss: 'https://evil.example' }, { exp: 100 }]) assert.notEqual(wrong({ ...good, ...o }, at), ''); assert.notEqual(wrong(null, at), ''); assert.equal(claims('亂碼'), null);
   assert.deepEqual(readReturn('#state=s&id_token=t'), { state: 's', token: 't', error: '' }); assert.equal(readReturn('#error=access_denied&state=s').error, 'access_denied'); assert.equal(readReturn('#home'), null); assert.equal(readReturn('#id_token=t'), null);
@@ -77,3 +77,9 @@ test('三台隨機增刪改、隨機同步：最後每台都一樣，沒刪的�
   }
 });
 test('網頁上可複製的存取規則，和專案裡的規則檔相同', () => { const js = readFileSync(new URL('../web/views/acct.js', import.meta.url), 'utf8'), t = /export const RULES = `([\s\S]+?)`;/.exec(js)[1]; assert.equal(t, readFileSync(new URL('../firebase/firestore.rules', import.meta.url), 'utf8')); });
+test('家人朋友：鑰匙、名單的格式；不在名單上是 403，主人還沒放是 null；陌生人的登入紀錄刪得掉', async () => {
+  const F = fakeNet(), s = session(F), log = []; await s.P.enter(jwt({}), 'raw'); let say = () => [200, {}]; const P = firebase({ conf: CONF, auth: s.auth, now: () => 0, net: async (u, o = {}) => { if (/securetoken|identitytoolkit/.test(u)) return F.net(u, o); log.push([o.method || 'GET', decodeURIComponent(new URL(u).pathname.split('/documents/')[1]), o.body]); const [st, b] = say(); return { ok: st < 300, status: st, json: async () => b }; } });
+  say = () => [200, { fields: { k: { stringValue: 'KEY' } } }]; assert.equal(await P.key(), 'KEY'); say = () => [404, { error: { status: 'NOT_FOUND', message: 'Document "projects/demo-dd/databases/(default)/documents/site/key" not found.' } }]; assert.equal(await P.key(), null); say = () => [403, { error: { status: 'PERMISSION_DENIED', message: 'x' } }]; await assert.rejects(P.key(), e => e.status === 403);
+  say = () => [200, { documents: [{ name: 'projects/demo-dd/databases/(default)/documents/members/b+1@example.com' }, { name: 'x/members/a@example.com' }] }]; assert.deepEqual(await P.members(), ['a@example.com', 'b+1@example.com']); say = () => [200, {}]; assert.deepEqual(await P.members(), []);
+  log.length = 0; await P.invite('b+1@example.com'); await P.remove('b+1@example.com'); await P.share('KEY'); await P.share(''); assert.deepEqual(log.map(x => x.slice(0, 2)), [['PATCH', 'members/b+1@example.com'], ['DELETE', 'members/b+1@example.com'], ['PATCH', 'site/key'], ['DELETE', 'site/key']]); assert.deepEqual(JSON.parse(log[2][2]), { fields: { k: { stringValue: 'KEY' }, v: { integerValue: '1' } } }); F.log.length = 0; await P.leave(); assert.ok(F.log.some(x => x.endsWith('accounts:delete')));
+});

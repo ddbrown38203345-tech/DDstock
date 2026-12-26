@@ -36,3 +36,4 @@ jobs:
       - run: bash tools/setup.sh
       - run: npm run demo
       - run: npm run ui
+      - run: npm run gate
