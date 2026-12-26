@@ -1,7 +1,7 @@
 // K 線圖元件：日／週／月線、縮放拖曳、十字線數值、均線與布林、1～4 個可換的副圖、畫線、除權息標記、全螢幕。
 // 計算都在 core/（kbars、panels、ink），這個檔只負責畫面與操作。
 import { createChart, createSeriesMarkers, CandlestickSeries, HistogramSeries, LineSeries, LineStyle, PriceScaleMode } from './vendor/lightweight-charts.mjs';
-import { $, $$, esc, n, cls, store, css, short, onDay } from './util.js';
+import { $, $$, esc, n, px, md, cls, store, css, short, onDay } from './util.js';
 import { adjust, exDays, resample, roll, slotOf, indexOf } from './core/kbars.js';
 import { sma, boll } from './core/indicators.js';
 import { PANEL, available, MA, UNIT, maName } from './core/panels.js';
@@ -9,8 +9,9 @@ import { TOOLS, ordered, extend, fibLevels, measure, snap, hit } from './core/in
 import { costOf, GRADES, RULES, RULE, prep, recap, spot, stateOf, trades } from './core/strategy.js';
 
 const SPAN = { D: [['3 月', 3], ['6 月', 6], ['1 年', 12], ['3 年', 36], ['全部', 0]], W: [['1 年', 12], ['3 年', 36], ['5 年', 60], ['全部', 0]], M: [['3 年', 36], ['5 年', 60], ['10 年', 120], ['全部', 0]] };
-const DAYS = '日一二三四五六', PX = { up: '--up', dn: '--dn' }, narrow = () => innerWidth < 760;
+const DAYS = '日一二三四五六', PX = { up: '--up', dn: '--dn' }, narrow = () => innerWidth < 760, easy = () => document.documentElement.dataset.mode === 'easy';
 const monthsBack = (d, m) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCMonth(t.getUTCMonth() - m); return t.toISOString().slice(0, 10); };
+const FULL = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span class="wide">全螢幕</span>';
 let uid = 0, wantFull = false; // 全螢幕時切換上一檔／下一檔，換到新股票仍維持全螢幕
 
 export function kchart(host, opt) {
@@ -18,7 +19,7 @@ export function kchart(host, opt) {
   if (bars.length < 2) { host.innerHTML = '<p class="mute">這檔的歷史資料不足，還畫不出 K 線。</p>'; return { destroy() {}, update() {} }; }
   let { chip = {}, big = null, ref = null, lines = [], defaults = ['vol', 'kd'] } = opt, chart = null, ro = null, S = null, tool = null, draft = null, ruler = null, sel = null, cursor = null, peeked = null;
   const saved = store.get('kc.' + kind, {}), st = { unit: 'D', ma: [5, 20, 60], boll: false, log: false, adj: true, ex: true, tag: true, mark: true, panels: defaults.slice(0, narrow() ? 2 : 3), span: {}, rule: '', pat: false, ...saved }; if (!UNIT[st.unit]) st.unit = 'D';
-  const keep = () => store.set('kc.' + kind, st), hasAdj = factor.some(f => Math.abs(f - 1) > 1e-4), id = `kc${++uid}`;
+  const keep = () => store.set('kc.' + kind, st), tools = on => { $('.kc-bar', root).classList.toggle('open', on); $('[data-do=tools]', root).setAttribute('aria-expanded', on); }, hasAdj = factor.some(f => Math.abs(f - 1) > 1e-4), id = `kc${++uid}`;
   let ink = store.get('ink.' + key, []); const saveInk = () => { if (!store.set('ink.' + key, ink)) say('瀏覽器不允許儲存，重新整理後畫線會消失'); };
 
   const popHead = t => `<div class="pop-h"><b>${t}</b><button data-do="close">完成</button></div>`;
@@ -26,16 +27,17 @@ export function kchart(host, opt) {
     <div class="kc-head"><b>${esc(title)}</b><span class="row">${nav ? '<button data-nav="-1" aria-label="上一檔">‹<span class="wide"> 上一檔</span></button><button data-nav="1" aria-label="下一檔"><span class="wide">下一檔 </span>›</button>' : ''}<button data-do="exit" aria-label="離開全螢幕">離開<span class="wide">全螢幕</span></button></span></div>
     <div class="kc-bar">
       <span class="seg o1" role="group" aria-label="K 線週期">${['D', 'W', 'M'].map(u => `<button data-unit="${u}" aria-label="${UNIT[u]}線">${UNIT[u]}<span class="wide">線</span></button>`).join('')}</span>
-      <span class="seg o3" role="group" aria-label="顯示範圍" data-g="span"></span>
-      <span class="seg o3" role="group" aria-label="縮放"><button data-do="out" aria-label="縮小，看更長的時間">－</button><button data-do="in" aria-label="放大，看更短的時間">＋</button></span>
+      <span class="seg" role="group" aria-label="縮放"><button data-do="out" aria-label="縮小，看更長的時間">－</button><button data-do="in" aria-label="放大，看更短的時間">＋</button></span>
+      <button data-do="tools" class="thin pro" aria-expanded="false">工具</button>
+      <span class="kc-more pro"><span class="seg o2" role="group" aria-label="顯示範圍" data-g="span"></span>
       ${hasAdj ? '<button data-do="adj" title="把除權息造成的缺口補平，看報酬用；關掉就是當時實際成交的價格">還原權息</button>' : ''}
       <details class="menu"><summary>指標</summary><div class="pop">${popHead('指標')}<div data-g="opt"></div></div></details>
       <details class="menu"><summary>策略</summary><div class="pop">${popHead('策略')}<div data-g="play"></div></div></details>
-      <details class="menu"><summary>畫線</summary><div class="pop">${popHead('畫線')}${Object.entries(TOOLS).map(([k, t]) => `<button data-tool="${k}">${t.name}</button>`).join('')}<button data-do="clear">清除全部畫線</button></div></details>
-      <button data-do="full" aria-label="全螢幕">全螢幕</button>
+      <details class="menu"><summary>畫線</summary><div class="pop">${popHead('畫線')}${Object.entries(TOOLS).map(([k, t]) => `<button data-tool="${k}">${t.name}</button>`).join('')}<button data-do="clear">清除全部畫線</button></div></details></span>
+      <button data-do="full" aria-label="全螢幕">${FULL}</button>
     </div>
     <div class="kc-info"><div class="kc-read num" data-g="read"></div><div class="kc-ma num" data-g="ma"></div><div class="kc-tip" data-g="hint" role="status" hidden></div></div><div class="kc-play" data-g="said" hidden></div>
-    <div class="kc-wrap"><div class="kc-plot" tabindex="0" role="group" aria-label="K 線圖。左右方向鍵移動十字線，加減鍵縮放，Esc 取消"></div></div>
+    <div class="kc-wrap"><div class="kc-ex num" data-g="ex" hidden></div><div class="kc-plot" tabindex="0" role="group" aria-label="K 線圖。左右方向鍵移動十字線，加減鍵縮放，Esc 取消"></div></div>
     <p class="sr" aria-live="polite" data-g="live"></p>
     <div class="kc-foot"><details class="kc-how"><summary>現在這些副圖怎麼看</summary><dl data-g="how"></dl></details><small>圖表元件：<a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts™</a></small></div>
   </div>`;
@@ -45,22 +47,22 @@ export function kchart(host, opt) {
   // ── 資料：還原 → 換週期 → 指標 ──
   function data() {
     const base = st.adj ? adjust(bars, factor) : bars, { bars: b, end } = resample(base, st.unit), close = b.map(r => r[4]);
-    const ctx = { bars: b, end, days: bars.length, unit: st.unit, chip, big, ref: ref ? roll(ref, end, 'last') : null, volName: opt.volName }, ok = available(ctx);
-    const panels = st.panels.filter(p => ok.some(x => x.id === p)); if (!panels.length) panels.push(ok[0].id);
-    return { b, end, close, ctx, ok, panels, ma: st.ma.map(k => ({ ...MA.find(m => m.n === k), v: sma(close, k) })), boll: st.boll ? boll(close) : null };
+    const ctx = { bars: b, end, days: bars.length, unit: st.unit, chip, big, ref: ref ? roll(ref, end, 'last') : null, volName: opt.volName }, ok = available(ctx), E = easy();
+    const panels = (E ? ['vol'] : st.panels).filter(p => ok.some(x => x.id === p)); if (!panels.length) panels.push(ok[0].id);
+    return { b, end, close, ctx, ok, panels, easy: E, ma: (E ? [20, 60] : st.ma).map(k => ({ ...MA.find(m => m.n === k), v: sma(close, k) })), boll: st.boll && !E ? boll(close) : null };
   }
 
   // ── 策略：把一種規則在這檔的買賣點畫出來。一律用還原日線算，週線和月線標在那一週、那一月 ──
   let X = null; const cost = { ...costOf(kind), from: opt.on ? Math.max(0, bars.findIndex(b => b[0] >= opt.on)) : 0 }, pts = () => X ??= prep(adjust(bars, factor)), day = d => d.replaceAll('-', '/');
   function playMarks(D) {
-    const out = [], say2 = G('said'), r = RULE[st.rule]; say2.hidden = !r;
+    const out = [], say2 = G('said'), r = D.easy ? null : RULE[st.rule]; say2.hidden = !r;
     if (r) {
       const x = pts(), T = trades(x, r, cost), q = recap(T, x, cost), s = stateOf(T, x), g = opt.grades?.[r.id];
       for (const t of T) { if (!t.wait) out.push([x.d[t.i], 1, '買']); if (!t.wait && !t.open) out.push([x.d[t.x], 0, `賣 ${t.r > 0 ? '+' : ''}${(t.r * 100).toFixed(0)}%`]); }
-      const pc = v => `<b class="num ${cls(v)}">${v > 0 ? '+' : ''}${n(v * 100, Math.abs(v) < 1 ? 1 : 0)}%</b>`, now = { buy: `<b class="good">${onDay(bars.at(-1)[0])}出現買進訊號</b>，隔天開盤才買`, sell: `<b class="serious">${onDay(bars.at(-1)[0])}出現賣出訊號</b>，這次 ${pc(s.r || 0)}`, hold: `照規則還抱著，${day(s.d || '')} 買進到現在 ${pc(s.r || 0)}`, none: s.d ? `現在空手，上次 ${day(s.d)} 賣出 ${pc(s.r)}` : '現在空手' }[s.k];
-      say2.innerHTML = `<div><a href="#r-${r.id}"><b>${esc(r.name)}</b></a>${g ? ` <span class="tag ${{ good: 'buy', small: 'watch', none: '', bad: 'avoid' }[g]}">全市場${GRADES[g][0]}</span>` : ''}　${q.from && q.n + (s.k === 'hold') ? `${day(q.from).slice(0, 7)} 到現在做了 ${q.n} 次、贏 ${q.win} 次。連續照做 ${pc(q.sum)}，一直抱著 ${pc(q.hold)}。${now}。` : q.from ? `這檔還沒有出現過完整的一次買賣。${now}。` : '這檔掛牌不到一年，還不能試算。'}</div><button data-do="norule" aria-label="不畫策略">✕</button>`;
+      const pc = v => `<b class="num ${cls(v)}">${v > 0 ? '+' : ''}${n(v * 100, Math.abs(v) < 1 ? 1 : 0)}%</b>`, short2 = { buy: '<b class="good">買進訊號</b>', sell: '<b class="serious">賣出訊號</b>', hold: `抱著 ${pc(s.r || 0)}`, none: '現在空手' }[s.k], now = { buy: `<b class="good">${onDay(bars.at(-1)[0])}出現買進訊號</b>，隔天開盤才買`, sell: `<b class="serious">${onDay(bars.at(-1)[0])}出現賣出訊號</b>，這次 ${pc(s.r || 0)}`, hold: `照規則還抱著，${day(s.d || '')} 買進到現在 ${pc(s.r || 0)}`, none: s.d ? `現在空手，上次 ${day(s.d)} 賣出 ${pc(s.r)}` : '現在空手' }[s.k];
+      say2.innerHTML = `<details${narrow() ? '' : ' open'}><summary><b>${esc(r.name)}</b>　${short2}</summary><p>${g ? `<span class="tag ${{ good: 'buy', small: 'watch', none: '', bad: 'avoid' }[g]}">全市場${GRADES[g][0]}</span> ` : ''}${q.from && q.n + (s.k === 'hold') ? `${day(q.from).slice(0, 7)} 到現在做了 ${q.n} 次、贏 ${q.win} 次。連續照做 ${pc(q.sum)}，一直抱著 ${pc(q.hold)}。${now}。` : q.from ? `這檔還沒有出現過完整的一次買賣。${now}。` : '這檔掛牌不到一年，還不能試算。'}<a href="#r-${r.id}">這個策略怎麼用</a></p></details><button data-do="norule" aria-label="不畫策略">✕</button>`;
     }
-    const m = out.map(([d, buy, text]) => ({ i: slotOf(D.b, d), buy, text })), p = !st.pat || st.unit !== 'D' ? [] : spot(pts(), 250).map(([i, l]) => ({ i, l }));
+    const m = out.map(([d, buy, text]) => ({ i: slotOf(D.b, d), buy, text })), p = !st.pat || D.easy || st.unit !== 'D' ? [] : spot(pts(), 250).map(([i, l]) => ({ i, l }));
     return { m, p };
   }
   const paintMarks = (D, k, dense) => {
@@ -103,7 +105,7 @@ export function kchart(host, opt) {
 
     // 每個副圖左上角：可以換指標的選單＋目前數值
     const byGroup = D.ok.reduce((m, p) => ((m[p.group] ??= []).push(p), m), {});
-    D.panels.forEach((pid, j) => { const h = document.createElement('div'); h.className = 'kc-ph'; h.innerHTML = `<select aria-label="第 ${j + 1} 個副圖">${Object.entries(byGroup).map(([g, l]) => `<optgroup label="${g}">${l.map(p => `<option value="${p.id}" ${p.id === pid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>`).join('')}${D.panels.length > 1 ? '<option value="">移除這個副圖</option>' : ''}</select><span class="num"></span>`; $('select', h).onchange = e => { const v = e.target.value, next = [...D.panels]; if (v) next[j] = v; else next.splice(j, 1); st.panels = next; keep(); build(view()); menus(); }; plot.append(h); });
+    D.panels.forEach((pid, j) => { const h = document.createElement('div'); h.className = 'kc-ph'; h.innerHTML = D.easy ? `<b>${esc(PANEL[pid].name)}</b><span class="num"></span>` : `<select aria-label="第 ${j + 1} 個副圖">${Object.entries(byGroup).map(([g, l]) => `<optgroup label="${g}">${l.map(p => `<option value="${p.id}" ${p.id === pid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>`).join('')}${D.panels.length > 1 ? '<option value="">移除這個副圖</option>' : ''}</select><span class="num"></span>`; if (!D.easy) $('select', h).onchange = e => { const v = e.target.value, next = [...D.panels]; if (v) next[j] = v; else next.splice(j, 1); st.panels = next; keep(); build(view()); menus(); }; plot.append(h); });
     ro = new ResizeObserver(place); ro.observe(plot); requestAnimationFrame(place);
     if (range) chart.timeScale().setVisibleLogicalRange(range); else span();
     // 縮得很小時字會疊在一起，只留箭頭
@@ -123,9 +125,13 @@ export function kchart(host, opt) {
 
   // ── 數值列 ──
   function show(i) {
-    const { D, last } = S, unit = p => opt.units?.[p.id] ?? opt.units?.[p.unit] ?? (p.unit === 'pct' ? '%' : ''); cursor = i; const j = i ?? last, r = D.b[j], p = D.b[j - 1]?.[4], c = p ? (r[4] / p - 1) * 100 : null, amp = p ? (r[2] - r[3]) / p * 100 : null, t = v => `<b class="${p ? cls(v - p) : ''}">${full(v)}</b>`, from = st.unit === 'D' ? null : bars[(D.end[j - 1] ?? -1) + 1][0], e = D.ex?.get(j), real = st.adj && hasAdj ? bars[st.unit === 'D' ? j : D.end[j]]?.[4] : null;
-    G('read').innerHTML = `<span>${from && from !== r[0] ? `${esc(from.replaceAll('-', '/'))}～${esc(r[0].slice(5).replace('-', '/'))}` : `${esc(r[0].replaceAll('-', '/'))}（${DAYS[new Date(r[0] + 'T00:00:00Z').getUTCDay()]}）`}</span><span>開 ${t(r[1])}</span><span>高 ${t(r[2])}</span><span>低 ${t(r[3])}</span><span>收 ${t(r[4])}</span>${real != null && Math.abs(real - r[4]) > 0.005 ? `<span class="mute">當時實際收 ${full(real)}</span>` : ''}${c == null ? '' : `<span class="${cls(c)}"><b>${c > 0 ? '▲' : c < 0 ? '▼' : ''} ${Math.abs(c).toFixed(2)}%</b></span><span>振幅 ${amp.toFixed(1)}%</span>`}${r[5] ? `<span>量 ${short(r[5])}${esc(opt.volUnit || '')}</span>` : ''}${e ? `<span class="mute">除權息（還原 ${e.pct.toFixed(1)}%）</span>` : ''}${st.unit === 'D' && r[5] && r[1] === r[4] && r[2] === r[3] && Math.abs(c) < 9 ? '<span class="mute">來源只有收盤價</span>' : ''}`;
-    G('ma').innerHTML = D.ma.map(m => `<span><i style="background:${V(m.color)}"></i>${maName(m.n, st.unit)} ${m.v[j] == null ? '—' : full(m.v[j])}${m.v[j] != null && m.v[j - 1] != null ? (m.v[j] >= m.v[j - 1] ? '↑' : '↓') : ''}</span>`).join('') + (D.boll ? `<span><i style="background:var(--c0)"></i>布林 ${D.boll.up[j] == null ? '—' : `${full(D.boll.dn[j])}～${full(D.boll.up[j])}`}</span>` : '');
+    const { D, last } = S, unit = p => opt.units?.[p.id] ?? opt.units?.[p.unit] ?? (p.unit === 'pct' ? '%' : ''); cursor = i; const j = i ?? last, r = D.b[j], p = D.b[j - 1]?.[4], c = p ? (r[4] / p - 1) * 100 : null, amp = p ? (r[2] - r[3]) / p * 100 : null, small = narrow(), T = v => small ? px(v) : full(v), t = v => `<b class="${p ? cls(v - p) : ''}">${T(v)}</b>`, y0 = D.b[last][0].slice(0, 4), from = st.unit === 'D' ? null : bars[(D.end[j - 1] ?? -1) + 1][0], e = D.ex?.get(j), real = st.adj && hasAdj ? bars[st.unit === 'D' ? j : D.end[j]]?.[4] : null;
+    const op = `<span>開 ${t(r[1])}</span>`, hl = `<span>高 ${t(r[2])}</span><span>低 ${t(r[3])}</span>`, pct = c == null ? '' : `<span class="${cls(c)}"><b>${c > 0 ? '▲' : c < 0 ? '▼' : ''} ${Math.abs(c).toFixed(2)}%</b></span>`, when = st.unit === 'M' ? r[0].slice(0, 7).replace('-', '/') : r[0].slice(0, 4) === y0 ? r[0].slice(5).replace('-', '/') : r[0].slice(2).replaceAll('-', '/');
+    const note = `${real != null && Math.abs(real - r[4]) > 0.005 ? `<span class="mute">當時實際收 ${full(real)}</span>` : ''}${e ? `<span class="mute">除權息（還原 ${e.pct.toFixed(1)}%）</span>` : ''}${st.unit === 'D' && r[5] && r[1] === r[4] && r[2] === r[3] && Math.abs(c) < 9 ? '<span class="mute">來源只有收盤價</span>' : ''}`;
+    // 手機只占一行：先寫收盤和漲跌，放不下的整項不顯示；補充說明疊在圖的左上角，圖才不會上下跳
+    G('ex').hidden = !small || !note; G('ex').innerHTML = small ? note : ''; G('read').classList.toggle('tight', small && (innerWidth < 380 || r[4] >= 10000 || when.length > 5));
+    G('read').innerHTML = small ? `<span>${when}</span><span>收 ${t(r[4])}</span>${pct}${hl}${op}` : `<span>${from && from !== r[0] ? `${esc(from.replaceAll('-', '/'))}～${esc(r[0].slice(5).replace('-', '/'))}` : `${esc(r[0].replaceAll('-', '/'))}（${DAYS[new Date(r[0] + 'T00:00:00Z').getUTCDay()]}）`}</span>${op}${hl}<span>收 ${t(r[4])}</span>${pct}${c == null ? '' : `<span>振幅 ${amp.toFixed(1)}%</span>`}${r[5] ? `<span>量 ${short(r[5])}${esc(opt.volUnit || '')}</span>` : ''}${note}`;
+    G('ma').innerHTML = D.ma.map(m => `<span><i style="background:${V(m.color)}"></i>${maName(m.n, st.unit)} ${m.v[j] == null ? '—' : T(m.v[j])}${m.v[j] != null && m.v[j - 1] != null ? (m.v[j] >= m.v[j - 1] ? '↑' : '↓') : ''}</span>`).join('') + (D.boll ? `<span><i style="background:var(--c0)"></i>布林 ${D.boll.up[j] == null ? '—' : `${T(D.boll.dn[j])}～${T(D.boll.up[j])}`}</span>` : '');
     $$('.kc-ph>span', plot).forEach((el, k) => { el.innerHTML = D.sub[k].out.map(s => { const v = s.v[j]; return `<span>${s.color ? `<i style="background:${V(s.color)}"></i>` : ''}${D.sub[k].out.length > 1 && s.name !== D.sub[k].p.name ? `<em${s.sn ? ' class="wide"' : ''}>${esc(s.name)}</em>${s.sn ? `<em class="thin">${esc(s.sn)}</em>` : ''} ` : ''}<b class="${s.tone === 'sign' ? cls(v) : ''}">${v == null ? '沒有資料' : (s.tone === 'sign' && v > 0 ? '+' : '') + short(v) + unit(D.sub[k].p)}</b></span>`; }).join(''); });
   }
 
@@ -187,7 +193,7 @@ export function kchart(host, opt) {
     G('play').innerHTML = `<fieldset><legend>把買賣點畫在圖上</legend>${[['', '不畫'], ...RULES.map(r => [r.id, r.name])].map(([k, t]) => `<label class="ck"><input type="radio" name="${id}-rule" data-rule="${k}" ${st.rule === k ? 'checked' : ''}>${esc(t)}${opt.grades?.[k] ? ` <small class="${GRADES[opt.grades[k]][1]}">${GRADES[opt.grades[k]][0]}</small>` : ''}</label>`).join('')}</fieldset><fieldset><legend>K 線型態</legend><label class="ck"><input type="checkbox" data-opt="pat" ${st.pat ? 'checked' : ''}>標出近一年的型態（日線）</label></fieldset><small>沒有一種穩賺。先看<a href="#learn">策略教室</a>的成績再決定要不要用。</small>`;
   }
   const isFull = () => root.classList.contains('full');
-  function setFull(on, push = true) { if (on === isFull()) return; root.classList.toggle('full', on); $('[data-do=full]', root).textContent = on ? '離開' : '全螢幕'; document.documentElement.classList.toggle('kc-lock', on); chart?.applyOptions({ handleScroll: { mouseWheel: on }, handleScale: { mouseWheel: on } }); if (on && push) history.pushState({ kc: id }, ''); if (!on && push && history.state?.kc === id) history.back(); requestAnimationFrame(place); if (on) plot.focus({ preventScroll: true }); }
+  function setFull(on, push = true) { if (on === isFull()) return; root.classList.toggle('full', on); const fb = $('[data-do=full]', root); fb.innerHTML = on ? '離開' : FULL; fb.setAttribute('aria-label', on ? '離開全螢幕' : '全螢幕'); document.documentElement.classList.toggle('kc-lock', on); chart?.applyOptions({ handleScroll: { mouseWheel: on }, handleScale: { mouseWheel: on } }); if (on && push) history.pushState({ kc: id }, ''); if (!on && push && history.state?.kc === id) history.back(); requestAnimationFrame(place); if (on) plot.focus({ preventScroll: true }); }
   const back = () => { if (isFull()) { setFull(false, false); } };
   root.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || !root.contains(b)) return; const d = b.dataset;
@@ -195,7 +201,7 @@ export function kchart(host, opt) {
     else if (d.span != null) { st.span = { ...st.span, [st.unit]: +d.span }; keep(); span(+d.span); }
     else if (d.tool) { setTool(d.tool); b.closest('details').open = false; plot.focus({ preventScroll: true }); }
     else if (d.nav) { wantFull = isFull(); nav(+d.nav); }
-    else if (d.do === 'close') b.closest('details').open = false; else if (d.do === 'stop') { setTool(null); plot.focus({ preventScroll: true }); } else if (d.do === 'adj') { st.adj = !st.adj; keep(); build(view()); menus(); }
+    else if (d.do === 'close') b.closest('details').open = false; else if (d.do === 'tools') { st.open = !st.open; keep(); tools(st.open); } else if (d.do === 'stop') { setTool(null); plot.focus({ preventScroll: true }); } else if (d.do === 'adj') { st.adj = !st.adj; keep(); build(view()); menus(); }
     else if (d.do === 'in') zoom(0.65); else if (d.do === 'out') zoom(1.55); else if (d.do === 'full') setFull(!isFull()); else if (d.do === 'exit') setFull(false);
     else if (d.do === 'clear') { if (!ink.length) return say('這檔還沒有畫線'); if (d.sure) { ink = []; saveInk(); select(null); delete d.sure; b.textContent = '清除全部畫線'; S.redraw?.(); } else { d.sure = 1; b.textContent = `確定清除 ${ink.length} 個`; setTimeout(() => { if (d.sure) { delete d.sure; b.textContent = '清除全部畫線'; } }, 3000); } }
     else if (d.do === 'more') { const next = S.D.ok.find(p => !S.D.panels.includes(p.id)); if (next) { st.panels = [...S.D.panels, next.id].slice(0, 4); keep(); build(view()); menus(); } }
@@ -214,7 +220,7 @@ export function kchart(host, opt) {
   plot.addEventListener('wheel', wheel, { passive: false }); const look = () => { build(view()); menus(); }; addEventListener('dd:look', look);
   addEventListener('keydown', esckey); addEventListener('popstate', back); document.addEventListener('pointerdown', outside); plot.addEventListener('pointermove', e => { if (e.buttons) place(); });
 
-  menus(); build(); menus(); if (wantFull) { wantFull = false; setFull(true); }
+  tools(!!st.open); menus(); build(); menus(); if (wantFull) { wantFull = false; setFull(true); }
   return {
     // 籌碼晚一步載入時，補上資料重畫，不動目前的縮放位置
     update(o = {}) { if ('chip' in o) chip = o.chip; if ('big' in o) big = o.big; if ('lines' in o) lines = o.lines; if ('ref' in o) ref = o.ref; if ('rule' in o) { st.rule = o.rule; keep(); } if ('pat' in o) { st.pat = o.pat; keep(); } if (o.panels && !saved.panels) st.panels = o.panels.slice(0, narrow() ? 2 : 3); build(view()); menus(); },

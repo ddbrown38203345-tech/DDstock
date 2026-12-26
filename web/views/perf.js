@@ -1,11 +1,11 @@
 // 績效：我賺賠多少，同樣的錢同樣的時間改買 0050 會怎樣；哪幾檔幫忙、哪幾檔拖累；每個月賺賠；未來一年大概領多少股利
 import { $, $$, esc, all, load, loadK, n, pc, px, cls, go, md, fileOf, store } from '../util.js';
-import { mine, holdings } from '../book.js';
+import { mine } from '../book.js';
 import { live, isUS, offDay, missing, TYPES } from '../core/ledger.js';
 import { versus, verdict, versusWord, monthly, income, NHI, WIRE } from '../core/perf.js';
-import { health } from '../core/health.js';
 import { line, bars } from '../charts.js';
-import { subnav, listTable, nameCell, sortRows, turn, wideBtn, say, how } from './parts.js';
+import { subnav, listTable, nameCell, sortRows, turn, wideBtn, say, how, easyNote } from './parts.js';
+import { checkup } from '../checkup.js';
 import { record, txForm, addDivs } from './forms.js';
 
 const D = d => d.replaceAll('-', '/'), sign = v => `<span class="num ${cls(Math.round(v))}">${v > 0 ? '+' : ''}${n(v)}</span>`, won = v => `${v < 0 ? '賠' : '賺'} ${n(Math.abs(v))} 元`, DAY = 864e5, gap = (a, b) => (Date.parse(b) - Date.parse(a)) / DAY;
@@ -19,7 +19,7 @@ export default async function (box) {
   async function draw() {
     const tx = mine.tx(), T = live(tx), ids = [...new Set(T.filter(t => t.t === 'buy').map(t => t.id))];
     if (!ids.length) { out.innerHTML = `<div class="card" style="margin-top:14px"><h2 class="h3">記下買賣後，這裡會回答一個問題</h2><p style="margin-top:8px"><b>你花時間選股，有比直接買 0050 好嗎？</b></p><p style="margin-top:8px">做法是：你每次買進時，假設同一天拿一樣多的錢買 0050；你賣掉幾成，0050 也賣掉幾成。最後比誰賺得多、誰中途跌得深。</p><p class="row" style="margin-top:12px;gap:8px"><button class="main" id="add">記一筆</button><a class="btn" href="#hold">一次貼上多檔</a></p></div>`; $('#add', out).onclick = () => record({}, draw); return; }
-    const [base, ...ks] = await Promise.all(['0050', ...ids.map(fileOf)].map(f => loadK(f).catch(() => null))), K = Object.fromEntries(ids.map((id, i) => [id, ks[i]])), r = base ? versus(tx, K, base, { fees: mine.fees(), fx }) : null, H = await holdings(by, { themes: tt.themes }), hold = H.hold, broke = health({ rows: H.rows, capital: mine.cap(), rules: mine.rules(), light: m.light }).list.filter(x => x.ok === false).length, divs = Object.fromEntries((await Promise.all(ids.map(id => load('s/' + fileOf(id)).catch(() => null)))).map((s, i) => [ids[i], s?.div || []])); if (dead) return;
+    const [base, ...ks] = await Promise.all(['0050', ...ids.map(fileOf)].map(f => loadK(f).catch(() => null))), K = Object.fromEntries(ids.map((id, i) => [id, ks[i]])), r = base ? versus(tx, K, base, { fees: mine.fees(), fx }) : null, { H, C } = await checkup(by, { themes: tt.themes, light: m.light }), hold = H.hold, broke = C.list.filter(x => x.ok === false).length, divs = Object.fromEntries((await Promise.all(ids.map(id => load('s/' + fileOf(id)).catch(() => null)))).map((s, i) => [ids[i], s?.div || []])); if (dead) return;
     // 先看紀錄本身有沒有問題：價格和那天對不起來、漏記分割或股利，都會讓比較失準
     const odd = T.filter(t => t.t === 'buy' || t.t === 'sell').map(t => [t, offDay(K[t.id], t.d, +t.p)]).filter(x => x[1]), gone = missing(tx, divs, m.asOf, store.get('skip', []), K), cut = H.cuts.length > 0, lost = gone.filter(x => x.t === 'div').reduce((s, x) => s + x.q * x.p * (isUS(x.id) ? fx : 1), 0), nm = id => esc(by[id]?.name || id);
     const I = income(hold.filter(h => !isUS(h.id)), divs, m.asOf), worth = hold.filter(h => !isUS(h.id)).reduce((s, h) => s + h.shares * (by[h.id]?.c ?? h.cost), 0), top = I.months.indexOf(Math.max(...I.months)), us = hold.some(h => isUS(h.id));
@@ -27,7 +27,7 @@ export default async function (box) {
     out.innerHTML = `${fix}${r ? board(r, broke) : '<p class="mute" style="margin-top:14px">你的買進日期比 0050 的資料還早，或 0050 的資料讀不到，暫時不能比較。</p>'}
     <h2>未來一年大約會領多少股利</h2>${I.rows.length ? `<div class="card">${say(`大約 ${n(I.net)} 元，${worth ? `是現在市值的 ${n(I.gross / worth * 100, 1)}%` : ''}。${I.months[top] > 0 ? `最多的是 ${top + 1} 月。` : ''}`)}<div class="mon12" role="list" aria-label="每個月大約領多少">${I.months.map((v, i) => `<div role="listitem"${v > 0 ? '' : ' class="mute"'}><small>${i + 1} 月</small><b class="num">${v > 0 ? n(v) : '—'}</b></div>`).join('')}</div>${how(`假設每一檔都和最近一年配得一樣多，用你現在的股數算。單筆 ${n(NHI.min)} 元以上先扣 ${NHI.rate * 100}% 健保補充保費，每筆再扣 ${WIRE} 元匯費，還沒算所得稅。月份是除息的月份，錢通常晚三到六週才入帳。公司明年可能配得比較多，也可能不配。${us ? '美股沒有算進來。' : ''}`)}</div>
     <div style="margin-top:12px">${listTable({ first: x => nameCell(x, `・一年配 ${x.n} 次`), cols: [['net', '實拿', x => `<b>${n(x.net)} 元</b>`, null, 'a'], ['y', '殖利率', x => x.y == null ? '' : `${n(x.y, 1)}%`, null, 'c'], ['gross', '扣除前', x => n(x.gross), null, ''], ['nhi', '補充保費', x => x.nhi ? n(x.nhi) : '0', null, 'pro']].map(c => [c[0], c[1], c[2], c[3], `${c[4]} x`.trim()]), rows: I.rows.map(x => { const h = hold.find(y => y.id === x.id), v = h.shares * (by[x.id]?.c ?? h.cost); return { ...x, name: by[x.id]?.name || x.id, w: by[x.id]?.w || '', y: v ? x.gross / v * 100 : null }; }), href: x => go(x.id) + '/fund' })}</div>` : `<p class="mute">${hold.length ? `你現在的持股最近一年都沒有配息${us ? '，或是美股（還沒算進來）' : ''}。` : '現在沒有持股。'}</p>`}
-    <p class="row" style="margin-top:20px;gap:8px"><a class="btn" href="#log">看交易紀錄和操作習慣</a><a class="btn" href="#etf">看 ETF 專區</a></p>`;
+    <p class="row" style="margin-top:20px;gap:8px"><a class="btn" href="#log">看交易紀錄和操作習慣</a><a class="btn" href="#etf">看 ETF 專區</a></p>${easyNote('費用、投入金額和每個月賺賠的圖')}`;
     if ($('#allin', out)) $('#allin', out).onclick = () => addDivs(gone, () => { if (!dead) draw(); });
     if (r) pick(r);
     out.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.e) txForm(mine.tx().find(t => t.i === b.dataset.e), draw); else if (b.dataset.sp) { span = b.dataset.sp; pick(r); } else if (b.dataset.sort) { turn(st, b.dataset.sort); table(r); $(`[data-sort="${st.sort}"]`, out)?.focus(); } };
@@ -38,10 +38,10 @@ export default async function (box) {
     const [k, t, d] = verdict(r, broke, '先到<a href="#hold">我的持股</a>處理'), bad = r.rows.filter(x => !x.known), old = r.old.map(id => by[id]?.name || id);
     return `<div id="pfs" style="margin-top:12px"></div><div class="alert ${k === 'good' || k === 'mute' ? '' : k}" style="margin-top:12px"><b class="${k}">${k === 'good' ? '很好' : k === 'mute' ? '先看看' : '建議'}</b><span><b>${t}</b><br>${d}</span></div>
     <div class="card" style="margin-top:14px"><div class="row between"><h2 class="h3">賺賠的走勢 <small id="un"></small></h2><span class="seg" role="group" aria-label="看哪段時間">${[['all', '全部'], ['year', '近一年'], ['ytd', '今年']].map(([x, w]) => `<button data-sp="${x}" aria-pressed="${x === span}">${w}</button>`).join('')}</span></div><div class="legend"><span><i style="background:var(--c1)"></i>你</span><span><i style="background:var(--c2)"></i>同樣的錢買 0050</span></div><div id="ln" style="min-height:220px"></div></div>
-    <div class="kpis" style="margin-top:12px"><div><small>你中途最深跌</small><b class="num">${n(r.dd, 1)}%</b><small>0050 是 ${n(r.dd0, 1)}%</small></div><div><small>花掉的手續費和稅</small><b class="num">${n(r.cost)}</b><small>占買進金額 ${n(r.cost / r.rows.reduce((s, x) => s + x.paid, 0) * 100, 2)}%</small></div><div><small>最多同時投入</small><b class="num">${n(r.most)}</b><small>元，含手續費</small></div><div class="pro"><small>時間加權報酬率</small><b class="num">${pc(r.twr)}</b><small>0050 是 ${pc(r.twr0)}</small></div></div>
+    <div class="kpis" style="margin-top:12px"><div><small>你中途最深跌</small><b class="num">${n(r.dd, 1)}%</b><small>0050 是 ${n(r.dd0, 1)}%</small></div><div class="pro"><small>花掉的手續費和稅</small><b class="num">${n(r.cost)}</b><small>占買進金額 ${n(r.cost / r.rows.reduce((s, x) => s + x.paid, 0) * 100, 2)}%</small></div><div class="pro"><small>最多同時投入</small><b class="num">${n(r.most)}</b><small>元，含手續費</small></div><div class="pro"><small>時間加權報酬率</small><b class="num">${pc(r.twr)}</b><small>0050 是 ${pc(r.twr0)}</small></div></div>
     ${how(`你每次買進時，假設同一天用一樣多的錢買 0050，配息再買回來；你賣掉幾成，0050 也賣掉幾成。兩邊都扣掉手續費和稅，也都算進股利。「中途最深跌」是從最高點跌下來最多幾 %，不受你中間加錢或賣出影響。美股用現在的匯率 ${n(fx, 2)} 換成台幣。${bad.length ? `${bad.map(x => by[x.id]?.name || x.id).join('、')}沒有歷史股價，先用成本價算。` : ''}${old.length ? `${old.join('、')}的第一次買進比 0050 的資料還早，沒有列入比較。` : ''}`)}
     <div class="head"><h2>哪幾檔幫了你，哪幾檔拖累你</h2>${wideBtn()}</div><p class="mute">「比 0050」是這檔比同樣的錢買 0050 多賺（少賺）多少。</p><div id="tb" style="margin-top:10px"></div>
-    <h2>每個月賺賠 <small id="um"></small></h2><div class="card"><div id="mo" style="min-height:190px"></div></div>`;
+    <div class="pro"><h2>每個月賺賠 <small id="um"></small></h2><div class="card"><div id="mo" style="min-height:190px"></div></div></div>`;
   }
   function pick(r) {
     const last = r.days.at(-1)[0], cut = span === 'ytd' ? `${last.slice(0, 4)}-01-01` : span === 'year' ? `${last.slice(0, 4) - 1}${last.slice(4)}` : '', i = cut ? r.days.findIndex(d => d[0] >= cut) : 0, z = i > 0 ? r.days[i - 1] : [r.from, 0, 0], L = [...(i > 0 ? [[z[0], 0, 0]] : []), ...r.days.slice(Math.max(0, i)).map(d => [d[0], d[1] - z[1], d[2] - z[2]])], a = L.at(-1)[1], b = L.at(-1)[2], k = Math.max(...L.flatMap(d => [Math.abs(d[1]), Math.abs(d[2])])) >= 2e5 ? 1e4 : 1, u = k > 1 ? '萬元' : '元';

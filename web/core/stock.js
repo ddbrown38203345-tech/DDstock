@@ -8,7 +8,7 @@ const pct = (v, d = 1) => v == null ? '無資料' : `${v > 0 ? '+' : ''}${v.toFi
 // 近四季虧損：交易所對虧損的公司不公布本益比，所以有估值資料卻沒有本益比就是虧損
 const lost = f => !!f.loss || (f.epsTTM != null && f.epsTTM <= 0);
 // 你的兩大條件：① 本益比不能過高 ② 不能是還在轉型、沒營收或虧損的公司。ok: true / false / null（無資料，視為未通過）
-const reason = (list, f, r) => { const no = k => list.find(x => x.id === k).ok === false; return no('eps') ? '近四季虧損' : no('op') ? '本業虧損' : no('size') ? '營收規模太小' : no('nonop') ? '獲利多半來自業外' : no('rev') ? '今年營收比去年少' : no('pe') ? `本益比 ${f.pe.toFixed(0)} 倍，超過 ${r.maxPE} 倍` : list.some(x => x.ok == null) ? '財報資料不齊' : ''; };
+const reason = (list, f, r) => { const no = k => list.find(x => x.id === k).ok === false; return no('eps') ? '近四季虧損' : no('op') ? '本業虧損' : no('size') ? '營收規模太小' : no('nonop') ? '獲利多半來自業外' : no('rev') ? (f.revCumYoY < 0 ? `今年營收比去年少 ${(-f.revCumYoY).toFixed(1)}%` : '今年營收沒有成長') : no('pe') ? `本益比 ${f.pe.toFixed(0)} 倍，超過 ${r.maxPE} 倍` : list.some(x => x.ok == null) ? '財報資料不齊' : ''; };
 export function qualify(f = {}, rules = {}) {
   const r = { ...DEFAULT_RULES, ...rules }, fin = f.industry === '金融保險業';
   const nonOp = f.opIncome == null || f.preTax == null || !(f.preTax > 0) ? null : clamp((f.preTax - f.opIncome) / f.preTax * 100, -999, 999);
@@ -17,7 +17,7 @@ export function qualify(f = {}, rules = {}) {
     { id: 'eps', group: 2, name: '近四季有賺錢', ok: lost(f) ? false : f.epsTTM == null ? null : f.epsTTM > 0, detail: f.epsTTM != null && f.epsTTM !== 0 ? `每股${f.epsTTM > 0 ? '賺' : '賠'} ${Math.abs(f.epsTTM).toFixed(2)} 元` : lost(f) ? `虧損${f.eps < 0 && f.epsQ ? `，今年前 ${f.epsQ} 季每股賠 ${Math.abs(f.eps).toFixed(2)} 元` : ''}` : '無資料' },
     { id: 'op', group: 2, name: '本業有賺錢', ok: fin ? (f.netIncome == null ? null : f.netIncome > 0) : f.opIncome == null ? null : f.opIncome > 0, detail: fin ? '金融業以稅後淨利判斷' : f.opIncome == null ? '無資料' : `今年累計營業利益 ${yi(f.opIncome)} 億` },
     { id: 'nonop', group: 2, name: `獲利不是靠業外（≤ ${r.maxNonOp}%）`, ok: fin ? true : nonOp == null ? null : nonOp <= r.maxNonOp, detail: fin ? '金融業不適用' : nonOp == null ? '無資料' : `業外占 ${nonOp.toFixed(0)}%` },
-    { id: 'rev', group: 2, name: '營收還在成長', ok: f.revCumYoY == null ? null : f.revCumYoY > r.minRevYoY, detail: `今年累計年增 ${pct(f.revCumYoY)}` },
+    { id: 'rev', group: 2, name: '營收還在成長', ok: fin ? true : f.revCumYoY == null ? null : f.revCumYoY > r.minRevYoY, detail: fin ? '金融業不適用，月營收含投資損益，忽高忽低' : `今年累計年增 ${pct(f.revCumYoY)}` },
     { id: 'size', group: 2, name: '有實際營收規模', ok: f.rev == null ? null : f.rev >= r.minMonthRev, detail: f.rev == null ? '無資料' : `單月 ${yi(f.rev)} 億` },
   ];
   return { pass: list.every(x => x.ok === true), failed: list.some(x => x.ok === false), why: reason(list, f, r), pe: list[0].ok === true, healthy: list.slice(1).every(x => x.ok === true), missing: list.some(x => x.ok == null), list };
@@ -83,6 +83,8 @@ export function cautions({ flags = [], fund = {}, exdiv = [], asOf = '', turnove
   return o;
 }
 
+// 風險分數由三項相加，越高越危險：平常震得多大（70% 波動＝45 分）、近半年跌得多深（跌一半＝30 分）、漲離季線多遠（高出 40%＝25 分）。單位都是 %
+export const riskParts = ({ vol, mdd, d60 }) => ({ vol: Math.max(0, (vol - 15) / 55 * 45), mdd: clamp(-mdd / 50, 0, 1) * 30, far: clamp(d60 / 40, 0, 1) * 25 });
 // kind：'stock' 台股（要通過兩大條件）、ETF 的種類、'us'、'index'
 export function analyze({ bars, inst = [], fund = {}, margin = null, index = null, level = 2, flags = [], turnover = null, kind = '' }) {
   const x = enrich(bars), i = bars.length - 1, c = x.close[i];
@@ -91,10 +93,10 @@ export function analyze({ bars, inst = [], fund = {}, margin = null, index = nul
   const r20 = (c / x.close[i - 20] - 1) * 100, r60 = (c / x.close[i - 60] - 1) * 100;
   const ix60 = index && index.length > 60 ? (index.at(-1) / index.at(-61) - 1) * 100 : null;
   // 技術
-  const T = [
-    [c > x.ma20[i], 15, `股價在月線之${c > x.ma20[i] ? '上' : '下'}（${pct(d20)}）`],
+  const me = kind === 'index' ? '指數' : '股價', T = [
+    [c > x.ma20[i], 15, `${me}在月線之${c > x.ma20[i] ? '上' : '下'}（${pct(d20)}）`],
     [x.ma20[i] > x.ma60[i], 15, `月線在季線之${x.ma20[i] > x.ma60[i] ? '上' : '下'}`],
-    [c > x.ma60[i], 20, `股價在季線之${c > x.ma60[i] ? '上' : '下'}（${pct(d60)}）`],
+    [c > x.ma60[i], 20, `${me}在季線之${c > x.ma60[i] ? '上' : '下'}（${pct(d60)}）`],
     [up60, 15, `季線${up60 ? '往上' : '往下'}`],
     ...(ix60 == null ? [] : [[r60 > ix60, 15, Math.abs(r60 - ix60) < 0.5 ? '近 60 日和大盤差不多' : `近 60 日${r60 > ix60 ? '贏過' : '輸給'}大盤 ${Math.abs(r60 - ix60).toFixed(0)} 個百分點`]]),
     [x.macd.hist[i] > 0, 10, `MACD 柱狀體${x.macd.hist[i] > 0 ? '為正，動能向上' : '為負，動能向下'}`],
@@ -126,13 +128,13 @@ export function analyze({ bars, inst = [], fund = {}, margin = null, index = nul
     if (fund.epsTTM > 0 || fund.pe > 0) basic += 25;
     if (fund.pe > 0) basic += clamp((40 - fund.pe) / 28, 0, 1) * 30;
     if (fund.opIncome > 0) basic += 15;
-    if (fund.revCumYoY != null) basic += clamp((fund.revCumYoY + 5) / 35, 0, 1) * 20;
-    if (fund.revYoY != null) basic += fund.revYoY > 0 ? 10 : 0;
+    if (fund.industry === '金融保險業') basic = basic / 70 * 100; // 金融業不看月營收，其餘三項照比例算滿分
+    else { if (fund.revCumYoY != null) basic += clamp((fund.revCumYoY + 5) / 35, 0, 1) * 20; if (fund.revYoY != null) basic += fund.revYoY > 0 ? 10 : 0; }
   }
   // 風險（越高越危險）。最低 5 分：再穩的股票也不是零風險。一天成交不到 1,000 萬元的至少 40 分：沒人交易所以看起來很穩，要賣時卻可能賣不掉。槓桿和反向 ETF 一律算高風險
   const vol = x.vol120[i] ? x.vol120[i] * Math.sqrt(245) * 100 : x.vol20[i] * Math.sqrt(245) * 100;
   let peak = -Infinity, mdd = 0; for (let j = Math.max(0, i - 119); j <= i; j++) { peak = Math.max(peak, x.close[j]); mdd = Math.min(mdd, x.close[j] / peak - 1); }
-  const risk = clamp((vol - 15) / 55 * 45 + clamp(Math.abs(Math.max(0, d60)) / 40, 0, 1) * 25 + clamp(-mdd / 0.5, 0, 1) * 30, RISKY[kind] ? 65 : turnover != null && turnover < THIN ? 40 : 5, 100);
+  const rp = riskParts({ vol, mdd: mdd * 100, d60 }), risk = clamp(rp.vol + rp.mdd + rp.far, RISKY[kind] ? 65 : turnover != null && turnover < THIN ? 40 : 5, 100);
   // 狀態
   const hotLine = Math.max(10, atrPct * 3);
   let state = c < x.ma60[i] && x.ma20[i] < x.ma60[i] ? 'broken' : d20 > hotLine || x.rsi[i] > 78 ? 'hot' : c > x.ma60[i] && up60 && Math.abs(d20) <= Math.max(3, atrPct) ? 'pullback' : c > x.ma20[i] && x.ma20[i] > x.ma60[i] ? 'up' : 'mixed';

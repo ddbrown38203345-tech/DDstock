@@ -14,7 +14,7 @@ const byDay = (rows, f) => { const m = {}; for (const r of rows) (m[r[0].slice(0
 // 速報頁的新聞卡：先列和你的股票有關的公告，再列大盤標題
 export function homeNews(N, by, ids) {
   if (!N) return ''; const own = new Set(ids), co = N.co.filter(r => own.has(r[2])).slice(0, 4), mk = [...N.mk.tw, ...N.mk.intl], l = (mk.length ? mk : [...N.mk.hot || [], ...N.mk.ex]).sort((a, b) => a[0] < b[0] ? 1 : -1).slice(0, 6 - Math.min(3, co.length));
-  return !co.length && !l.length ? '' : `<div class="head"><h2>新聞</h2><a href="#news">看全部</a></div><div class="card"><ul class="news">${co.map(([d, t, id, title]) => `<li>${warn(risk(title))}<a href="${go(id)}">${esc(by[id]?.name || id)}</a>：${esc(title)}<small>${dayName(d)}${t ? ' ' + esc(t) : ''}　你的股票的公告</small></li>`).join('')}${l.map(r => item(r)).join('')}</ul></div>`;
+  const more = i => i > 2 ? ' class="pro"' : ''; return !co.length && !l.length ? '' : `<div class="head"><h2>新聞</h2><a href="#news">看全部</a></div><div class="card"><ul class="news">${co.map(([d, t, id, title], i) => `<li${more(i)}>${warn(risk(title))}<a href="${go(id)}">${esc(by[id]?.name || id)}</a>：${esc(title)}<small>${dayName(d)}${t ? ' ' + esc(t) : ''}　你的股票的公告</small></li>`).join('')}${l.map((r, i) => item(r).replace('<li>', `<li${more(co.length + i)}>`)).join('')}</ul></div>`;
 }
 // 個股頁的新聞：公告和預先抓好的先顯示；網站版捲到這裡才查最新的
 export function stockNews(el, { code, co, hl }) {

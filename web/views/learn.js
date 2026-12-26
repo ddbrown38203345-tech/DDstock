@@ -1,14 +1,14 @@
 // 策略教室：沒有穩賺不賠，把常見做法用歷史重做一次給你看
 import { $, esc, load, n, pc, go, press, onDay } from '../util.js';
 import { RULE } from '../core/strategy.js';
-import { subnav } from './parts.js';
+import { subnav, easyNote } from './parts.js';
 import { cutText, gradeTag, winBar, sign } from './lab.js';
 
 const WAYS = {
   etf: ['0050 一直抱著', '買了就不賣。賺最多，但跌的時候要抱得住。'], etfl: ['0050 照本站的燈號', '紅燈只留 10%、橘燈 30%、黃燈 55%、綠燈 80%。賺得少一些，跌得最淺。'], etfy: ['0050 站上年線才抱', '跌破 240 日平均價就先賣，站回去再買。'],
   calm: ['波動最小的 20 檔', '在季線上的股票裡，挑近半年波動最小的 20 檔平均放，每月換一次。'], calmhi: ['又穩又接近新高的 20 檔', '先留下波動比較小的一半，再挑最接近一年高點的 20 檔，每月換一次。'], mom: ['近半年漲最多的 20 檔', '只追最強的股票，每月換一次。'],
 };
-const ORDER = ['good', 'small', 'none', 'bad'], HEAD = { good: '比隨便買好一些', small: '優勢很小，扣掉失誤可能就沒了', none: '和隨便買差不多', bad: '長期比隨便買還差' };
+const POOR = new Set(['none', 'bad']), ORDER = ['good', 'small', 'none', 'bad'], HEAD = { good: '比隨便買好一些', small: '優勢很小，扣掉失誤可能就沒了', none: '和隨便買差不多', bad: '長期比隨便買還差' };
 const bar = (v, max, c) => `<div class="bar" style="margin-top:4px"><i style="width:${Math.min(100, Math.abs(v) / max * 100)}%;background:${c}"></i></div>`;
 
 // 四個重點都從成績單算出來，數字會跟著資料變
@@ -31,10 +31,10 @@ export default async function (box) {
   <h2>六種做法，${Y}下來差多少</h2><div class="card scroll"><table class="ways"><thead><tr><th>做法</th><th>平均每年</th><th>中途最深跌</th><th>最差的一年</th></tr></thead><tbody>${L.ways.map(w => `<tr><td><b>${WAYS[w.id][0]}</b><br><small>${WAYS[w.id][1]}</small></td><td class="num" data-h="平均每年">${sign(w.cagr)}${bar(w.cagr, 25, 'var(--blue)')}</td><td class="num" data-h="中途最深跌"><b>${pc(w.mdd)}</b>${bar(w.mdd, 60, 'var(--orange)')}</td><td class="num" data-h="最差的一年">${pc(w.bad[1])} <small>${w.bad[0]} 年</small></td></tr>`).join('')}</tbody></table></div><small>已扣手續費和交易稅，股息算進報酬。這段期間台股是大多頭，以後不一定這麼好。想賺多，就要忍受中途跌得深；想睡得好，就用燈號控制水位。</small>
   ${best.length ? `<details class="card" style="margin-top:12px"><summary>照這些做法，現在會是哪 20 檔</summary>${best.map(w => `<h3 style="margin-top:12px">${WAYS[w.id][0]}</h3><div class="chips" style="margin-top:8px">${w.now.map(id => by[id] ? `<a class="btn" href="${go(id)}">${esc(by[id].name)}</a>` : '').join('')}</div>`).join('')}<p class="mute" style="margin-top:12px">這是規則挑出來的，沒有看本益比和獲利。買之前還是要看兩大條件。</p></details>` : ''}
   <h2>${L.rules.length} 種 K 線策略</h2><p class="mute">點進去看怎麼用、真實例子、什麼時候會失效，還有剛出現訊號的股票。${m.light.level < 2 ? `<b class="serious">現在是${esc(m.light.name)}，股票最多放 ${m.light.max}%，訊號出現也要買得比平常少。</b>` : ''}</p>
-  ${ORDER.map(g => { const v = L.rules.filter(r => r.grade === g); return v.length ? `<h3 class="gh">${HEAD[g]}</h3><div class="rulesg">${v.map(card).join('')}</div>` : ''; }).join('')}
+  ${ORDER.map(g => { const v = L.rules.filter(r => r.grade === g); return v.length ? `<div${POOR.has(g) ? ' class="pro"' : ''}><h3 class="gh">${HEAD[g]}</h3><div class="rulesg">${v.map(card).join('')}</div></div>` : ''; }).join('')}
   <h2>怎麼用才安全</h2><div class="card"><ol class="steps"><li><b>先看<a href="#home">大盤燈號</a>。</b>紅燈和橘燈時，大部分的突破都是假的。</li><li><b>只挑一種策略，固定用。</b>每次換方法，等於沒有方法。</li><li><b>用<a href="#risk">風控工具</a>算能買幾股。</b>一筆最多賠總資金的 1%，連輸十次也還有九成本錢。</li><li><b>買的當天就把停損價寫進個股頁的計畫。</b>跌到就賣，不攤平。沒空看盤，可以用券商 App 的「智慧單」（觸價單、停損單）先設好。</li><li><b>寫進<a href="#plan">策略筆記</a>。</b>做滿 20 次再看成績，不要因為一兩次輸贏就改。</li></ol><p style="margin-top:12px"><a class="btn" href="#quiz">先用過去的 K 線練習</a> <a class="btn" href="#paper">用假錢照真行情練習</a></p></div>
   <details class="card" style="margin-top:12px"><summary>停損要碰到就賣，還是等收盤？</summary><p style="margin-top:10px">${cutText(L)}所以本站一律用「碰到就賣」。</p></details>
-  <details class="card" style="margin-top:12px"><summary>這些數字怎麼算的、有什麼限制</summary><ul class="brief"><li>期間 ${esc(L.from)} 到 ${esc(L.asOf)}，只用還原權息後的日線。收盤出現訊號，隔天開盤買賣；漲停買不到就放棄，跌停賣不掉就等。</li><li>每天成交 3,000 萬元以上的股票才算。已扣買進 0.1425%、賣出 0.4425% 的手續費和證交稅。</li><li>停損用個股頁同一套：2.5 倍平常震幅，最近 4%、最遠 12%。</li><li>「和隨便買比」是同一天隨機買別檔股票、抱一樣久。差距夠大、每個月看都差不多、前後兩段時間都成立，才會說有優勢。</li><li>已經下市的股票不在裡面，所以真實結果會比這裡差一些。</li><li>每種策略的參數都用最多人教的數字，沒有挑過去成績最好的。過去有效，不代表以後有效。</li></ul></details>`;
+  <details class="card pro" style="margin-top:12px"><summary>這些數字怎麼算的、有什麼限制</summary><ul class="brief"><li>期間 ${esc(L.from)} 到 ${esc(L.asOf)}，只用還原權息後的日線。收盤出現訊號，隔天開盤買賣；漲停買不到就放棄，跌停賣不掉就等。</li><li>每天成交 3,000 萬元以上的股票才算。已扣買進 0.1425%、賣出 0.4425% 的手續費和證交稅。</li><li>停損用個股頁同一套：2.5 倍平常震幅，最近 4%、最遠 12%。</li><li>「和隨便買比」是同一天隨機買別檔股票、抱一樣久。差距夠大、每個月看都差不多、前後兩段時間都成立，才會說有優勢。</li><li>已經下市的股票不在裡面，所以真實結果會比這裡差一些。</li><li>每種策略的參數都用最多人教的數字，沒有挑過去成績最好的。過去有效，不代表以後有效。</li></ul></details>${easyNote(`和隨便買差不多、或還比較差的 ${L.rules.filter(r => POOR.has(r.grade)).length} 種策略，和算法說明`)}`;
   const long = () => { const x = L.long[st.l], v = x[st.k]; $('#lo', box).innerHTML = `<table class="fit longt" style="margin-top:12px"><thead><tr><th>${st.k === 'dca' ? '連續扣' : '抱'}多久</th><th>賺錢的機會</th><th>最差</th><th>一般情況</th></tr></thead><tbody>${v.map(([y, p, lo, mid]) => `<tr><td>${y} 年</td><td><b class="num">${p >= 99.95 ? '每次都賺' : n(p, p > 99 ? 1 : 0) + '%'}</b>${bar(p, 100, 'var(--blue)')}</td><td class="num ${lo < 0 ? 'dn' : 'up'}">${pc(lo, 0)}</td><td class="num">${pc(mid, 0)}</td></tr>`).join('')}</tbody></table><small>從 ${esc(x.from.slice(0, 4))} 年起，任何一天${st.k === 'dca' ? '開始每月買固定金額' : '買進'}都算一次。${x.name === '0050' ? '含股息，但只有近十年的大多頭，太樂觀。' : '不含股息，實際會再好一些。'}過去沒賠過，不代表以後不會。</small>`; };
   long(); $('#lk', box).onclick = e => { const b = e.target.closest('button'); if (b) { st.k = b.dataset.k; press(b.parentNode, b); long(); } }; $('#ll', box).onclick = e => { const b = e.target.closest('button'); if (b) { st.l = +b.dataset.l; press(b.parentNode, b); long(); } };
 }

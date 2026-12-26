@@ -2,7 +2,7 @@
 import { $, $$, esc, load, loadK, all, n, px, pc, delta, store, settings, act, copy, toast, cls, md, go, lists, alarms, trail, chipLive, finLive, press, refit, twDay, onDay, ACT, PACK } from '../util.js';
 import { bars, mini } from '../charts.js';
 import { probs, oneMonth, warnBox, rowsTable, easyNote, tabBar, panel, tabs, tm, say, how } from './parts.js';
-import { BROAD, CHIP, ETF_NAME, chipTable, isCyclic } from '../core/stock.js';
+import { BROAD, CHIP, ETF_NAME, chipTable, isCyclic, riskParts } from '../core/stock.js';
 import { GROUPS, AVOID } from '../core/etf.js';
 import { peers } from '../core/vs.js';
 import { peak, value, TYPES } from '../core/ledger.js';
@@ -74,9 +74,16 @@ export default async function (box, id, sub) {
   const facets = a ? [facet('k', '走勢', ...STATE[a.state], `離季線 ${pc(a.d60, 0)}`), ...(chipOK ? [chipFacet()] : []), ...(full ? [facet('fund', '兩大條件', ...(q.pass ? ['通過', 'good', '本益比、獲利、營收'] : [q.failed ? '沒通過' : '資料不齊', q.failed ? 'crit' : 'warn', esc(q.why)]))] : etf ? [facet(s.div?.length ? 'fund' : 'risk', '種類', GROUPS[s.eg]?.[0] || ETF_NAME[s.kind] || (BROAD.has(code) ? '市值型' : '一般'), AVOID.has(s.eg) || ['lev', 'inv'].includes(s.kind) ? 'crit' : '', 'ETF')] : [facet('k', '近一月', pc(a.r20), a.r20 > 0 ? 'up' : 'dn', `近三月 ${pc(a.r60, 0)}`)]), facet('risk', '風險', esc(a.riskLabel), { 低: 'good', 中: 'warn', 高: 'crit' }[a.riskLabel], `${n(a.risk)} 分，越高越危險`)] : [];
   const evs = EV.slice(0, 6).map(e => { const x = when(e, T); return `<li><b>${x.on ? '進行中' : x.date}</b> <small>${x.on ? x.when.replace('進行中，', '') : x.when}</small>　<span class="tag ${e[1] === 'punish' ? 'bad' : e[1] === 'halt' ? 'warn' : ''}">${esc(C.kinds[e[1]])}</span> ${esc(e[3])}</li>`; }).join(''), hard = s.warn.filter(x => x[0] === 'critical' && x[2] !== a?.why), soft = s.warn.filter(x => x[0] !== 'critical'), one = oneMonth(s.fc);
 
+  // 風險分頁的第一張卡：和總覽同一個分數，再說它是怎麼加起來的
+  const riskCard = () => {
+    const p = riskParts(a), all = Math.round(a.risk), L = [['平常震多大', p.vol, `一年的波動 ${n(a.vol)}%。放 10 萬元在這檔，一天裡的起伏大約 ${n(Math.round(a.atrPct * 10) * 100)} 元`], ['跌過多深', p.mdd, `近半年從最高點最多跌 ${n(-a.mdd, 1)}%`], ['漲得太急', p.far, a.d60 > 0 ? `現在比季線高 ${n(a.d60, 1)}%` : `現在比季線低 ${n(-a.d60, 1)}%，沒有追高的問題`]].map(x => [x[0], Math.round(x[1]), x[2]]), sum = L.reduce((s, x) => s + x[1], 0), top = [...L].sort((x, y) => y[1] - x[1])[0];
+    if (Math.abs(all - sum) === 1) top[1] += all - sum; // 四捨五入差 1 分，補在最大的那一項，加起來才對得上
+    const floor = all > sum + 1 ? ['lev', 'inv'].includes(s.kind) ? '槓桿和反向 ETF 一律當成高風險。' : all === 40 ? '這檔成交太少，急著賣時可能賣不掉，至少算 40 分。' : '再穩的股票也不是零風險，最低 5 分。' : '';
+    return `<section class="card">${say(`風險${esc(a.riskLabel)}：${n(all)} 分`, { 低: 'good', 高: 'serious' }[a.riskLabel] || '')}<p class="mute">滿分 100，越高越危險。65 分以上算高，40 分以上算中。${floor}</p><div class="blocks w" style="margin-top:12px">${L.map(([t, v, d]) => `<div><span>${t}</span><div class="bar"><i style="width:${Math.min(100, v * 2)}%"></i></div><b class="num" style="text-align:right">${v}</b><small>${d}</small></div>`).join('')}</div>${how('三項相加就是風險分數。平常震多大：一年波動 15% 算 0 分，70% 算 45 分。跌過多深：跌掉一半以上算滿 30 分。漲得太急：高出季線 40% 以上算滿 25 分。')}${usd || s.warn.length ? '' : '<p class="mute" style="margin-top:8px">交易所目前沒有把這檔列入注意或處置。</p>'}</section>`;
+  };
   const fund = () => `<section class="card">${q ? `${say(q.pass ? '兩大條件都通過' : q.failed ? `沒有通過：${esc(q.why)}` : '財報資料不齊，先當作沒通過', q.pass ? 'good' : 'serious')}<ul class="checks">${q.list.map(c => `<li><span class="${c.ok ? 'good' : c.ok == null ? 'mute' : 'serious'}" aria-hidden="true">${c.ok ? '✓' : c.ok == null ? '?' : '✕'}</span><span>${esc(c.name)}</span><span>${esc(c.detail)}</span></li>`).join('')}</ul>${isCyclic({ themes: s.themes.map(t => t.id), industry: s.industry, pe: f.pe, revYoY: f.revCumYoY }) ? '<p class="serious" style="margin-top:10px">留意景氣循環：這類股票獲利到頂時本益比反而最低，看起來便宜常是陷阱。</p>' : ''}` : '<p class="mute">掛牌時間太短，還不能檢查兩大條件。</p>'}</section>
     <h2>營收與獲利走勢</h2><div class="card" id="fd"></div>
-    <h2>其他數字</h2><div class="card">${rowsTable([['殖利率', f.yield == null ? '—' : n(f.yield, 2) + '%'], ['股價淨值比', n(f.pb, 2)], ['市值', cap], [`${f.ym ? ymOf(f.ym) : '單月'}營收`, f.rev == null ? '—' : `${n(f.rev / 1e8, 1)} 億<br><small>比去年同月 ${pc(f.revYoY)}</small>`], [`${f.epsYear ? `${f.epsYear} 年前 ${f.epsQ} 季` : '累計'}稅後淨利`, f.netIncome == null ? '—' : n(f.netIncome / 1e8, 1) + ' 億'], ['毛利率／營益率', f.gm == null ? '—' : `${n(f.gm, 1)}%／${n(f.om, 1)}%`], ['股東權益報酬率（推算）', f.roe == null ? '—' : n(f.roe, 1) + '%'], ['負債比', f.debt == null ? '—' : n(f.debt) + '%'], ['流動比', f.cur == null ? '—' : n(f.cur) + '%']])}</div>
+    <div class="pro"><h2>其他數字</h2><div class="card">${rowsTable([['殖利率', f.yield == null ? '—' : n(f.yield, 2) + '%'], ['股價淨值比', n(f.pb, 2)], ['市值', cap], [`${f.ym ? ymOf(f.ym) : '單月'}營收`, f.rev == null ? '—' : `${n(f.rev / 1e8, 1)} 億<br><small>比去年同月 ${pc(f.revYoY)}</small>`], [`${f.epsYear ? `${f.epsYear} 年前 ${f.epsQ} 季` : '累計'}稅後淨利`, f.netIncome == null ? '—' : n(f.netIncome / 1e8, 1) + ' 億'], ['毛利率／營益率', f.gm == null ? '—' : `${n(f.gm, 1)}%／${n(f.om, 1)}%`], ['股東權益報酬率（推算）', f.roe == null ? '—' : n(f.roe, 1) + '%'], ['負債比', f.debt == null ? '—' : n(f.debt) + '%'], ['流動比', f.cur == null ? '—' : n(f.cur) + '%']])}</div></div>
     ${s.div?.length ? '<h2>歷年配息</h2><div class="card" id="dv"></div>' : ''}${s.exdiv.length ? `<h2>即將除權息</h2><div class="card">${rowsTable(s.exdiv.map(e => [e.date, [e.cash ? `現金 ${+e.cash.toFixed(4)} 元` : '', e.stock ? `配股 ${n((e.stock > 5 ? e.stock / 1000 : e.stock) * 10, 2)} 元` : '', e.sub ? `現金增資，每股 ${e.price ? n(e.price, 2) + ' 元' : '價格未公告'}` : ''].filter(Boolean).join('、')]))}</div>` : ''}
     <section id="ai"></section>${a ? '<h2>拿去問 AI</h2><div class="card"><p>把下面的指令複製給任何 AI 聊天工具，它會照你習慣的問法分析，並附上這一頁的最新數字。</p><p style="margin:10px 0"><button id="cp" class="main">複製 AI 分析指令</button></p><details><summary>先看看內容</summary><pre id="pt" style="white-space:pre-wrap;font:inherit"></pre></details></div>' : ''}`;
   box.innerHTML = `
@@ -94,9 +101,9 @@ export default async function (box, id, sub) {
   ${chipOK ? P('chip', '<div id="cp0"></div>') : ''}
   ${full ? P('fund', fund()) : items.some(x => x[0] === 'fund') ? P('fund', '<div class="card" id="dv"></div>') : ''}
   ${usd ? '' : P('news', `<div class="card" id="nw"></div><p class="row" style="margin-top:12px;gap:8px">${[['Yahoo 股市新聞', `https://tw.stock.yahoo.com/quote/${code}/news`], ...(full ? [['財報（Goodinfo）', `https://goodinfo.tw/tw/StockDetail.asp?STOCK_ID=${code}`]] : []), ['公開資訊觀測站', 'https://mops.twse.com.tw/']].map(([t, h]) => `<a class="btn" href="${esc(h)}" target="_blank" rel="noopener">${t}</a>`).join('')}</p>`)}
-  ${P('risk', `${s.warn.length ? warnBox(s.warn) : usd ? '' : '<div class="alert"><b class="good">沒有警示</b><span>交易所目前沒有把這檔列入注意或處置。</span></div>'}
+  ${P('risk', `${warnBox(s.warn)}${a ? riskCard() : ''}
     <h2>接下來大跌的機率</h2><div class="card">${probs(s.fc, '用這檔自己的歷史走勢估算，並扣掉它過去的暴漲或暴跌，換成大盤的長期漲幅，避免過度樂觀。突發消息估不到。')}</div>
-    ${a ? `<h2>平常會震多大</h2><div class="card">${say(`放 10 萬元在這檔，一天裡的起伏大約是 ${n(Math.round(a.atrPct * 10) * 100)} 元`)}${rowsTable([['平常一天會震', `約 ${n(a.atrPct, 1)}%`], ['一年的波動', `${n(a.vol)}%`], ['近半年從高點最深跌', pc(a.mdd)], ['離季線', pc(a.d60)]])}</div>` : ''}`)}
+    ${a ? '' : '<p class="mute" style="margin-top:10px">掛牌時間太短，還算不出風險分數。</p>'}`)}
   ${P('my', '<div id="my" class="stack"></div>')}`;
 
   // ── 總覽：結論與價位。記一筆或改計畫之後會重畫 ──

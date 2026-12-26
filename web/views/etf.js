@@ -3,7 +3,7 @@ import { $, $$, esc, all, load, loadK, n, px, pc, delta, go, md, store, trail } 
 import { GROUPS, AVOID, dca } from '../core/etf.js';
 import { line } from '../charts.js';
 import { stockField, bindStock } from '../lookup.js';
-import { subnav, listTable, nameCell, sortRows, turn, wideBtn, say, how, warnBox } from './parts.js';
+import { subnav, listTable, nameCell, sortRows, turn, wideBtn, say, how, warnBox, easyNote, EASY } from './parts.js';
 import { mine } from '../book.js';
 
 const yr = v => v == null ? '' : pc(v), wan = (v, u = '元') => v >= 1e4 ? `${n(v / 1e4, 1)} 萬${u}` : `${n(v)} ${u}`, yi = v => v == null ? '' : v >= 1e4 ? `${n(v / 1e4, 2)} 兆` : `${n(v, v < 0.1 ? 2 : v < 10 ? 1 : 0)} 億`;
@@ -34,7 +34,7 @@ export default async function (box, _, sub) {
 
   function table() {
     const g = GROUPS[st.g], V = sortRows(rows.filter(r => r.g === st.g), COLS, st), small = V.filter(r => r.sz != null && r.sz < 2); trail.set(V.map(r => r.id)); store.raw('etf', { g: st.g, sort: st.sort, dir: st.dir }); $$('#gs button', box).forEach(b => b.setAttribute('aria-pressed', b.dataset.g === st.g));
-    $('#tb', box).innerHTML = `${RISKY[st.g] ? warnBox([['critical', '不適合長抱', RISKY[st.g].replace('這一類不適合長抱。', '')]]) : `<p style="margin-bottom:10px">${g[1]}</p>`}${small.length ? `<p class="mute" style="margin-bottom:10px"><span class="serious">規模不到 2 億元：</span>${small.slice(0, 6).map(r => esc(r.name)).join('、')}${small.length > 6 ? `等 ${small.length} 檔` : ''}。太小的 ETF 可能被清算下市。</p>` : ''}${listTable({ head: 'ETF', first: r => nameCell(r, r.ix ? `<span class="wd ix"> ${esc(r.ix)}</span>` : ''), cols: COLS, rows: V.slice(0, show), st, href: r => go(r.id) })}${V.length > show ? `<p style="margin-top:10px"><button data-more>再看 ${Math.min(30, V.length - show)} 檔</button></p>` : ''}<small>「5 年每年賺」含配息再投入；上市不到 5 年的沒有這一欄，「最深跌」從上市開始算。</small>`;
+    $('#tb', box).innerHTML = `${RISKY[st.g] ? warnBox([['critical', '不適合長抱', RISKY[st.g].replace('這一類不適合長抱。', '')]]) : `<p style="margin-bottom:10px">${g[1]}</p>`}${small.length ? `<p class="mute" style="margin-bottom:10px"><span class="serious">規模不到 2 億元：</span>${small.slice(0, 6).map(r => esc(r.name)).join('、')}${small.length > 6 ? `等 ${small.length} 檔` : ''}。太小的 ETF 可能被清算下市。</p>` : ''}${listTable({ head: 'ETF', first: r => nameCell(r, r.ix ? `<span class="wd ix"> ${esc(r.ix)}</span>` : ''), cols: COLS, rows: V.slice(0, show), st, href: r => go(r.id), easy: EASY })}${V.length > show ? `<p class="pro" style="margin-top:10px"><button data-more>再看 ${Math.min(30, V.length - show)} 檔</button></p>` : ''}<small>「5 年每年賺」含配息再投入；上市不到 5 年的沒有這一欄，「最深跌」從上市開始算。</small>${V.length > EASY ? easyNote(`第 ${EASY + 1} 檔以後的 ETF`) : ''}`;
   }
   const pick = g => { st.g = g; show = 20; if (st.sort === 'hot' && !rows.some(r => r.g === g && r.hot)) { st.sort = 'amt'; st.dir = -1; } table(); };
   box.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset; if (k.g) { pick(k.g); if (b.closest('.kinds')) $('#ls', box).scrollIntoView({ block: 'start' }); } else if (k.sort) { turn(st, k.sort); table(); $(`[data-sort="${k.sort}"]`, box)?.focus(); } else if ('more' in k) { show += 30; table(); } });

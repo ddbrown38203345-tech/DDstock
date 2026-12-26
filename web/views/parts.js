@@ -29,6 +29,8 @@ export const warnBox = (list, names = ALERT) => list.map(([k, t, d]) => `<div cl
 export const checks = r => `<ul class="checks">${r.map(([ok, t]) => `<li><span class="${ok ? 'good' : 'serious'}" aria-hidden="true">${ok ? '✓' : '✕'}</span><span>${esc(t)}</span><span></span></li>`).join('')}</ul>`;
 export const rowsTable = rows => `<table class="rows"><tbody>${rows.map(([k, v]) => `<tr><td>${tm(k)}</td><td class="num">${v}</td></tr>`).join('')}</tbody></table>`;
 export { act };
+// 簡易版：清單只列前幾名，class="pro" 的區塊收起來。有收東西的頁面，底部都要用 easyNote 說收了什麼、怎麼看得到
+export const EASY = 10;
 export const easyNote = t => `<p class="easy row" style="margin-top:24px;gap:8px 12px"><span class="mute">簡易版收起了${t}。</span><button type="button" data-look="mode:pro">切換到專業版</button></p>`;
 
 // ── 一頁分成幾個分頁，一次只看一個 ──
@@ -62,10 +64,10 @@ export const subnav = (group, now) => `<nav class="sub" aria-label="分頁">${SU
 // cols：[[鍵, 欄名, 顯示(r), 排序值(r) 或 null, 樣式], …]。樣式：a 價格、b 漲跌、c 第二行、pro 只有專業版、x 不能排序、m 平板先收起來、l 筆電也先收起來（正在用來排序的那一欄不收）
 export const nameCell = (r, extra = '') => `<a class="nm" href="${go(r.id)}"><b>${esc(r.name)}</b> ${flags(r.w)} <small>${esc(r.id)}${r.ind ? ` <i class="ind">${esc(r.ind)}</i>` : ''}${extra}</small></a>`;
 export const isWide = () => !!store.get('wide', 0), wideBtn = () => `<button type="button" class="fullbtn" data-wide aria-pressed="${isWide()}">全部欄位</button>`;
-export function listTable({ head = '股票', first = r => nameCell(r), cols, rows, st = {}, end = null, href = null }) {
+export function listTable({ head = '股票', first = r => nameCell(r), cols, rows, st = {}, end = null, href = null, easy = 0 }) {
   const has = (c, k) => c.split(' ').includes(k), wd = (k, c) => st.sort === k ? c.split(' ').filter(x => x !== 'm' && x !== 'l').join(' ') : c, tone = ([k, , , , c = '']) => wd(k, c) + (st.sort === k && !['a', 'b', 'c'].some(x => has(c, x)) ? ' c' : '');
   const th = ([k, t, , , c = '']) => has(c, 'x') ? `<th class="${c}">${t}</th>` : `<th class="s ${wd(k, c)}" ${st.sort === k ? `aria-sort="${st.dir < 0 ? 'descending' : 'ascending'}"` : ''}><button type="button" data-sort="${k}">${t}${st.sort === k ? (st.dir < 0 ? ' ↓' : ' ↑') : ''}</button></th>`;
-  return `<div class="card scroll lst${isWide() ? ' wide' : ''}"><table><thead><tr><th>${head}</th>${cols.map(th).join('')}${end ? '<th><span class="sr">操作</span></th>' : ''}</tr></thead><tbody>${rows.map((r, i) => `<tr${href ? ` data-go="${href(r)}"` : ''}><td>${first(r, i)}</td>${cols.map(c => { const v = c[2](r); return `<td class="num ${tone(c)}${v ? '' : ' nil'}" data-l="${c[1]}">${v || '—'}</td>`; }).join('')}${end ? `<td class="z">${end(r, i)}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
+  return `<div class="card scroll lst${isWide() ? ' wide' : ''}"><table><thead><tr><th>${head}</th>${cols.map(th).join('')}${end ? '<th><span class="sr">操作</span></th>' : ''}</tr></thead><tbody>${rows.map((r, i) => `<tr${href ? ` data-go="${href(r)}"` : ''}${easy && i >= easy ? ' class="pro"' : ''}><td>${first(r, i)}</td>${cols.map(c => { const v = c[2](r); return `<td class="num ${tone(c)}${v ? '' : ' nil'}" data-l="${c[1]}">${v || '—'}</td>`; }).join('')}${end ? `<td class="z">${end(r, i)}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
 }
 export function sortRows(rows, cols, st) { const c = cols.find(x => x[0] === st.sort); if (!c) return rows; const f = c[3] || (r => r[c[0]]), v = r => { const x = f(r); return x == null || x === '' ? null : x; }; return [...rows].sort((a, b) => { const x = v(a), y = v(b); return x == null ? (y == null ? 0 : 1) : y == null ? -1 : (x < y ? -1 : x > y ? 1 : 0) * st.dir; }); }
 export const turn = (st, k, first = -1) => { if (st.sort === k) st.dir = -st.dir; else { st.sort = k; st.dir = first; } };

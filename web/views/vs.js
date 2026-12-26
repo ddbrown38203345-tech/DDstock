@@ -8,7 +8,7 @@ import { GROUPS } from '../core/etf.js';
 import { addDays } from '../core/dates.js';
 import { line } from '../charts.js';
 import { stockField, bindStock } from '../lookup.js';
-import { subnav, say, how, tm } from './parts.js';
+import { subnav, say, how, tm, easyNote } from './parts.js';
 import { mine } from '../book.js';
 
 const MAX = 4, SPAN = [['3 個月', 91], ['半年', 182], ['1 年', 365], ['3 年', 1096], ['5 年', 1826]], big = v => v == null ? null : v >= 1e4 ? `${n(v / 1e4, v >= 1e5 ? 1 : 2)} 兆` : `${n(v, v < 10 ? 1 : 0)} 億`, p1 = (v, d = 1) => v == null ? null : `${n(v, d)}%`, bank = r => r.ind === '金融保險業';
@@ -22,6 +22,7 @@ const TABLE = [
   ['震得大不大', [['平常一天震', r => r.atr, r => p1(r.atr), -1], ['半年最深跌', r => r.mdd, r => pc(r.mdd, 0), 1], ['離季線', r => r.d60, r => pc(r.d60, 0), 0]]],
   ['大小', [['規模或市值', r => r.cap ?? r.e?.sz, r => big(r.cap ?? r.e?.sz), 0], ['一天成交', r => r.amt, r => big(r.amt), 0]]],
 ];
+const MORE = new Set(['誰在買（單位：億元）', '震得大不大', '大小']); // 簡易版先收起來的
 const TERM = { 建議: '個股燈號', 風險分數: '風險分數', 淨值比: '股價淨值比', 營收成長: '月營收年增', ROE: 'ROE（股東權益報酬率）', 平常一天震: 'ATR（日常震幅）', 半年最深跌: '最深跌幅', '5 年每年賺': '', 最深跌: '最深跌幅', '外資 5 日': '外資', '投信 5 日': '投信' };
 
 export default async function (box, _, sub) {
@@ -43,7 +44,7 @@ export default async function (box, _, sub) {
     out.innerHTML = `<section class="card" style="margin-top:14px">${say(head)}<p id="s1"></p></section>
     <h2>漲跌放在一起看</h2><section class="card"><div class="chips sm" id="sp" role="group" aria-label="看多久">${SPAN.map(([t, d]) => `<button type="button" data-d="${d}" aria-pressed="${d === span}">${t}</button>`).join('')}</div><div id="lg" class="vsl"></div><div id="cv" style="min-height:230px"></div>${how('全部從同一天、同一個起點 0% 開始算，配息都算再投入。線在 0 以上就是賺，越高漲越多。')}</section>
     <h2>一項一項比</h2><section class="card"><table class="cmp"><thead><tr><td></td>${R.map((r, i) => `<th scope="col"><a href="${go(r.id)}"><i class="dot" style="background:var(--c${i + 1})"></i>${esc(r.name)}</a><small>${r.id}</small><b class="num">${px(r.c)}</b>${r.chg == null ? '' : `<small class="num ${cls(r.chg)}">${pc(r.chg, 2)}</small>`}</th>`).join('')}</tr></thead>
-    ${TABLE.map(([g, rows]) => { const L = rows.filter(row => R.some(r => { const v = row[1](r); return v != null && v !== ''; })); return L.length ? `<tbody><tr class="g"><th scope="colgroup" colspan="${R.length + 1}">${g}</th></tr>${L.map(row => { const w = best(R.map(row[1]), row[3]); return `<tr><th scope="row">${tm(row[0], TERM[row[0]])}</th>${R.map((r, i) => cell(row, r, w[i])).join('')}</tr>`; }).join('')}</tbody>` : ''; }).join('')}</table><p class="mute" style="margin-top:10px"><span class="win" style="padding:1px 8px">有底色</span> 是那一項比較好的。數字好看不代表會漲，便宜也可能是大家不看好；銀行和保險不比毛利率和負債比。</p></section>`;
+    ${TABLE.map(([g, rows]) => { const L = rows.filter(row => R.some(r => { const v = row[1](r); return v != null && v !== ''; })); return L.length ? `<tbody${MORE.has(g) ? ' class="pro"' : ''}><tr class="g"><th scope="colgroup" colspan="${R.length + 1}">${g}</th></tr>${L.map(row => { const w = best(R.map(row[1]), row[3]); return `<tr><th scope="row">${tm(row[0], TERM[row[0]])}</th>${R.map((r, i) => cell(row, r, w[i])).join('')}</tr>`; }).join('')}</tbody>` : ''; }).join('')}</table><p class="mute" style="margin-top:10px"><span class="win" style="padding:1px 8px">有底色</span> 是那一項比較好的。數字好看不代表會漲，便宜也可能是大家不看好；銀行和保險不比毛利率和負債比。</p></section>${easyNote('法人買賣、震得大不大和規模這幾項')}`;
     const K = await Promise.all(ids.map(id => loadK(fileOf(id)).then(k => ({ id, bars: adjust(k.bars, k.factor) })).catch(() => null))); if (dead || me !== seq) return; const have = K.filter(Boolean), lost = ids.filter((_, i) => !K[i]);
     const chart = () => {
       const A = have.length ? align(have, addDays(have[0].bars.at(-1)[0], -span)) : null, el = $('#cv', box), lg = $('#lg', box); if (!A) { el.innerHTML = '<p class="mute">這份快照沒有收這幾檔的歷史股價。</p>'; return; }

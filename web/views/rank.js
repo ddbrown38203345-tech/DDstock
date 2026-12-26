@@ -1,7 +1,7 @@
 // 排行：今天誰漲最多、量最大、法人買最多。每個榜都附「上榜之後通常怎樣」，提醒不要看到就追
 import { $, esc, load, n, md, px, pc, delta, money, go, act, trail, store, chipWord } from '../util.js';
 import { qualify, rowFund } from '../core/stock.js';
-import { subnav, nameCell, listTable, wideBtn, strips } from './parts.js';
+import { subnav, nameCell, listTable, wideBtn, strips, easyNote, EASY } from './parts.js';
 
 const yi = v => `${money(v)} 億`, pos = v => v > 0 ? v : null, neg = v => v < 0 ? -v : null, amt = ['成交值', r => `${n(r.amt, r.amt < 10 ? 1 : 0)} 億`];
 // [代號, 名稱, 排序值（大的在前，null 不上榜）, [欄名, 顯示], 一句說明, 成績單的榜]
@@ -31,7 +31,7 @@ export default async function (box, _, sub) {
     $('#rk', box).innerHTML = `<div class="chips slide" role="group" aria-label="榜的種類" style="margin-top:12px">${RANKS.map(([t, l]) => `<button data-g="${l[0][0]}" aria-pressed="${t === g}">${t}</button>`).join('')}</div><div class="chips slide sm" role="group" aria-label="${g}" style="margin-top:8px">${RANKS.find(x => x[0] === g)[1].filter(x => !st.etf || !STOCK.has(x[0])).map(x => `<button data-k="${x[0]}" aria-pressed="${x[0] === st.k}">${x[1]}</button>`).join('')}</div>`;
     for (const b of $('#ty', box).children) b.setAttribute('aria-pressed', +b.dataset.e === st.etf); $('#okl', box).hidden = !!st.etf; $('#ok', box).checked = !!st.ok;
     const cols = [['c', '收盤', r => px(r.c), null, 'a x'], ['chg', '漲跌', r => delta(r.chg), null, 'b x'], ['v', head, cell, null, 'c x'], ['act', '燈號', r => act(r.act), null, 'c x'], ['cv', '籌碼', r => chipWord(r.cv), null, 'pro x']];
-    $('#out', box).innerHTML = `<div class="duo"><div>${v.length ? listTable({ head: esc(name), first: (r, i) => `<span class="rkn"><i class="num">${i + 1}</i>${nameCell(r)}</span>`, cols, rows: v.slice(0, count), href: r => go(r.id) }) : '<p class="card">沒有符合的。</p>'}${v.length > count ? `<p style="margin-top:10px"><button data-more="1">再看 30 檔（共 ${n(v.length)} 檔）</button></p>` : ''}${part ? `<small>個股法人資料目前涵蓋 ${n(m.instN)}／${n(m.total)} 檔，其餘分批補齊。</small>` : ''}</div><div class="side"><section class="card"><p>${st.etf && st.k === 'yd' ? ETF_YD : tip}${g === '法人' ? '「籌碼」是外資加投信的合計，兩邊相反的時候會和這個榜不同。' : ''}</p>${st.etf ? '' : after(key, L, innerWidth > 1000)}</section></div></div>`; strips(box);
+    $('#out', box).innerHTML = `<div class="duo"><div>${v.length ? listTable({ head: esc(name), first: (r, i) => `<span class="rkn"><i class="num">${i + 1}</i>${nameCell(r)}</span>`, cols, rows: v.slice(0, count), href: r => go(r.id), easy: EASY }) : '<p class="card">沒有符合的。</p>'}${v.length > count ? `<p class="pro" style="margin-top:10px"><button data-more="1">再看 30 檔（共 ${n(v.length)} 檔）</button></p>` : ''}${part ? `<small>個股法人資料目前涵蓋 ${n(m.instN)}／${n(m.total)} 檔，其餘分批補齊。</small>` : ''}${v.length > EASY ? easyNote(`第 ${EASY + 1} 名以後的股票`) : ''}</div><div class="side"><section class="card"><p>${st.etf && st.k === 'yd' ? ETF_YD : tip}${g === '法人' ? '「籌碼」是外資加投信的合計，兩邊相反的時候會和這個榜不同。' : ''}</p>${st.etf ? '' : after(key, L, innerWidth > 1000)}</section></div></div>`; strips(box);
   }
   box.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset; if (d.g || d.k) { st.k = d.g || d.k; count = 30; draw(); $(`#rk [data-${d.g ? 'g' : 'k'}="${st.k}"]`, box)?.focus({ preventScroll: true }); } else if (d.e) { st.etf = +d.e; count = 30; draw(); } else if (d.more) { count += 30; draw(); } });
   $('#ok', box).onchange = e => { st.ok = e.target.checked ? 1 : 0; count = 30; draw(); }; draw();
