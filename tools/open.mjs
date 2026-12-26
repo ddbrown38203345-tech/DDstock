@@ -17,7 +17,10 @@ try {
     });
     const verify = async () => {
       assert.deepEqual(errors, []);
-      assert.doesNotMatch(await p.locator('#view').innerText(), /NaN|undefined|Infinity|<br\s*\/?>/i);
+      const text = await p.locator('#view').innerText();
+      assert.doesNotMatch(text, /NaN|undefined|Infinity/);
+      // HTML 標記不分大小寫，數值要區分，以免誤判 Finance 中的 nan。
+      assert.doesNotMatch(text, /<(?:br|small|b|span)\b[^>]*>/i);
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), size + ' ' + p.url());
     };
     const page = async hash => {
