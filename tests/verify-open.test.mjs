@@ -30,6 +30,39 @@ test('來源日期、快取狀態和重複來源。當沖適用日可晚於收�
   bad(check({ stocks, market: { sources: [{ ...item, asOf: d }] } }));
 });
 
+test('用各表取得日檢查統計日，只有上市當沖可預告最多 21 天，無日期表須同日', () => {
+  const source = { id: 'chips-sale', asOf: d, state: 'stored', checked: '2026-12-23T16:00:00Z' };
+  const from = changes => check({ market: { sources: [{ ...source, ...changes }] } });
+  ok(from({})); ok(from({ checked: d + 'T00:00:00+08:00' }));
+  bad(from({ checked: '2026-12-23T15:59:59Z' }));
+  bad(from({ checked: '2026-12-27T16:00Z' }));
+  ok(from({ id: 'chips-day-tw', asOf: '2027-01-14' }));
+  bad(from({ id: 'chips-day-tw', asOf: '2027-01-15' }));
+  ok(from({ checked: null, legacyAt: 0 }));
+  bad(from({ checked: null })); bad(from({ checked: null, legacyAt: 1 }));
+  bad(from({ checked: null, legacyAt: 0, state: 'fresh' }));
+  const industry = { asOf: d, undated: true, rows: [['電子', 1, 25, 250, 1000]] };
+  const report = changes => check({ market: { activity: true, sources: [{ ...source, id: 'market-industry', ...changes }] }, activity: { industry } });
+  ok(report({})); bad(report({ checked })); bad(report({ checked: null, legacyAt: 0 }));
+});
+
+test('SEC 申報日可以在期末之後，不能晚於上次取得申報的日期', () => {
+  const r = { start: '2026-07-01', end: q, kind: 'q', form: '10-Q', filed: month, val: 123456, accn: '0000320193-26-012345' };
+  const stocks = new Map([['s/US_AAPL', { id: 'AAPL', us: true, statements: { asOf: q, rows: [r] } }]]);
+  const filing = checked => check({ market: { sources: [{ id: 'sec-AAPL', asOf: q, state: 'stale', checked }] }, stocks });
+  ok(filing('2026-11-29T16:00:00Z'));
+  bad(filing('2026-11-29T15:59:59Z'));
+});
+
+test('ETF 規模日與除息日即使同月，也不能晚於來源的資料日。發放日可預告', () => {
+  const sizeDay = '2026-11-27', dividends = [{ ex: sizeDay, pay: '2027-01-12', ccy: 'TWD', amount: 1 }];
+  for (const [id, monthly] of [['etf-size', { sizeDay, size: 123 }], ['etf-div', { dividends }]]) {
+    const report = asOf => check({ market: { sources: [{ id, asOf, state: 'stored', checked: asOf + 'T00:00:00Z' }] }, etfs: [{ id: '0050', monthly }] });
+    ok(report(month));
+    bad(report('2026-11-26'));
+  }
+});
+
 test('公司和同業各用自己的報表日期，負營收、負債超過資產及零質押合法', () => {
   const ym = '2026-11', period = '2026-Q3', market = '上櫃', group = { market, industry: '半導體業', count: 5 };
   const item = {

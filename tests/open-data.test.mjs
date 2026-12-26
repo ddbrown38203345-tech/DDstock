@@ -128,3 +128,36 @@ test('美國財年只比較單季對單季、全年對全年，允許 53 週，�
   assert.equal(moneyGap(['2026-12-31', null, -2.5, 0]), -2.5);
   assert.equal(moneyGap(['2026-12-31', 3, null, 1]), null);
 });
+test('缺列或格式錯誤的月報、經濟統計及美股申報，僅停用單一來源', async () => {
+  const period = '2026-11-30', today = Date.parse('2026-12-24T04:00Z');
+  const record = { start: '2026-07-01', end: '2026-09-30', filed: '2026-10-24', val: 100, accn: '0001045810-26-000001', form: '10-Q', kind: 'q' };
+  const cache = {
+    'etf-fee': { asOf: period, rows: { '00000001': 0 } },
+    'etf-custody': { asOf: period, rows: { '0050': { custody: 90, change: -10, changePct: -10, holders: 10, base: 12 } } },
+    'etf-size': { asOf: period, rows: { '00000001': { isin: 'TW0000050004', sizeDay: period, size: 100 } } },
+    'etf-div': { asOf: period, rows: { '00000001/2026-11-03/TWD': { ex: '2026-11-03', ccy: 'TWD', amount: 1, pay: '2026-12-01' } } },
+    'tw-money': { asOf: period, rows: [[period, 0, -1, 2]] },
+    'tw-gdp': { asOf: record.end, rows: [[record.end, 1, 3500, 31]] },
+    ...Object.fromEntries(['NVDA', 'MSFT', 'AAPL'].map(id => ['sec-' + id, { asOf: record.end, rows: [record] }])),
+  };
+  const get = async data => collectOpen({ etf: { ids: { rows: { '0050': '00000001' } } } }, {
+    offline: true, now: today, write: () => assert.fail(), read: k => ({ at: today, data: data[k.slice(5)] }),
+  });
+  const good = await get(cache);
+  assert.equal(good.status.filter(s => s.state === 'stored').length, 9);
+  assert.equal(good.funds['0050'].holdersChange, -2);
+  assert.equal(good.funds['0050'].fee, 0);
+  assert.equal(good.funds['0050'].dividends[0].pay, '2026-12-01');
+  const bad = {
+    'etf-size': { '00000001': { isin: 50, sizeDay: period, size: 123 } },
+    'etf-fee': { '00000001': 111 }, 'etf-custody': { '0050': null },
+    'etf-div': { '00000001/2026-11-03/TWD': { ex: '2026-11-04', amount: -1, ccy: 'TWD' } },
+    'tw-money': [[period, 1, 2, '']], 'tw-gdp': [[record.end, 1, -3500, 31]],
+    'sec-NVDA': [{ ...record, filed: '2026-12-25' }], 'sec-AAPL': [null], 'sec-MSFT': [{ ...record, val: -1 }],
+  };
+  for (const [id, rows] of Object.entries(bad)) {
+    const out = await get({ ...cache, [id]: { ...cache[id], rows } });
+    assert.equal(out.status.find(s => s.id === id).state, 'empty', id);
+    assert.equal(out.status.filter(s => s.state === 'stored').length, 8, id);
+  }
+});

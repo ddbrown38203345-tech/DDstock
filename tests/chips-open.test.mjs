@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { marginSnapshot } from '../web/core/open.js';
 import { calendar } from '../lib/calendar.mjs';
+import { openCache } from '../lib/open-cache.mjs';
 import { verifyOpen } from '../lib/verify-open.mjs';
 import { parseMargin, parseExDiv, parseActiveBrokers, parseHalts, parseHoldingsByWeek } from '../lib/providers.mjs';
 import { chipsOpen, parseChipOpen, marginDay, dailyMargin } from '../lib/chips-open.mjs';
@@ -167,4 +168,118 @@ test('同日調整只採上櫃明確日期，融券漏值保留原紀錄，上�
   assert.equal(next({ ...row, market: '上市' }, cached), null);
   assert.equal(next(row, [date, 11, 3]), null);
   assert.equal(next(row, ['2026-12-25', 20, 3]), null);
+});
+
+const chipTable = (row, extra = {}) => ({ asOf: date, rows: { 1815: row, ...extra } });
+const sale = { marginLots: 0, marginAmount: 0, borrowedLots: 2, borrowedAmount: 45000 };
+const usage = { rank: 20, pct: 0 };
+const fee = { asOf: date, shares: 1000, low: 0.1, weighted: 0.15, high: 0.2 };
+async function cachedChips(tables, updates, recent = []) {
+  const now = Date.parse(date), status = [], written = [], warnings = [];
+  const use = openCache({
+    now, status, warnings, offline: !updates,
+    read: async key => {
+      const kind = key.slice('open/chips-'.length);
+      return { at: now - (recent.includes(kind) ? 1 : 7) * 3600e3, data: tables[kind] };
+    },
+    write: async key => written.push(key),
+  });
+  const rows = await chipsOpen((key, hours, load, check) => use(key, hours, async () => updates?.[key.slice('chips-'.length)], check));
+  const states = Object.fromEntries(status.map(s => [s.id.slice('chips-'.length), s.state]));
+  return { rows, states, written, warnings };
+}
+
+test('籌碼快取壞一表只略過該表，其他來源保留各自日期、空註記和零值', async () => {
+  const { rows, states, written } = await cachedChips({
+    sale: chipTable(sale, { 9991: null }), usage: chipTable(usage), short: chipTable({ shares: 0, change: -1000 }),
+    foreign: chipTable({ shares: 0, pct: 0 }), brokers: parseActiveBrokers(sample),
+    'day-tw': { ...chipTable({ market: '上市', mark: '' }), asOf: '2026-12-28' },
+    'day-otc': chipTable({ market: '上櫃', mark: '＊' }),
+    adjust: chipTable({ items: [{ start: date, resume: null, why: '' }] }),
+    fee: chipTable(fee, { 9991: { ...fee, asOf: '2026-12-01' } }),
+  });
+  assert.equal(states.sale, 'empty');
+  assert.equal(Object.values(states).filter(v => v === 'stored').length, 8);
+  assert.equal(rows['1815'].sale, undefined); assert.equal(rows['1815'].usage.pct, 0);
+  assert.equal(rows['1815'].otherDay.asOf, '2026-12-28'); assert.equal(rows['1815'].otherDay.mark, '');
+  assert.deepEqual(Object.keys(rows['9991']), ['fee']); assert.equal(rows['9991'].fee.asOf, '2026-12-01');
+  assert.deepEqual(written, []);
+});
+
+test('籌碼快取拒收錯市場、無效日期、缺欄、錯單位及矛盾數值', async () => {
+  const b = parseActiveBrokers(sample).rows['1815'];
+  for (const [kind, table] of [
+    ['sale', chipTable({ ...sale, borrowedAmount: 0 })], ['sale', chipTable({ ...sale, borrowedLots: 0.5 })],
+    ['sale', chipTable({ ...sale, marginAmount: null })], ['sale', chipTable({ ...sale, asOf: '2026-12-23' })],
+    ['usage', chipTable({ rank: 1, pct: 122 })], ['usage', chipTable({ rank: 21, pct: 10 })],
+    ['short', chipTable({ shares: 1, change: 2 })], ['short', chipTable({ shares: 5, change: '1' })],
+    ['foreign', chipTable({})], ['foreign', chipTable({ shares: 1, pct: '10%' })],
+    ['day-otc', chipTable({ market: '上市', mark: '' })], ['day-tw', chipTable({ market: '上市' })],
+    ['adjust', chipTable({ items: [{ start: '2026-02-30' }] })], ['adjust', chipTable({ items: [{ start: date, resume: '2026-12-01' }] })],
+    ['fee', chipTable({ ...fee, asOf: null })], ['fee', chipTable({ ...fee, asOf: '2026-12-25' })],
+    ['fee', chipTable({ ...fee, asOf: '2026-12-23' })], ['fee', chipTable({ ...fee, low: 0, weighted: -0.000001 })],
+    ['fee', chipTable({ ...fee, weighted: 0.3 })], ['fee', chipTable({ ...fee, shares: 0 })],
+    ['brokers', chipTable(b, { 9991: b })], ['brokers', chipTable({ ...b, buy: b.buy.toReversed() })],
+    ['brokers', chipTable({ ...b, sell: [['甲', 12], ['甲', 2]] })],
+    ['usage', chipTable(usage, { invalid: usage })], ['usage', { asOf: date, rows: [usage] }],
+  ]) {
+    const { states, rows } = await cachedChips({ [kind]: table });
+    assert.equal(states[kind], 'empty', kind); assert.deepEqual(rows, {});
+  }
+});
+
+test('籌碼更新遇到壞新表沿用上期，壞舊表可修復，其他來源正常換日', async () => {
+  const old = { sale: chipTable(sale), usage: chipTable({ ...usage, pct: 122 }), foreign: chipTable({ shares: 12, pct: 2 }) };
+  for (const table of Object.values(old)) table.asOf = '2026-12-23';
+  const { rows, states, written, warnings } = await cachedChips(old, {
+    sale: chipTable({ ...sale, borrowedLots: null }), usage: chipTable(usage), foreign: chipTable({ shares: 15, pct: 2.5 }),
+  }, ['usage']);
+  assert.equal(states.sale, 'stale'); assert.equal(states.usage, 'fresh'); assert.equal(states.foreign, 'fresh');
+  assert.deepEqual(rows['1815'].sale, { ...sale, asOf: '2026-12-23' });
+  assert.deepEqual(rows['1815'].usage, { ...usage, asOf: date }); assert.equal(rows['1815'].foreign.shares, 15);
+  assert.deepEqual(written.sort(), ['open/chips-foreign', 'open/chips-usage']);
+  assert.ok(warnings.some(w => w.name === 'open/chips-sale' && w.stale));
+});
+
+const notice = { ...stock, SecuritiesCompanyCode: '00999B', ShortSaleSuspensionStartDate: '1151228', ShortSaleSuspensionEndDate: '1160104', Reason: '股東會' };
+const period = ['00999B', '2026-12-28', '2027-01-04', '股東會', date];
+const legacy = ['9991', '2026-12-23', '2026-12-25', '除息'];
+const broken = [null, '錯誤', [], period.with(1, '2027-02-30'), period.with(2, '2026-12-26'), period.with(4, '2026-02-29'), period.with(4, null), period.with(4, '9999-12-31')];
+
+test('20198 不把 2 月 30 日、顛倒的起迄日或錯誤資料日送進行事曆，保留跨年預告和閏日', () => {
+  const tw = { Code: '9991', StartDate: '1170229', EndDate: '1170229', Reason: '除息' };
+  const rows = parseHalts([tw, { ...tw, EndDate: '1170230' }], [notice,
+    { ...notice, ShortSaleSuspensionStartDate: '1160230', ShortSaleSuspensionEndDate: '1160307' },
+    { ...notice, ShortSaleSuspensionEndDate: '1151227' }, { ...notice, Date: '1150229' }, { ...notice, Date: '' }, { ...notice, Date: '1151225' },
+  ], date);
+  assert.deepEqual(rows, [['9991', '2028-02-29', '2028-02-29', '除息'], period]);
+});
+
+test('停券合表和分市場快取有壞列仍保留有效列。舊四欄只列行事曆，個股不補猜資料日', async () => {
+  const { halts } = await import('../lib/providers.mjs');
+  const raw = { halts: [...broken, legacy, period] };
+  const events = calendar({ last: date, raw, name: v => v }).events.filter(r => r[1] === 'halt');
+  assert.deepEqual(events.map(r => [r[2], r[0], r[4]]), [['9991', date, '2026-12-25'], ['00999B', '2026-12-28', '2027-01-04']]);
+  const chips = await chipsOpen(async () => null, raw);
+  assert.deepEqual(chips, { '00999B': { halt: { asOf: date, items: [{ start: period[1], end: period[2], why: period[3] }] } } });
+  assert.deepEqual(await halts(async () => null, { old: raw.halts }), [legacy, period]);
+  const cached = async key => key === 'halts/tw' ? broken : [null, period];
+  assert.deepEqual(await halts(cached, { old: raw.halts, market: { 9991: '上市' } }), [legacy, period]);
+  assert.deepEqual(await halts(async () => ({}), { old: {} }), []);
+});
+
+test('停券新回應整份格式錯誤時不寫壞快取，空名單可清除舊預告，另一市場照常更新', async () => {
+  const { halts } = await import('../lib/providers.mjs');
+  const tw = [{ Code: '9991', StartDate: '1151228', EndDate: '1160104', Reason: '更新' }];
+  for (const response of [[null], {}, [{ ...notice, Date: '' }], [{ ...notice, Date: '99991231' }],
+    [{ ...notice, ShortSaleSuspensionStartDate: '1160230', ShortSaleSuspensionEndDate: '1160307' }], [], [notice]]) {
+    const writes = [], use = async (key, hours, load) => {
+      try { const next = await load(); writes.push(key); return next; } catch { return null; }
+    };
+    const old = period.with(3, '原公告');
+    const rows = await halts(use, { old: [legacy, old], market: { 9991: '上市' }, json: async url => url.endsWith('BFI84U') ? tw : response });
+    const accepted = response.length === 0 || response[0] === notice;
+    assert.deepEqual(writes.sort(), accepted ? ['halts/otc', 'halts/tw'] : ['halts/tw']);
+    assert.deepEqual(rows, [['9991', '2026-12-28', '2027-01-04', '更新'], ...(!accepted ? [old] : response.length ? [period] : [])]);
+  }
 });

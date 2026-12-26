@@ -64,3 +64,44 @@ test('新資料沒通過來源檢查或檢查出錯，保留通過檢查的前�
     }
   }
 });
+
+test('逐表用完成時間核對資料日與六小時期限，跨台北午夜後不會沿用起始時間', async () => {
+  let t = Date.parse('2026-12-24T15:59:59Z');
+  const { use, mem, status } = setup(null, { now: () => t }), times = [];
+  const data = { ...old, asOf: '2026-12-25' };
+  const check = (_, at) => { times.push(at); return true; };
+  const first = await use('chips-foreign', 6, async () => { t += 2000; return data; }, check);
+  const done = t;
+  assert.equal(first, data);
+  assert.equal(mem.get('open/chips-foreign').at, done);
+  await use('chips-short', 6, async () => { t += 5000; return data; });
+  assert.deepEqual(status.map(s => s.checked), ['2026-12-24T16:00:01.000Z', '2026-12-24T16:00:06.000Z']);
+  let calls = 0;
+  const fail = async () => { calls++; throw new Error('中斷'); };
+  t = done + 6 * 3600e3 - 1;
+  assert.equal(await use('chips-foreign', 6, fail, check), data);
+  assert.equal(calls, 0);
+  t++;
+  assert.equal(await use('chips-foreign', 6, fail, check), data);
+  assert.equal(calls, 1);
+  assert.deepEqual(times, [done, done, done]);
+  assert.deepEqual(status.slice(2).map(s => [s.state, s.checked]), [['stored', status[0].checked], ['stale', status[0].checked]]);
+});
+
+test('不採用取得時尚未發生的統計。時間為零的舊表不冒用 1970 年', async () => {
+  const broken = { at: Date.parse('2026-12-21T15:59:59Z'), data: old };
+  const offline = setup(broken, { offline: true }), live = setup(broken);
+  assert.equal(await offline.use('etf-size', 24, null), null);
+  assert.equal(await live.use('etf-size', 24, async prev => { assert.equal(prev, null); return old; }), old);
+  assert.equal(live.status[0].state, 'fresh');
+  const legacy = setup({ at: 0, data: old }, { offline: true });
+  assert.equal(await legacy.use('etf-size', 24, null), old);
+  assert.deepEqual(legacy.status[0], { id: 'etf-size', state: 'stored', asOf: old.asOf, checked: null, legacyAt: 0 });
+  const fallback = setup({ at: 0, data: old });
+  assert.equal(await fallback.use('etf-size', 24, async () => null), old);
+  assert.deepEqual(fallback.status[0], { ...legacy.status[0], state: 'stale' });
+  assert.equal(fallback.warnings[0].stale, '先前資料（無取得時間）');
+  const zero = setup(null, { now: 0 });
+  assert.equal(await zero.use('etf-size', 24, async () => ({ ...old, asOf: '1970-01-01' })), null);
+  assert.equal(zero.mem.size, 0);
+});

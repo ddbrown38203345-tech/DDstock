@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { activityOpen, parseActivity, validActivity } from '../lib/activity-open.mjs';
+import { openCache } from '../lib/open-cache.mjs';
 import { parseChipOpen } from '../lib/chips-open.mjs';
 import { chipFor } from '../lib/open-data.mjs';
 import { verifyOpen } from '../lib/verify-open.mjs';
@@ -109,6 +110,28 @@ test('有市場來源就要有對應的表和顯示標記，未取得的來源�
   assert.ok(check([source], undefined).length);
   assert.deepEqual(verifyOpen({ market: { sources: [{ id: 'market-ownership', state: 'empty' }] }, now }), []);
   assert.deepEqual(verifyOpen({ market: {}, now }), []);
+});
+
+test('兩份無統計日的表取得時跨台北午夜，日期跟各自成功的時間一致', async () => {
+  const mem = new Map(), status = [];
+  let t = Date.parse('2026-12-24T15:59:57Z');
+  const db = { read: async key => mem.get(key), write: async (key, value) => mem.set(key, value) };
+  const use = openCache({ ...db, now: () => t, status });
+  const selected = (id, ...args) => ['market-ownership', 'market-industry'].includes(id) ? use(id, ...args) : null;
+  const json = async url => { t += 2000; return url.endsWith('sort_20') ? [fund] : [group]; };
+  const activity = await activityOpen(selected, () => t, json);
+  assert.equal(activity.ownership.asOf, day);
+  assert.equal(activity.industry.asOf, collected);
+  assert.deepEqual(status.map(s => s.checked), ['2026-12-24T15:59:59.000Z', '2026-12-24T16:00:01.000Z']);
+  assert.deepEqual(verifyOpen({ market: { activity: true, sources: status }, activity, now }), []);
+  const offline = openCache({ ...db, offline: true, now });
+  assert.deepEqual(await activityOpen(offline, now, json), activity);
+  for (const at of [0, Date.parse('2026-12-25T01:00:00Z')]) {
+    mem.get('open/market-ownership').at = at;
+    assert.deepEqual(await activityOpen(offline, now, json), { industry: activity.industry });
+  }
+  const fixed = await activityOpen((id, _, load) => id === 'market-ownership' ? load() : null, now, json);
+  assert.equal(fixed.ownership.asOf, '2026-12-26');
 });
 
 const stock = { Date: '1151224', SecuritiesCompanyCode: '00999B' };

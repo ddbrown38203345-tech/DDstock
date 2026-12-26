@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { etfList, etfOpen } from '../lib/etf-open.mjs';
+import { compose } from '../lib/compose.mjs';
+import { rng, walk, weekdaysBack } from '../lib/demo.mjs';
+import { verifyOpen } from '../lib/verify-open.mjs';
 import { openCsv } from '../lib/open-csv.mjs';
 
 // 只用自訂的測試資料，不會送出請求。
@@ -84,4 +87,21 @@ test('ETF 月報跳脫顯示文字，標示期間、幣別與授權，空值不�
     const injected = etfNotes({ dividends: [{ ex: '<svg>', ccy: '<b>', amount: 1, pay: '<img>' }] });
     assert.doesNotMatch(injected, /<svg>|<img>/); assert.match(injected, /&lt;b&gt;/);
   } finally { delete globalThis.document; }
+});
+
+test('ETF 市價估算依該檔報價日，不能誤標大盤日期或最後一根 K 線的日期', () => {
+  const id = '0050', days = weekdaysBack('2026-12-24', 266), bars = days.slice(-42, -2).map(d => [d, 99, 100, 99, 100, 1e5]);
+  const raw = {
+    list: [], ids: [id], core: new Set([id]), twii: walk(rng(2), days, 20000, 0.01),
+    quotes: { [id]: { c: 120, name: '示意台灣50', chg: 1, amt: 1e9, date: '2026-12-23', mk: '上市' } },
+    etf: { at: '2026-12-25', rows: { [id]: ['國內成分證券', '臺灣50指數', 1e8, '2003-06-30'] } },
+    val: {}, eps: {}, rev: {}, flags: {}, feed: {},
+    bar: () => ({ bars, factor: bars.map(() => 1), adj: bars.map(x => x[4]), div: [] }), chip: () => ({}), finHist: () => ({}),
+  };
+  const files = {}, out = compose(raw, (k, v) => { files[k] = v; }), row = out.etf.rows[0];
+  assert.equal(out.etf.asOf, '2026-12-24'); assert.equal(files['s/0050'].asOf, '2026-12-22');
+  assert.equal(row.priceDay, '2026-12-23'); assert.equal(row.sz, 120);
+  const check = priceDay => verifyOpen({ etfs: [{ ...row, priceDay }], now: Date.parse('2026-12-27T00:00Z') });
+  assert.deepEqual(check(row.priceDay), []); assert.deepEqual(check(null), []);
+  assert.match(check('2026-12-28').join(), /ETF 行情日/);
 });
