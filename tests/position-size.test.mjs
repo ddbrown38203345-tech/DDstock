@@ -97,3 +97,12 @@ test('明填比例費率的舊試算保留原假設，指定帳本費用時以�
   assert.equal(positionSize({ ...rates, fees: { min: 20 } }).shares, 11);
   assert.equal(positionSize({ ...rates, id: '2330' }).shares, 11);
 });
+
+test('加碼前先扣掉帳上同檔市值，大盤上限另扣全部持股', () => {
+  const trade = { ...order, riskPct: 3, maxPct: 20, exposureMax: 30, invested: 1800 };
+  assert.equal(positionSize({ ...trade, investedHere: 1800 }).shares, 2);
+  assert.equal(positionSize({ ...trade, investedHere: 0 }).shares, 12);
+  assert.equal(positionSize({ ...trade, investedHere: 1901, invested: 1901 }).shares, 0);
+  assert.equal(positionSize({ ...trade, investedHere: 800, invested: 2900 }).shares, 1);
+  assert.equal(positionSize({ ...trade, investedHere: 3000, invested: 3000 }).shares, 0);
+});

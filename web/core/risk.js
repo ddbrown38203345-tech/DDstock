@@ -38,7 +38,7 @@ export function affordable(cash, entry, trade, want = Number.MAX_SAFE_INTEGER) {
 
 // 單檔與大盤水位按市值；風險額度按一買一賣的價差與費稅。美股先把資金與持股換成美元。
 export function positionSize(trade) {
-  const { capital, riskPct = 1, entry, stop, maxPct = 20, exposureMax = 100, invested = 0 } = trade;
+  const { capital, riskPct = 1, entry, stop, maxPct = 20, exposureMax = 100, invested = 0, investedHere = 0 } = trade;
   if (![capital, entry, stop].every(v => Number.isFinite(v) && v > 0)) return { ok: false, reason: '請填入資金、買進價與停損價（選了股票會自動帶入）' };
   if (stop >= entry) return { ok: false, reason: '停損價要低於買進價' };
   // 只有明訂純比例費率的舊呼叫沿用該假設。畫面傳入代號、日期和帳本設定，逐筆計費。
@@ -47,7 +47,7 @@ export function positionSize(trade) {
   const lossOf = ratesOnly ? q => q * (entry - stop + entry * fee + stop * (fee + tax)) : q => stopLoss(q, trade);
   const budget = capital * riskPct / 100, fits = q => lossOf(q) <= budget;
   const byValue = room => { const q = Math.max(0, Math.floor(room / entry)); return amount(q + 1, entry) <= room ? q + 1 : q; };
-  const byCap = byValue(capital * maxPct / 100), byLight = byValue(capital * exposureMax / 100 - invested);
+  const byCap = byValue(capital * maxPct / 100 - investedHere), byLight = byValue(capital * exposureMax / 100 - invested);
   const shares = most(Math.min(byCap, byLight), fits), loss = lossOf(shares), value = amount(shares, entry);
   const limit = shares === byLight ? '大盤燈號的水位上限' : shares === byCap && fits(shares + 1) ? `單一個股不超過 ${maxPct}%` : `每筆最多賠 ${riskPct}%`;
   return { ok: true, shares, lots: Math.floor(shares / 1000), odd: shares % 1000, amount: value, pct: value / capital * 100, loss, lossPct: loss / capital * 100, stopPct: (stop / entry - 1) * 100, limit };
