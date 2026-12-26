@@ -12,8 +12,8 @@ export const maName = (n, unit = 'D') => unit === 'D' ? { 20: '月線', 60: '季
 
 // 顏色寫變數名稱，深色、淺色、色弱模式各有一套（styles.css）
 const A = '--l1', B = '--l2', col = (b, k) => b.map(r => r[k]);
-const signed = (name, v) => ({ name, type: 'bar', v, tone: 'sign' });
 // sn：手機上用的短名稱
+const signed = (name, v, sn = '') => ({ name, type: 'bar', v, tone: 'sign', ...(sn ? { sn } : {}) });
 const line = (name, v, color = A, sn = '') => ({ name, type: 'line', v, color, ...(sn ? { sn } : {}) });
 const add = (...a) => a[0].map((_, i) => a.every(x => x[i] == null) ? null : a.reduce((s, x) => s + (x[i] || 0), 0));
 // 籌碼：每日數列靠右對齊到日線，再依週期加總（買賣超）或取期末值（餘額）
@@ -40,7 +40,7 @@ export const PANELS = [
   { id: 'ad', name: '漲跌家數差', group: '市場', unit: 'level', how: '當天上漲家數減下跌家數。指數漲但家數差是負的，代表大多數人的股票在跌。', has: c => !!c.chip.ad, calc: c => [signed('上漲−下跌（家）', flow(c, 'ad'))] },
   { id: 'hl', name: '新高減新低家數', group: '市場', unit: 'level', how: '創一年新高的家數減創一年新低的家數。由正轉負、而且越來越負，是大盤轉弱的早期徵兆。', has: c => !!c.chip.hl, calc: c => [signed('新高−新低（家）', level(c, 'hl'))] },
   { id: 'kd', name: 'KD', group: '技術', unit: 'num', range: [0, 100], marks: [20, 80], how: '短線的冷熱。K 線（藍）由下往上穿過 D 線（橘）是黃金交叉。80 以上偏熱、20 以下偏冷；強勢股可以一直在 80 以上，不能只看它賣出。', has: c => c.bars.length > 9, calc: c => { const x = kd(col(c.bars, 2), col(c.bars, 3), col(c.bars, 4)); return [line('K', x.k), line('D', x.d, B)]; } },
-  { id: 'macd', name: 'MACD', group: '技術', unit: 'num', how: '中期動能。柱狀體翻紅代表動能轉強、翻綠代表轉弱。藍線 DIF 在橘線之上偏多。', has: c => c.bars.length > 35, calc: c => { const x = macd(col(c.bars, 4)); return [signed('柱狀體', x.hist), line('DIF', x.dif), line('訊號線', x.signal, B)]; } },
+  { id: 'macd', name: 'MACD', group: '技術', unit: 'num', how: '中期動能。柱狀體翻紅代表動能轉強、翻綠代表轉弱。藍線 DIF 在橘線之上偏多。', has: c => c.bars.length > 35, calc: c => { const x = macd(col(c.bars, 4)); return [signed('柱狀體', x.hist, '柱'), line('DIF', x.dif), line('訊號線', x.signal, B, '訊號')]; } },
   { id: 'rsi', name: 'RSI', group: '技術', unit: 'num', range: [0, 100], marks: [30, 70], how: '14 期的漲跌力道比。70 以上偏熱、30 以下偏冷。股價創新高、RSI 卻沒有，要小心動能背離。', has: c => c.bars.length > 14, calc: c => [line('RSI(14)', rsi(col(c.bars, 4)))] },
   { id: 'bias', name: '乖離率', group: '技術', unit: 'pct', how: '股價離 20 期均線多遠。離太遠容易被拉回，追高的風險比較大。', has: c => c.bars.length > 20, calc: c => [signed('離 20 期均線 %', bias(col(c.bars, 4), 20))] },
   { id: 'dmi', name: 'DMI 趨勢強度', group: '技術', unit: 'num', marks: [25], how: 'ADX（灰）看趨勢強不強：25 以上代表有明確趨勢，但不分漲跌；+DI（藍）高於 −DI（橘）是上漲趨勢。', has: c => c.bars.length > 30, calc: c => { const x = dmi(col(c.bars, 2), col(c.bars, 3), col(c.bars, 4)); return [line('+DI', x.pdi), line('−DI', x.mdi, B), line('ADX', x.adx, '--c0')]; } },

@@ -1,6 +1,6 @@
 {
   "name": "ddstock",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "private": true,
   "description": "台股看盤、選股、持股紀錄與風控。不一定賺很多，但風險控制一定做好",
   "type": "module",
@@ -14,6 +14,9 @@
     "verify": "node scripts/verify-data.mjs",
     "demo": "node scripts/build-data.mjs --demo",
     "snapshot": "node scripts/snapshot.mjs",
-    "test": "node --test \"tests/*.test.mjs\""
+    "test": "node --test \"tests/*.test.mjs\"",
+    "lint": "npx --yes eslint@10.17.0 -c tools/eslint.config.mjs .",
+    "ui": "node tools/check-ui.mjs",
+    "look": "node tools/look.mjs"
   }
 }
