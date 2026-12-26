@@ -28,4 +28,31 @@ try {
   assert.equal(await p.locator('.priority').count(), 0);
   assert.equal(await p.locator('.lamp').count(), 1);
   console.log('空帳本不顯示急件'); await c.close();
+  // 用同一次按鍵開啟「存成我的選股」，核對存進去的是剛輸入的值。
+  for (const mode of ['390', '1280']) {
+    const ctx = await open(layout(mode)), page = await ctx.newPage(), errors = watch(page);
+    page.setDefaultTimeout(9000);
+    assert.equal(await visit(page, 'pick'), false);
+    for (const s of ['#edit', '#add', '[data-f="pe"]']) await page.click(s);
+    const field = page.getByLabel('本益比的數值', { exact: true }), result = page.locator('#out h2').first();
+    const old = await result.innerText();
+    await field.fill('15');
+    const now = await result.innerText();
+    assert.notEqual(now, old);
+    assert.equal(await field.evaluate(el => el === document.activeElement), true);
+    assert.equal(await page.locator('.conds .cl').last().innerText(), now.match(/找到 (.+? 檔)/)[0].replace('找到', '剩'));
+    await page.click('#save');
+    assert.equal(await page.locator('#sn').count(), 1);
+    await page.fill('#sn', '測試上限');
+    await page.click('dialog button.main');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage['dd.scr']).find(x => x.n === '測試上限')?.c.find(x => x.f === 'pe')?.v), 15);
+    await field.fill(''); await field.blur();
+    assert.equal(await field.inputValue(), '15');
+    await page.getByLabel('本益比的比較方式', { exact: true }).selectOption('in');
+    await field.fill('20'); await field.blur();
+    assert.equal(await field.inputValue(), '15');
+    assert.equal(await page.getByLabel('本益比的上限', { exact: true }).inputValue(), '20');
+    assert.deepEqual(errors, []);
+    console.log(mode, old, '→', now, '輸入即更新、第一次點擊存檔、空值還原、上下限對調'); await ctx.close();
+  }
 } finally { await stop(); }

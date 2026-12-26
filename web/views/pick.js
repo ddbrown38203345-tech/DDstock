@@ -16,16 +16,17 @@ export default async function (box) {
   const scope = [['mkt', '全市場'], ['all', '追蹤的族群'], ['watch', '我的自選'], ['hold', '我的持股'], ...[...T.themes].sort((a, b) => a.order - b.order).filter(t => t.id !== 'etf').map(t => [t.id, t.name]), ...G.rows.map((x, i) => ['g:' + i, x.n]), ...[...new Set(S.rows.map(r => r.ind))].filter(x => x && x !== 'ETF').sort((a, b) => a.localeCompare(b, 'zh-Hant')).map(x => ['i:' + x, x])], part = [['範圍', s => ['mkt', 'all', 'watch', 'hold'].includes(s)], ['族群', s => !!groups[s] && !s.startsWith('g:')], ['題材', s => s.startsWith('g:')], ['產業', s => s.startsWith('i:')]]; if (!scope.some(s => s[0] === st.th)) st.th = 'mkt';
   const saved = () => store.get('scr', []).filter(x => !x.x), put = o => { const l = store.get('scr', []), i = l.findIndex(x => x.i === o.i), v = { ...o, u: Date.now() }; if (i < 0) l.push(v); else l[i] = v; return store.set('scr', l); };
   box.innerHTML = `${subnav('pick', 'pick')}<h1>選股</h1><p class="mute" style="margin-top:6px">先選一組現成的，再加自己的條件。符合條件不代表現在就該買，進場時機要看每檔的「燈號」。想照 K 線策略找，到<a href="#learn">策略教室</a>。</p><div id="sets"></div><div id="tags"></div><div class="card pro" id="ed" style="margin-top:12px" hidden></div><div id="out" aria-live="polite"></div>`;
-  const change = () => { st.set = saved().some(x => x.i === st.set) ? st.set : ''; count = 50; draw(); };
+  const change = keep => { st.set = saved().some(x => x.i === st.set) ? st.set : ''; count = 50; draw(keep); };
   const use = (id, c, sort, dir, th) => { Object.assign(st, { set: id, c: structuredClone(c), sort, dir, ...(th ? { th } : {}) }); count = 50; draw(); };
 
-  function draw() {
+  function draw(keep = false) {
     store.set('pick3', st); const my = saved(), set = SETS.find(s => s[0] === st.set), own = my.find(x => x.i === st.set), W = new Set(lists.ids()), H = new Set(mine.calc().hold.map(h => h.id)), slide = $('#sets .slide', box)?.scrollLeft || 0;
     $('#sets', box).innerHTML = `<div class="chips slide" role="group" aria-label="選股組合" style="margin-top:14px">${my.map(x => `<button data-my="${esc(x.i)}" aria-pressed="${x.i === st.set}">★ ${esc(x.n)}</button>`).join('')}${SETS.map(s => `<button data-set="${s[0]}" aria-pressed="${st.set === s[0]}">${s[1]}</button>`).join('')}</div>${set ? `<p class="mute" style="margin-top:8px">${set[5]}</p>` : own ? `<p class="row" style="gap:8px;margin-top:8px"><small>${esc((own.d || '').replaceAll('-', '/'))} 儲存</small><button class="text" data-up="1">用目前的條件更新</button><button class="text" data-del="1">刪除這組</button></p>` : ''}`; $('#sets .slide', box).scrollLeft = slide;
     const pool = rows.filter(r => st.th === 'mkt' || (st.th === 'all' ? any.has(r.id) : st.th === 'watch' ? W.has(r.id) : st.th === 'hold' ? H.has(r.id) : st.th.startsWith('i:') ? r.ind === st.th.slice(2) : groups[st.th]?.has(r.id))), R = run(pool, st.c);
     $('#tags', box).innerHTML = `<div class="tagrow">${st.th === 'mkt' ? '' : `<span class="tag">只找${esc(scope.find(s => s[0] === st.th)[1])}</span>`}${st.c.map(c => `<span class="tag">${esc(say(c))}</span>`).join('') || '<span class="tag">沒有條件，列出全部</span>'}<button type="button" id="edit" class="pro" aria-expanded="${edit}">${edit ? '收起條件' : '改條件'}</button></div>`;
     const ed = $('#ed', box); ed.hidden = !edit;
-    if (edit) ed.innerHTML = `<div class="row between"><h3>條件</h3><label for="th" class="row" style="gap:8px;color:var(--mute)">從哪裡找<select id="th" style="width:auto;max-width:190px">${part.map(([g, f]) => `<optgroup label="${g}">${scope.filter(s => f(s[0])).map(([k, v]) => `<option value="${esc(k)}" ${k === st.th ? 'selected' : ''}>${esc(v)}</option>`).join('')}</optgroup>`).join('')}</select></label></div>${st.c.length ? `<ul class="conds">${st.c.map((c, i) => { const d = F[c.f]; return `<li><span class="cn"><b>${esc(d.name)}</b><small>${esc(d.how)}</small></span>${d.yes ? '<span class="cv"></span>' : `<span class="cv"><select data-op="${i}" aria-label="${esc(d.name)}的比較方式">${[['>=', '至少'], ['<=', '最多'], ['in', '介於']].map(([k, t]) => `<option value="${k}" ${c.op === k ? 'selected' : ''}>${t}</option>`).join('')}</select><input data-v="${i}" type="number" step="any" inputmode="decimal" value="${c.v}" aria-label="${esc(d.name)}的數值">${c.op === 'in' ? `<span>到</span><input data-w="${i}" type="number" step="any" inputmode="decimal" value="${c.w}" aria-label="${esc(d.name)}的上限">` : ''}<span>${esc(d.unit)}</span></span>`}<span class="cl num">剩 ${n(R.left[i])} 檔</span><button data-rm="${i}" aria-label="拿掉${esc(d.name)}">拿掉</button></li>`; }).join('')}</ul>` : '<p class="mute" style="margin-top:8px">還沒有條件，下面列出全部股票。</p>'}<p class="row" style="gap:8px;margin-top:12px"><button class="main" id="add">加條件</button><button id="save">存成我的選股</button><button class="text" id="zero">全部清掉</button></p>`;
+    if (edit && !keep) ed.innerHTML = `<div class="row between"><h3>條件</h3><label for="th" class="row" style="gap:8px;color:var(--mute)">從哪裡找<select id="th" style="width:auto;max-width:190px">${part.map(([g, f]) => `<optgroup label="${g}">${scope.filter(s => f(s[0])).map(([k, v]) => `<option value="${esc(k)}" ${k === st.th ? 'selected' : ''}>${esc(v)}</option>`).join('')}</optgroup>`).join('')}</select></label></div>${st.c.length ? `<ul class="conds">${st.c.map((c, i) => { const d = F[c.f]; return `<li><span class="cn"><b>${esc(d.name)}</b><small>${esc(d.how)}</small></span>${d.yes ? '<span class="cv"></span>' : `<span class="cv"><select data-op="${i}" aria-label="${esc(d.name)}的比較方式">${[['>=', '至少'], ['<=', '最多'], ['in', '介於']].map(([k, t]) => `<option value="${k}" ${c.op === k ? 'selected' : ''}>${t}</option>`).join('')}</select><input data-v="${i}" type="number" step="any" inputmode="decimal" value="${c.v}" aria-label="${esc(d.name)}的數值">${c.op === 'in' ? `<span>到</span><input data-w="${i}" type="number" step="any" inputmode="decimal" value="${c.w}" aria-label="${esc(d.name)}的上限">` : ''}<span>${esc(d.unit)}</span></span>`}<span class="cl num">剩 ${n(R.left[i])} 檔</span><button data-rm="${i}" aria-label="拿掉${esc(d.name)}">拿掉</button></li>`; }).join('')}</ul>` : '<p class="mute" style="margin-top:8px">還沒有條件，下面列出全部股票。</p>'}<p class="row" style="gap:8px;margin-top:12px"><button class="main" id="add">加條件</button><button id="save">存成我的選股</button><button class="text" id="zero">全部清掉</button></p>`;
+    if (keep) ed.querySelectorAll('.conds .cl').forEach((el, i) => { el.textContent = `剩 ${n(R.left[i])} 檔`; });
     // 表格：固定欄位加上這次用到的欄位
     const extra = [...new Set(st.c.map(c => c.f))].filter(k => !F[k].yes && !BASE.includes(k)), cols = [...BASE, ...extra].map(k => [k, HEAD[k] || F[k]?.name + (/^[ft][15]$/.test(k) ? '（億）' : ''), cell(k), k === 'act' ? r => RANK[r.act] : null, (TONE[k] || 'pro') + (KEEP.includes(k) ? '' : extra.length && ['r20', 'f5', 't5'].includes(k) && !st.c.some(c => c.f === k) ? ' m l' : ' m')]); if (!cols.some(c => c[0] === st.sort)) st.sort = 'score';
     const v = sortRows(R.rows, cols, st), bad = v.filter(r => r.act === 'avoid').length, no = st.c.some(c => c.f === 'ok'); trail.set(v.map(r => r.id)); const worst = st.c.length > 1 && !v.length ? st.c.map((c, i) => [say(c), run(pool, st.c.filter((_, k) => k !== i)).rows.length]).sort((a, b) => b[1] - a[1])[0] : null;
@@ -47,11 +48,29 @@ export default async function (box) {
     else if (b.id === 'save') modal('存成我的選股', `<label for="sn" style="margin-top:12px">幫這組條件取名字<input id="sn" maxlength="20" required placeholder="例如 投信連買＋站上月線"></label><p class="mute" style="margin-top:8px">${st.c.map(c => esc(say(c))).join('、') || '沒有條件'}</p><p style="margin-top:14px"><button class="main">存起來</button></p>`, x => { const name = $('#sn', x).value.trim(), L = saved(); if (!name) return false; if (L.some(o => o.n === name)) return '已經有同名的選股，換一個名字，或選那一組再按「用目前的條件更新」'; if (L.length >= 40) return '最多 40 組，請先刪掉一些'; const i = Date.now().toString(36).padStart(9, '0') + 's'; if (!put({ i, n: name, c: st.c, s: st.sort, r: st.dir, th: st.th, d: twDay() })) return '瀏覽器不允許儲存'; st.set = i; toast('已存好，下次在最前面就看得到'); draw(); });
     else if (b.id === 'wl') { const old = JSON.stringify(lists.all()), W = lists.all(), name = (SETS.find(s => s[0] === st.set)?.[1] || saved().find(x => x.i === st.set)?.n || '選股結果').slice(0, 12), ids = trail.get().slice(0, MAX), g = W.g.find(x => x.n === name); if (g) g.ids = ids; else { if (W.g.length >= 12) return toast('自選群組已經有 12 個，請先刪掉一個'); W.g.push({ n: name, ids }); } if (!lists.save(W)) return toast('瀏覽器不允許儲存'); toast(`已把 ${ids.length} 檔存成自選群組「${name}」`, ['復原', () => { lists.save(JSON.parse(old)); toast('已復原'); }]); }
   });
-  $('#ed', box).addEventListener('change', e => {
+  // 改數字只更新清單和統計。若在失焦時換掉整個編輯區，第一次按「存成我的選股」就會按到已移除的按鈕。
+  const editor = $('#ed', box);
+  editor.addEventListener('input', e => {
+    const t = e.target, d = t.dataset;
+    if (d.v == null && d.w == null) return;
+    const c = st.c[+(d.v ?? d.w)], v = t.valueAsNumber;
+    if (!Number.isFinite(v)) { t.setAttribute('aria-invalid', 'true'); return; }
+    t.removeAttribute('aria-invalid'); c[d.v != null ? 'v' : 'w'] = v;
+    change(true);
+  });
+  editor.addEventListener('change', e => {
     const t = e.target, d = t.dataset; if (t.id === 'th') { st.th = t.value; count = 50; return draw(); }
-    if (d.op != null) { const c = st.c[+d.op]; c.op = t.value; if (c.op === 'in') c.w ??= c.v; else delete c.w; } else if (d.v != null || d.w != null) { const v = parseFloat(t.value); if (!Number.isFinite(v)) return draw(); st.c[+(d.v ?? d.w)][d.v != null ? 'v' : 'w'] = v; } else return;
-    // 上下限填反了就對調，不然只會找到 0 檔
-    for (const c of st.c) if (c.op === 'in' && c.w < c.v) { [c.v, c.w] = [c.w, c.v]; toast(`「${F[c.f].name}」的上下限填反了，已經幫你對調`); } change();
+    if (d.op != null) {
+      const c = st.c[+d.op]; c.op = t.value; if (c.op === 'in') c.w ??= c.v; else delete c.w;
+      change();
+    } else if (d.v != null || d.w != null) {
+      const i = +(d.v ?? d.w), c = st.c[i];
+      if (!Number.isFinite(t.valueAsNumber)) { t.value = c[d.v != null ? 'v' : 'w']; t.removeAttribute('aria-invalid'); toast('請填數字，先保留剛才的條件'); return; }
+      if (c.op === 'in' && c.w < c.v) {
+        [c.v, c.w] = [c.w, c.v]; $(`[data-v="${i}"]`, editor).value = c.v; $(`[data-w="${i}"]`, editor).value = c.w;
+        toast(`「${F[c.f].name}」的上下限填反了，已經幫你對調`); change(true);
+      }
+    }
   });
   function adder() {
     const d = modal('加條件', `<label for="fq" style="margin-top:12px">找條件<input id="fq" type="search" placeholder="例如 投信、殖利率、月線" autocomplete="off"></label><div id="fl"></div>`, () => {}), list = q => { $('#fl', d).innerHTML = Object.entries(FIELDS).map(([g, l]) => { const v = l.filter(x => !st.c.some(c => c.f === x[0]) && (!q || (x[1] + x[3] + g).toLowerCase().includes(q.toLowerCase()))); return v.length ? `<h3 style="margin-top:16px">${g}</h3><div class="pickf">${v.map(x => `<button type="button" data-f="${x[0]}"><b>${esc(x[1])}</b><small>${esc(x[3])}</small></button>`).join('')}</div>` : ''; }).join('') || '<p class="mute" style="margin-top:12px">找不到這個條件。</p>'; };
