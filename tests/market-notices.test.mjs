@@ -98,3 +98,18 @@ test('壞掉的交易明細不誤當有效資料，也不會蓋掉原本的處�
   assert.equal(build(flags).trading, undefined);
   assert.deepEqual(ends(build(flags)), [last]);
 });
+
+test('清單或行情只要有一方列為上市，就不套上櫃交易條件與多期處置，舊摘要照常保留', () => {
+  const flags = parseFlags({ modeO: [mode], punishO: [first, second] });
+  const make = (markets, mk) => calendar({ last, name: v => v, raw: {
+    flags, list: markets.map(market => ({ id, market })), quotes: mk ? { [id]: { mk } } : {},
+  } });
+  for (const result of [make(['上市'], '上櫃'), make(['上櫃'], '上市'), make(['上市']), make(['上市', '上櫃'])]) {
+    assert.equal(result.trading, undefined);
+    assert.deepEqual(ends(result), ['2026-12-30']);
+  }
+  for (const result of [make([]), make(['上櫃'])]) {
+    assert.deepEqual(result.trading[id].mode.flags, ['變更交易', '分盤交易']);
+    assert.deepEqual(ends(result), [last, '2026-12-30']);
+  }
+});
