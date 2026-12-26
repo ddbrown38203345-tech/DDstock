@@ -109,6 +109,38 @@ test('累計季報缺一欄仍核對另一欄，缺季與重複季都不能當�
   for (const q of [[a], [a, a], [a, [20262, null, null, null, null, null]]]) assert.deepEqual(quarterlyCheck(t, q), { checked: false, bad: [], missing: ['每股盈餘', '營收'] });
 });
 
+test('單季 120 萬元顯示 0.01 億，先核對每季取整，再以元比對官方累計', () => {
+  const t = { year: 115, q: 1, sales: 1_200_000 }, shown = [[20261, 0.01]], history = { q: [[20261, 1_200_000]] };
+  assert.deepEqual(quarterlyCheck(t, shown, history), { checked: true, bad: [], missing: [] });
+  // 只有顯示值，不能以可能取整為由放寬原本的 2%。
+  assert.deepEqual(quarterlyCheck(t, shown).bad, ['營收']);
+  assert.deepEqual(quarterlyCheck(t, [[20261, 0.02]], history).bad, ['營收']);
+  assert.deepEqual(quarterlyCheck({ ...t, eps: 1 }, [[20261, 0.01, null, null, null, 2]], history).bad, ['每股盈餘']);
+  const both = { q: [[20261, 1_200_000], [20262, 1_800_000]] }, cum = { ...t, q: 2, sales: 3_000_000 };
+  assert.deepEqual(quarterlyCheck(cum, [[20262, 0.02], [20261, 0.01]], both).bad, []);
+  assert.deepEqual(quarterlyCheck(cum, [[20261, 0.02], [20262, 0.01]], both).bad, ['營收']);
+});
+
+test('取整後看似相等仍查出原始營收超標，正負 2% 邊界不變', () => {
+  const t = { year: 115, q: 1, sales: 1_000_000 };
+  const check = sales => quarterlyCheck(t, [[20261, 0.01]], { q: [[20261, sales]] }).bad;
+  for (const sales of [980_000, 1_020_000]) assert.deepEqual(check(sales), []);
+  for (const sales of [979_999, 1_020_001]) assert.deepEqual(check(sales), ['營收']);
+  assert.deepEqual(quarterlyCheck(t, [[20261, 0.1]], { q: [[20261, 10_000_000]] }).bad, ['營收']);
+  assert.deepEqual(quarterlyCheck({ ...t, sales: 0 }, [[20261, 0]], { q: [[20261, 1]] }).bad, ['營收']);
+  assert.deepEqual(quarterlyCheck({ ...t, sales: -120_000 }, [[20261, 0]], { q: [[20261, -120_000]] }).bad, []);
+});
+
+test('金融業以完整三個月補季營收，末季以官方累計反推時仍核對顯示但註明欠獨立來源', () => {
+  const t = { year: 115, q: 1, sales: 1_200_000 }, bank = { q: [[20261, null]], rev: [[202601, 300_000], [202602, 400_000], [202603, 500_000]] };
+  assert.deepEqual(quarterlyCheck(t, [[20261, 0.01]], bank), { checked: true, bad: [], missing: [] });
+  assert.deepEqual(quarterlyCheck(t, [[20261, 0.01]], { ...bank, rev: bank.rev.slice(1) }).bad, ['營收']);
+  const cum = { ...t, q: 2, sales: 2_400_000 }, q = [[20261, 0.01], [20262, 0.01]];
+  assert.deepEqual(quarterlyCheck(cum, q, bank), { checked: false, bad: [], missing: ['營收（末季由累計推回）'] });
+  assert.deepEqual(quarterlyCheck(cum, [q[0], [20262, 0.02]], bank), { checked: true, bad: ['營收'], missing: [] });
+  assert.deepEqual(quarterlyCheck(cum, q, { q: [[20261, 1_200_000], [20261, 1_200_000]] }).bad, ['營收']);
+});
+
 test('分割與減資事件直接對照兩頁，不依漲跌幅推測，也不混淆空陣列和缺省', () => {
   const sp = [[s.asOf, 0.5]];
   valid(r, s, { ...k, sp: [] });

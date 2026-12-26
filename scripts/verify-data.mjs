@@ -78,7 +78,7 @@ export function verify(dir, { cache = null, now = Date.now() } = {}) {
     // 財報歷史：今年各季加起來要等於官方公布的累計（季底之後才分割或減資的，官方累計還是舊股數，不比）
     const t = cum[id], y = t?.year ? (t.year + 1911) * 10 : 0, q = y && s?.histOk ? (s.fin || []).filter(x => x[0] > y && x[0] <= y + t.q) : [];
     if (y && s?.histOk && later(k.sp, `${y / 10}-${String(t.q * 3).padStart(2, '0')}-31`) === 1) {
-      const result = quarterlyCheck(t, q);
+      const result = quarterlyCheck(t, q, read(`fin/${id}`, cache));
       if (result.checked) finN++;
       if (result.bad.length) bad.fin.push(`${id}（${result.bad.join('、')}）`);
       if (result.missing.length) partial.push(`${id}（${result.missing.join('、')}）`);
@@ -88,7 +88,7 @@ export function verify(dir, { cache = null, now = Date.now() } = {}) {
   must(bad.jump.length <= N * 0.02, '還原後的漲跌幾乎都在漲跌停內', list(bad.jump)); hope(!bad.jump.length, '近一年沒有超過漲跌停的異常跳動', list(bad.jump));
   hope(!bad.hole.length, '近 20 個交易日中間沒有漏掉的日子', list(bad.hole));
   must(bad.climb.length <= N * 0.03, '還原係數沒有整批算錯', list(bad.climb)); hope(!bad.climb.length, '每一檔的還原係數，越早的都不會比較大', list(bad.climb));
-  if (partial.length) hope(false, '季報期別或數值不齊，部分欄位無法加總核對', list(partial));
+  if (partial.length) hope(false, '季報期別、數值或獨立來源不齊，部分欄位無法加總核對', list(partial));
   if (finN) { must(bad.fin.length <= Math.max(3, finN * 0.05), '財報歷史沒有整批算錯', list(bad.fin)); hope(!bad.fin.length, '有完整單季資料的營收及每股盈餘，加總符合官方累計', `比對 ${finN} 檔${bad.fin.length ? `，差異 ${bad.fin.length} 檔，${bad.fin.join('、')}` : ''}`); }
 
   // 歷年配息：近一年發的現金與配股（配股一股算 10 元）除以現價，要和交易所公布的殖利率差不多。兩邊計算的期間不完全一樣，所以只看整體
