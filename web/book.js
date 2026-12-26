@@ -1,7 +1,7 @@
 // 使用者自己的紀錄：交易、每檔的計畫、策略、筆記與風控規則。只做紀錄，不會下單。
 // 每一筆都有編號與修改時間，兩台裝置同步時才知道哪一筆比較新；刪除只做記號，其他裝置才會跟著刪
 import { store, loadK, load, fileOf } from './util.js';
-import { book as calc, value, peak, feeOf, newId, dayGain, live, missing, withCuts, FEES } from './core/ledger.js';
+import { book as calc, value, peak, feeOf, newId, dayGain, live, missing, withCuts, oversoldAfter, FEES } from './core/ledger.js';
 import { RULES } from './core/health.js';
 import { qualify, rowFund, rowCyclic } from './core/stock.js';
 
@@ -34,8 +34,9 @@ export const mine = {
   undoBatch(added) {
     const tx = this.tx(), by = new Map(added.map(t => [t.i, t])), found = tx.filter(t => by.has(t.i));
     if (found.length !== added.length || found.some(t => JSON.stringify(t) !== JSON.stringify(by.get(t.i)))) return '這批補記已有變動，請到交易紀錄確認';
-    const now = Date.now();
-    if (!store.set('tx', tx.map(t => by.has(t.i) ? { ...t, x: 1, u: now } : t))) return '瀏覽器不允許儲存，沒有復原';
+    const now = Date.now(), next = tx.map(t => by.has(t.i) ? { ...t, x: 1, u: now } : t);
+    if (added.some(t => t.t !== 'div') && oversoldAfter(tx, next)) return '復原會讓賣出股數超過當時持股，整批未復原。請到交易紀錄確認';
+    if (!store.set('tx', next)) return '瀏覽器不允許儲存，沒有復原';
     for (const id of new Set(added.map(t => t.id))) mine.settle(id);
     return '';
   },

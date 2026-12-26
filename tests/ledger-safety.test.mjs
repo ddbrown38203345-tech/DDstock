@@ -128,3 +128,43 @@ test('一股 0050 帳本按最低費，基準可買小數股、按比例計費�
   assert.equal(r.gain, -40);
   near(r.gain0, 120 * (1 - 0.001425 - 0.001) / (1 + 0.001425) - 120);
 });
+
+test('另一頁賣出配到的股票後，復原整批股利不能讓成交消失或讓停損復活', async () => {
+  await import('./dom.mjs');
+  const { mine } = await import('../web/book.js'), { store } = await import('../web/util.js');
+  const { missing, saleConflict } = await import('../web/core/ledger.js');
+  const initial = () => {
+    store.del('tx'); store.del('memo');
+    mine.put(buy); mine.setMemo(buy.id, { stop: 90 });
+    const extra = missing(mine.tx(), { 2330: [[dates[1], 1, 0.1]] }, dates[3]);
+    assert.deepEqual(extra.map(t => [t.t, t.q]), [['div', 10], ['stk', 1]]);
+    return mine.addBatch(extra);
+  };
+  const added = initial(), sale = row('sale', 2, 'sell', 11, 110);
+  assert.equal(saleConflict(mine.tx(), sale), null);
+  mine.put(sale); // 另一頁把 10 股加上剛補的 1 股全賣出
+  const before = mine.tx(), plan = mine.memo(buy.id);
+  assert.equal(plan.stop, null);
+  assert.match(mine.undoBatch(added), /賣出.*超過/);
+  assert.deepEqual(mine.tx(), before);
+  assert.deepEqual(mine.memo(buy.id), plan);
+  assert.equal(mine.calc().closed.length, 1);
+  assert.deepEqual(mine.calc().bad, []);
+
+  // 只賣 10 股時可以整批復原。另一檔原有超賣也不妨礙復原。
+  const safe = initial();
+  mine.put({ ...sale, q: 10 });
+  mine.put({ ...sale, i: 'other', id: '2317' });
+  assert.equal(mine.undoBatch(safe), '');
+  assert.deepEqual(mine.calc().bad.map(b => b.id), ['2317']);
+  assert.equal(mine.calc().closed[0].q, 10);
+  assert.deepEqual(mine.calc().divs, []);
+  assert.equal(mine.calc().hold.length, 0);
+
+  // 舊備份已含超賣時，也不能再把可賣股數從 11 降到 10。
+  const previous = initial();
+  mine.put({ ...sale, q: 12 });
+  assert.match(mine.undoBatch(previous), /賣出.*超過/);
+  assert.equal(mine.calc().bad[0].have, 11);
+  store.del('tx'); store.del('memo');
+});

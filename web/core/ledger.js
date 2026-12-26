@@ -155,10 +155,15 @@ export function saleConflict(tx, next, cuts = []) {
   const old = tx.find(t => t.i === next.i);
   if (next.t !== 'sell' && !old && !cuts.length && next.t !== 'split') return null;
   const rows = tx.filter(t => t.id === next.id || t.id === old?.id);
-  const previous = new Map(book(rows).bad.map(b => [b.i, b.have]));
   const after = withCuts([...rows.filter(t => t.i !== next.i), next], cuts);
-  const invalid = book(after).bad;
-  return invalid.find(b => b.i === next.i)
+  return oversoldAfter(rows, after, next.i);
+}
+
+// 表單更正和整批復原都不能新增超賣，或讓先前已超賣的交易更缺股數。
+export function oversoldAfter(before, after, edited) {
+  const previous = new Map(postings(before).bad.map(b => [b.i, b.have]));
+  const invalid = postings(after).bad;
+  return invalid.find(b => edited != null && b.i === edited)
     || invalid.find(b => !previous.has(b.i) || b.have < previous.get(b.i) - 1e-6)
     || null;
 }
