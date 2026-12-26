@@ -8,6 +8,7 @@ import { syncable } from './core/merge.js';
 import { fmURL, parseInstStock, parseMarginHist, parseRevHist, parseFinHist, withRev } from './core/finmind.js';
 import { parseStockNews } from './core/news.js';
 import { CHIP } from './core/stock.js';
+import { dayWord } from './core/dates.js';
 
 export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -23,8 +24,8 @@ export const money = (v, d = 1) => v == null ? '—' : `<span class="num ${cls(v
 // 大數字縮寫：12,345 → 1.2 萬
 export const short = v => { if (v == null || !Number.isFinite(v)) return '—'; const a = Math.abs(v); return a >= 1e8 ? n(v / 1e8, a >= 1e10 ? 0 : 1) + '億' : a >= 1e5 ? n(v / 1e4, a >= 1e6 ? 0 : 1) + '萬' : n(v, a >= 1000 ? 0 : a >= 100 ? 0 : a >= 10 ? 1 : 2); };
 // 台灣日期：早上 8 點以前，世界時還是前一天
-export const twDay = (t = Date.now()) => new Date(t + 288e5).toISOString().slice(0, 10);
-export const md = d => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
+export const twDay = (t = Date.now()) => new Date(t + 288e5).toISOString().slice(0, 10), twTime = (t = Date.now()) => new Date(t + 288e5).toISOString().slice(11, 16);
+export const md = d => dayWord(d, twDay());
 // 資料那一天的說法：真的是今天才寫「今天」；週末、休市、還沒更新時寫日期，才不會把上一個交易日的數字當成今天的
 export const onDay = d => d && d !== twDay() ? ` ${md(d)} ` : '今天';
 // 燈號：給還沒買的人看的說法。已經買的在持股頁，只用「續抱、減碼、出場」

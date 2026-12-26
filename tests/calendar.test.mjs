@@ -2,11 +2,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { settleDays, dueDays, calendar, KINDS } from '../lib/calendar.mjs';
-import { addDays, alive, byDay, isRest, lastOpen, restDays, toICS, weeks, when } from '../web/core/dates.js';
+import { addDays, alive, byDay, dayWord, isRest, lastOpen, openWord, restDays, toICS, weeks, when } from '../web/core/dates.js';
 
 test('台指期每月第三個星期三結算；遇到休市順延到下一個交易日', () => {
   assert.deepEqual(settleDays('2026-12-24', new Set(), 3), ['2027-01-20', '2027-02-17', '2027-03-17']); assert.deepEqual(settleDays('2026-12-16', new Set(), 1), ['2026-12-16'], '結算當天還要看得到'); assert.deepEqual(settleDays('2026-12-17', new Set(), 1), ['2027-01-20']);
   assert.deepEqual(settleDays('2027-02-01', new Set(['2027-02-17', '2027-02-18', '2027-02-19']), 1), ['2027-02-22'], '連假順延還要跳過週末'); assert.deepEqual(settleDays('2026-04-01', new Set(), 2), ['2026-04-15', '2026-05-20'], '1 號就是星期三的月份');
+});
+test('下次開盤：開盤當天、收盤資料還沒進來時，寫清楚現在看到的是哪一天', () => {
+  const w = (today, hm) => openWord('2026-12-24', '2026-12-28', today, hm);
+  assert.equal(w('2026-12-26', '10:00'), '下次開盤 12/28（一）'); assert.equal(w('2026-12-28', '08:59'), '今天 9 點開盤'); assert.equal(w('2026-12-28', '09:00'), '今天盤中，這裡是 12/24 收盤的資料'); assert.equal(w('2026-12-28', '13:30'), '今天已經收盤，這裡還是 12/24 的資料');
+  assert.equal(w('2026-12-29', '08:00'), '這裡還是 12/24 的資料'); assert.equal(openWord('2026-12-24', null, '2026-12-28', '10:00'), '', '不知道哪天開盤就不寫');
+});
+test('日期：跨年又超過兩個月的寫出年份，剛過去的只寫月日', () => {
+  const w = d => dayWord(d, '2027-01-05'); assert.deepEqual(['2026-12-31', '2026-06-09', '2027-01-04', '2027-12-01', '2028-01-01', '2026-06-09T09:00:00', '', null].map(w), ['12/31', '2026/6/9', '1/4', '12/1', '2028/1/1', '2026/6/9', '', '']); assert.equal(dayWord('2027-01-10', '2026-12-26'), '1/10', '下個月雖然跨年，不用寫年份');
 });
 test('營收與財報公布期限：跨年月份正確，過去的不列', () => {
   const d = dueDays('2026-12-24', 5); assert.ok(d.every(x => x[0] >= '2026-12-24')); assert.match(d.find(x => x[0] === '2027-01-10')[1], /^12 月營收/); assert.match(d.find(x => x[0] === '2027-02-10')[1], /^1 月營收/); assert.match(d.find(x => x[0] === '2027-03-31')[1], /全年財報/); assert.match(d.find(x => x[0] === '2027-05-15')[1], /第一季/); assert.deepEqual(dueDays('2026-08-01', 0).map(x => x[0]), ['2026-08-10', '2026-08-14']);

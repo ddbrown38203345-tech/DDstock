@@ -1,43 +1,55 @@
 // 記錄用的小視窗：記一筆買賣或股利、寫這檔的計畫
-import { $, $$, esc, n, px, toast, all, load, loadK, fileOf, md, twDay, alarms } from '../util.js';
+import { $, $$, esc, n, px, toast, all, load, loadK, fileOf, md, twDay, alarms, store } from '../util.js';
 import { stockField, bindStock, stockOf } from '../lookup.js';
 import { onTick } from '../core/risk.js';
 import { mine } from '../book.js';
-import { TYPES, isUS, offDay } from '../core/ledger.js';
+import { TYPES, isUS, live, missing, offDay } from '../core/ledger.js';
 import { isRest, lastOpen, restDays, wd } from '../core/dates.js';
 
+// onSubmit 回傳文字＝還不能存，原因寫在按鈕上面（寫成小提示會被視窗蓋住，手機鍵盤開著時也看不到）；回傳 false＝先不關，不用說明
 export function modal(title, html, onSubmit) {
   const d = document.createElement('dialog'); d.innerHTML = `<form method="dialog"><div class="row between"><h2 style="margin:0">${esc(title)}</h2><button type="button" data-close aria-label="關閉">關閉</button></div>${html}</form>`; document.body.append(d);
   d.addEventListener('close', () => d.remove()); $('[data-close]', d).onclick = () => d.close(); d.addEventListener('click', e => { if (e.target === d) d.close(); });
-  $('form', d).onsubmit = async e => { e.preventDefault(); if (await onSubmit(d, e.submitter) !== false) d.close(); }; addEventListener('hashchange', () => d.close(), { once: true }); d.showModal(); return d;
+  const why = t => { const o = $('.oops', d); if (!t) return o?.remove(); const e = o || document.createElement('p'); e.className = 'oops'; e.setAttribute('role', 'alert'); e.textContent = t; if (!o) { const b = $$('button.main', d).at(-1); (b.closest('p') || b).before(e); } e.scrollIntoView({ block: 'nearest' }); };
+  for (const k of ['input', 'change']) d.addEventListener(k, () => why(''));
+  $('form', d).onsubmit = async e => { e.preventDefault(); const r = await onSubmit(d, e.submitter); if (typeof r === 'string') why(r); else if (r !== false) d.close(); }; addEventListener('hashchange', () => d.close(), { once: true }); d.showModal(); return d;
 }
 export const today = () => twDay();
 const num = (id, label, v = '', extra = '') => `<label for="${id}">${label}<input id="${id}" type="number" inputmode="decimal" step="any" min="0" value="${esc(v ?? '')}" ${extra}></label>`;
 
+const AUTO = '自動補記';
 // o：要修改的紀錄或預填值 { id, t, q, p, d }；done：存好之後
 export async function txForm(o = {}, done) {
   const by = await all(), edit = !!o.i, C = await load('cal').catch(() => null), rest = restDays(C?.events); let kind = o.t || 'buy', warned = '', K = null, kid = '';
   // 和那天的股價比對，抓出填錯的日期或價格
   const odd = t => ['buy', 'sell'].includes(kind) && K && kid === stockOf($('#ti', d))?.id ? offDay(K, t.d, t.p) : null, range = x => `${md(x.d)} 的股價在 ${px(x.lo)} 到 ${px(x.hi)} 之間`;
+  // 分割或減資之前買的：存的時候一起記下來，股數和成本才對得上現在的股價。k：這檔的 K 線
+  const cutsOf = (id, t, k) => k && ['buy', 'sell'].includes(kind) && t.q > 0 && t.p > 0 ? missing([...mine.tx().filter(x => x.id === id && x.i !== o.i), { ...t, t: kind, id, i: o.i || 'new' }], {}, today(), store.get('skip', []), { [id]: k }) : [], cutWord = x => `${x.d.replaceAll('-', '/')} ${x.q > 1 ? '分割' : '減資'}過，1 股變 ${+x.q.toFixed(4)} 股`;
+  // 反過來：分割已經記了，這筆卻填分割後的股數和價格，會多算好幾倍。回傳當時應該填的數字
+  const twice = (id, t, k) => { const c = k?.bars.find(b => b[0] >= t.d)?.[4], q = live(mine.tx()).filter(x => x.id === id && x.t === 'split' && x.d > t.d && x.i !== o.i).reduce((a, x) => a * x.q, 1); return kind === 'buy' && c > 0 && Math.abs(Math.log(q)) > 0.2 && Math.abs(Math.log(t.p / c)) < Math.abs(Math.log(t.p / q / c)) ? { q: t.q / q, p: t.p * q } : null; };
   // 手續費和稅：原本就是自動算的，改了股數或價格要跟著重算；自己填過的才保留
   const calc = mine.feeOf({ t: kind, id: o.id, q: o.q, p: o.p, d: o.d }); let auto = !edit || (+o.fee || 0) === calc.fee && (+o.tax || 0) === calc.tax;
-  const d = modal(edit ? '修改紀錄' : '記一筆', `<div class="chips" id="tk" style="margin:12px 0">${Object.entries(TYPES).map(([k, v]) => `<button type="button" data-t="${k}" aria-pressed="${k === kind}">${v}</button>`).join('')}</div><div class="fields">${stockField('ti', '股票代號或名稱', o.id || '', 'required')}<label for="td">日期<input id="td" type="date" required value="${esc(o.d || lastOpen(today(), o.id && isUS(o.id) ? new Set() : rest))}" max="${today()}"></label>${num('tq', '<span id="tql">股數</span>', o.q)}<span id="tpw">${num('tp', '<span id="tpl">每股價格</span>', o.p)}</span></div><p class="mute" id="tn" style="margin-top:8px"></p><details ${o.fee || o.tax || o.n ? 'open' : ''}><summary>手續費、交易稅與備註</summary><div class="fields">${num('tf', '手續費（元）', o.fee)}${num('tx', '交易稅（元）', o.tax)}<label for="tm" style="grid-column:1/-1">備註<input id="tm" maxlength="100" value="${esc(o.n || '')}"></label></div></details><p style="margin-top:14px"><button class="main">存起來</button>${edit ? ' <button value="drop" class="text">刪除這筆</button>' : ''}</p>`, (d, btn) => {
-    if (btn?.value === 'drop') { mine.drop(o.i); toast('已刪除，可以在交易紀錄復原'); done?.(); return; }
-    const r = stockOf($('#ti', d)), t = read(d); if (!r) { toast('找不到這檔股票，請從清單裡選'); return false; } if (!(t.q > 0) || (['buy', 'sell', 'div'].includes(kind) && !(t.p > 0))) { toast('請把數字填完整'); return false; }
-    if (t.d > today()) { toast('日期不能是未來'); return false; }
-    const shut = !isUS(r.id) && ['buy', 'sell'].includes(kind) && isRest(t.d, rest); if (shut && warned !== t.d) { warned = t.d; toast(`${t.d.slice(5).replace('-', '/')} 是${[0, 6].includes(wd(t.d)) ? '週末' : '休市日'}，台股沒有交易。日期沒錯的話，再按一次存起來`); return false; }
-    const x = odd(t), key = `${t.d}|${t.p}`; if (x && warned !== key) { warned = key; toast(`${range(x)}，和你填的 ${px(t.p)} 差很多。沒填錯的話，再按一次存起來`); return false; }
-    if (kind === 'sell') { const have = (mine.calc().hold.find(h => h.id === r.id)?.shares || 0) + (edit && o.t === 'sell' && o.id === r.id ? o.q : 0); if (t.q > have + 1e-6) { toast(`目前只記錄了 ${n(have)} 股，不能賣超過這個數字`); return false; } }
-    if (!mine.put({ ...(edit ? { i: o.i } : {}), t: kind, id: r.id, d: t.d, q: t.q, p: kind === 'stk' || kind === 'split' ? 0 : t.p, fee: t.fee, tax: t.tax, n: t.n })) { toast('瀏覽器不允許儲存'); return false; } toast(`${edit ? '已修改' : '已記下'}：${r.name} ${TYPES[kind]}`); done?.(r.id, kind);
+  const d = modal(edit ? '修改紀錄' : '記一筆', `<div class="chips" id="tk" style="margin:12px 0">${Object.entries(TYPES).map(([k, v]) => `<button type="button" data-t="${k}" aria-pressed="${k === kind}">${v}</button>`).join('')}</div><div class="fields">${stockField('ti', '股票代號或名稱', o.id || '', 'required')}<label for="td">日期<input id="td" type="date" required value="${esc(o.d || lastOpen(today(), o.id && isUS(o.id) ? new Set() : rest))}" max="${today()}"></label>${num('tq', '<span id="tql">股數</span>', o.q)}<span id="tpw">${num('tp', '<span id="tpl">每股價格</span>', o.p)}</span></div><p class="mute" id="tn" style="margin-top:8px"></p><details ${o.fee || o.tax || o.n ? 'open' : ''}><summary>手續費、交易稅與備註</summary><div class="fields">${num('tf', '手續費（元）', o.fee)}${num('tx', '交易稅（元）', o.tax)}<label for="tm" style="grid-column:1/-1">備註<input id="tm" maxlength="100" value="${esc(o.n || '')}"></label></div></details><p style="margin-top:14px"><button class="main">存起來</button>${edit ? ' <button value="drop" class="text">刪除這筆</button>' : ''}</p>`, async (d, btn) => {
+    // 自動記下的分割，前面已經沒有買進的話一起刪掉；下次又需要時會再記
+    if (btn?.value === 'drop') { mine.drop(o.i); const T = live(mine.tx()).filter(x => x.id === o.id); for (const x of T) if (x.t === 'split' && x.n === AUTO && !T.some(b => b.t === 'buy' && b.d < x.d)) mine.drop(x.i); toast('已刪除，可以在交易紀錄復原'); done?.(); return; }
+    const r = stockOf($('#ti', d)), t = read(d); if (!r) return '找不到這檔股票，請從清單裡選'; if (!(t.q > 0) || (['buy', 'sell', 'div'].includes(kind) && !(t.p > 0))) return '請把數字填完整';
+    if (t.d > today()) return '日期不能是未來';
+    const shut = !isUS(r.id) && ['buy', 'sell'].includes(kind) && isRest(t.d, rest); if (shut && warned !== t.d) { warned = t.d; return `${md(t.d)} 是${[0, 6].includes(wd(t.d)) ? '週末' : '休市日'}，台股沒有交易。日期沒錯的話，再按一次存起來`; }
+    const x = odd(t), key = `${t.d}|${t.p}`; if (x && warned !== key) { warned = key; return `${range(x)}，和你填的 ${px(t.p)} 差很多。沒填錯的話，再按一次存起來`; }
+    const k = kid === r.id && K || await loadK(fileOf(r.id)).catch(() => null), two = twice(r.id, t, k); if (two && warned !== `x${key}`) { warned = `x${key}`; return `這檔的分割已經記過了，這筆要填分割前的數字：${n(two.q)} 股、每股 ${px(two.p)} 元。照現在這樣存會多算好幾倍`; }
+    if (kind === 'sell') { const have = (mine.own(r.id, k, today()).h?.shares || 0) + (edit && o.t === 'sell' && o.id === r.id ? o.q : 0); if (t.q > have + 1e-6) return `目前只記錄了 ${n(have)} 股，不能賣超過這個數字`; }
+    const cuts = cutsOf(r.id, t, k); if (cuts.length) mine.add(cuts.map(x => ({ t: 'split', id: x.id, d: x.d, q: x.q, p: 0, n: AUTO })));
+    if (!mine.put({ ...(edit ? { i: o.i } : {}), t: kind, id: r.id, d: t.d, q: t.q, p: kind === 'stk' || kind === 'split' ? 0 : t.p, fee: t.fee, tax: t.tax, n: t.n })) return '瀏覽器不允許儲存'; toast(`${edit ? '已修改' : '已記下'}：${r.name} ${TYPES[kind]}${cuts.length ? `，${cuts[0].q > 1 ? '分割' : '減資'}也一起記好了` : ''}`); done?.(r.id, kind);
   });
   const read = d => ({ d: $('#td', d).value, q: +$('#tq', d).value, p: +$('#tp', d).value, fee: +$('#tf', d).value || 0, tax: +$('#tx', d).value || 0, n: $('#tm', d).value.trim() });
   const draw = () => {
     const r = stockOf($('#ti', d)), t = read(d), usd = r && isUS(r.id); $('#tql', d).textContent = { split: '股數變成幾倍（例如 1 拆 4 填 4）', div: '參加配息的股數', stk: '配到的股數' }[kind] || '股數（1 張＝1000 股）'; $('#tpl', d).textContent = kind === 'div' ? '每股配多少現金' : usd ? '每股價格（美元）' : '每股價格'; $('#tpw', d).hidden = kind === 'stk' || kind === 'split';
     if (auto && r) { const f = mine.feeOf({ t: kind, id: r.id, ...t }); $('#tf', d).value = f.fee || ''; $('#tx', d).value = f.tax || ''; } const fee = +$('#tf', d).value || 0, tax = +$('#tx', d).value || 0, amt = t.q * t.p;
     $('#tn', d).textContent = !r ? (!$('#ti', d).value ? '' : $('#ti-l button', d) ? '從清單裡選一檔。' : '找不到這檔股票') : `${r.name}${r.c ? `，最近收盤 ${px(r.c)}` : ''}${amt > 0 && kind !== 'stk' && kind !== 'split' ? `。${{ buy: '總共付', sell: '實際拿回', div: '實際收到' }[kind]} ${n(kind === 'buy' ? amt + fee : amt - fee - tax)} ${usd ? '美元' : '元'}（含手續費 ${n(fee)}${kind === 'sell' ? `、交易稅 ${n(tax)}` : ''}）` : ''}`; const x = r && odd(t); if (x) $('#tn', d).insertAdjacentHTML('beforeend', `<br><span class="serious">${range(x)}，請確認日期和價格。</span>`);
+    const cut = r && kid === r.id ? cutsOf(r.id, t, K) : [], m = cut.reduce((a, x) => a * x.q, 1); if (cut.length) $('#tn', d).insertAdjacentHTML('beforeend', `<br><b>這檔在 ${cut.map(cutWord).join('、')}。</b>${kind === 'buy' ? `你填的是之前的股數和價格，存的時候會一起記下來，等於現在的 ${n(Math.floor(t.q * m + 1e-6))} 股、每股 ${px(t.p / m)} 元。` : '還沒補記，存的時候會一起記下來。'}`);
     if (r && kid !== r.id) { kid = r.id; K = null; loadK(fileOf(r.id)).then(k => { if (kid === r.id && d.isConnected) { K = k; draw(); } }).catch(() => { /* 沒有歷史股價就不比對 */ }); }
   };
-  $('#tk', d).onclick = e => { const b = e.target.closest('button'); if (!b) return; kind = b.dataset.t; $$('#tk button', d).forEach(x => x.setAttribute('aria-pressed', x === b)); const r = stockOf($('#ti', d)), h = r && mine.calc().hold.find(x => x.id === r.id); if (h && ['sell', 'div'].includes(kind) && !$('#tq', d).value) $('#tq', d).value = h.shares; draw(); };
+  $('#tk', d).onclick = e => { const b = e.target.closest('button'); if (!b) return; kind = b.dataset.t; $$('#tk button', d).forEach(x => x.setAttribute('aria-pressed', x === b)); const r = stockOf($('#ti', d)), h = r && mine.own(r.id, kid === r.id ? K : null, today()).h; if (h && ['sell', 'div'].includes(kind) && !$('#tq', d).value) $('#tq', d).value = h.shares; draw(); };
   d.addEventListener('input', e => { if (['tf', 'tx'].includes(e.target.id)) auto = false; draw(); }); await bindStock($('#ti', d), { onPick: () => draw() }); draw(); if (o.id && !edit) $('#tq', d).focus();
 }
 
@@ -47,19 +59,19 @@ export const record = (o, done) => txForm(o, async (id, kind) => { done?.(id, ki
 // 設提醒：到價、單日漲跌、爆量、跌破均線
 export function bellForm(id, name, price, asOf, done) {
   const d = modal(`${name}的提醒`, `<div class="fields" style="margin-top:12px;align-items:end"><label for="bo">什麼情況要提醒<select id="bo"><option value="px">股價到多少</option><option value="pu">單日漲幅達到</option><option value="pd">單日跌幅達到</option><option value="vol">爆量（平常的幾倍）</option>${isUS(id) ? '' : '<option value="ma20">跌破月線</option><option value="ma60">跌破季線</option><option value="ma240">跌破年線</option>'}</select></label><label for="bp"><span id="bu">股價（元）</span><input id="bp" type="number" inputmode="decimal" step="any" min="0" value="${+price.toFixed(2)}"></label></div><p style="margin-top:14px"><button class="main">加入提醒</button></p><small>每次更新收盤資料後檢查，打開網頁就會看到。想收到手機通知，到<a href="#set">設定</a>打開推播。</small>`, d => {
-    const k = $('#bo', d).value, ma = /^ma/.test(k), p = ma ? +k.slice(2) : +$('#bp', d).value, op = ma ? 'ma' : k === 'px' ? (p >= price ? 'up' : 'dn') : k; if (!(p > 0)) { toast('請填大於 0 的數字'); return false; }
-    const a = { id, op, p, at: asOf }; if (!alarms.add(a)) { toast('瀏覽器不允許儲存'); return false; } toast(`已加入提醒：${name}${alarms.say(a)}`); done?.();
+    const k = $('#bo', d).value, ma = /^ma/.test(k), p = ma ? +k.slice(2) : +$('#bp', d).value, op = ma ? 'ma' : k === 'px' ? (p >= price ? 'up' : 'dn') : k; if (!(p > 0)) return '請填大於 0 的數字';
+    const a = { id, op, p, at: asOf }; if (!alarms.add(a)) return '瀏覽器不允許儲存'; toast(`已加入提醒：${name}${alarms.say(a)}`); done?.();
   });
   $('#bo', d).onchange = e => { const k = e.target.value, ma = /^ma/.test(k); $('#bp', d).parentNode.hidden = ma; $('#bu', d).textContent = k === 'px' ? '股價（元）' : k === 'vol' ? '幾倍' : '幾 %'; if (!ma) $('#bp', d).value = k === 'px' ? +price.toFixed(2) : alarms.OPS[k].v; };
 }
 
-// 這檔的計畫：停損、目標、策略、為什麼買。hint：{ price, stop } 建議值；set 直接填進停損欄
 // 一次補記漏掉的股利和配股；按錯可以復原
-export function addDivs(list, done) { const had = new Set(mine.tx().map(t => t.i)); mine.add(list.map(x => ({ t: x.t, id: x.id, d: x.d, q: x.q, p: +x.p.toFixed(3), n: '自動補記' }))); done(); toast(`已補記 ${list.length} 筆，金額請以入帳通知為準`, ['復原', () => { for (const t of mine.tx().filter(t => !had.has(t.i))) mine.drop(t.i); done(); }]); }
+export function addDivs(list, done) { const had = new Set(mine.tx().map(t => t.i)); mine.add(list.map(x => ({ t: x.t, id: x.id, d: x.d, q: x.q, p: +x.p.toFixed(3), n: AUTO }))); done(); toast(`已補記 ${list.length} 筆，金額請以入帳通知為準`, ['復原', () => { for (const t of mine.tx().filter(t => !had.has(t.i))) mine.drop(t.i); done(); }]); }
+// 這檔的計畫：停損、目標、策略、為什麼買。hint：{ price, stop } 建議值；set 直接填進停損欄
 export async function planForm(id, name, hint = {}, done) {
   const m = mine.memo(id), S = mine.notes('plan'), R = mine.rules(), T = v => isUS(id) ? +v.toFixed(2) : onTick(v, /^00/.test(id)), h = mine.calc().hold.find(x => x.id === id), low = hint.price ? T(hint.price * (1 - R.stop / 100)) : null, past = (m.old || []).at(-1);
   modal(`${name}的計畫`, `<p class="mute" style="margin-top:8px">買之前就想好什麼情況要賣，跌的時候才不會慌。</p>${past && !m.stop ? `<p class="mute" style="margin-top:8px">上一次（${esc(past.d.replaceAll('-', '/'))} 賣光）${past.stop ? `停損設在 ${px(past.stop)}` : '沒有設停損'}。這次的成本不同，請重新想一次。</p>` : ''}<div class="fields" style="margin-top:12px">${num('ps', '停損價：跌到這裡就賣', hint.set ?? m.stop ?? '')}${num('pt', '目標價（可以不填）', m.target ?? '')}<label for="pg">用哪個策略<select id="pg"><option value="">還沒分類</option>${S.map(s => `<option value="${esc(s.i)}" ${m.s === s.i ? 'selected' : ''}>${esc(s.t)}</option>`).join('')}</select></label></div>${hint.stop || hint.price ? `<div class="chips" style="margin-top:10px">${hint.stop ? `<button type="button" data-v="${+(+hint.stop).toFixed(2)}">建議停損 ${n(hint.stop, 2)}</button>` : ''}${hint.price ? `<button type="button" data-v="${low}">現價跌 ${R.stop}%：${n(low, 2)}</button>` : ''}</div>` : ''}
-  <label for="pw" style="margin-top:12px">為什麼買、什麼情況代表看錯了<textarea id="pw" rows="4" maxlength="2000">${esc(m.why || '')}</textarea></label><p style="margin-top:14px"><button class="main">存起來</button></p>`, d => { const stop = +$('#ps', d).value || null, target = +$('#pt', d).value || null; if (stop && target && target <= stop) { toast('目標價要高於停損價'); return false; } if (stop && hint.price && stop >= hint.price && d.dataset.ok !== String(stop)) { d.dataset.ok = stop; toast('停損價比現價還高，存了會馬上變成「已跌破」。確定的話再按一次'); return false; } if (!mine.setMemo(id, { stop, target, s: $('#pg', d).value, why: $('#pw', d).value.trim() })) { toast('瀏覽器不允許儲存'); return false; } toast('計畫已存好'); done?.(); }).addEventListener('click', e => { const v = e.target.dataset?.v; if (v) $('#ps', e.currentTarget).value = v; });
+  <label for="pw" style="margin-top:12px">為什麼買、什麼情況代表看錯了<textarea id="pw" rows="4" maxlength="2000">${esc(m.why || '')}</textarea></label><p style="margin-top:14px"><button class="main">存起來</button></p>`, d => { const stop = +$('#ps', d).value || null, target = +$('#pt', d).value || null; if (stop && target && target <= stop) return '目標價要高於停損價'; if (stop && hint.price && stop >= hint.price && d.dataset.ok !== String(stop)) { d.dataset.ok = stop; return '停損價比現價還高，存了會馬上變成「已跌破」。確定的話再按一次'; } if (!mine.setMemo(id, { stop, target, s: $('#pg', d).value, why: $('#pw', d).value.trim() })) return '瀏覽器不允許儲存'; toast('計畫已存好'); done?.(); }).addEventListener('click', e => { const v = e.target.dataset?.v; if (v) $('#ps', e.currentTarget).value = v; });
 }
 
 // 範本裡的比例用使用者自己的風控規則
@@ -71,6 +83,6 @@ const tpl = R => [
 
 // 策略（k＝plan）或筆記（k＝note）
 export const noteForm = async (k, o, by, done) => { const TPL = tpl(mine.rules()), box = modal(o.i ? '修改' : k === 'plan' ? '新增策略' : '寫一則筆記', `${k === 'plan' && !o.i ? `<p class="mute" style="margin-top:8px">可以從範本開始改：</p><div class="chips" style="margin-top:8px">${TPL.map((t, i) => `<button type="button" data-tpl="${i}">${t[0]}</button>`).join('')}</div>` : ''}<div class="fields" style="margin-top:12px"><label for="nt">${k === 'plan' ? '策略名稱' : '標題'}<input id="nt" maxlength="40" required value="${esc(o.t || '')}"></label>${k === 'note' ? `<label for="nd">日期<input id="nd" type="date" required value="${esc(o.d || today())}"></label>${stockField('nk', '相關股票（可以不填）', o.id || '')}` : ''}</div><label for="nb" style="margin-top:12px">${k === 'plan' ? '什麼時候買、什麼時候賣、最多放多少、什麼不做' : '內容'}<textarea id="nb" rows="9" maxlength="5000">${esc(o.b || '')}</textarea></label><p style="margin-top:14px"><button class="main">存起來</button>${o.i ? ' <button value="drop" class="text">刪除</button>' : ''}</p>`, (d, btn) => {
-  if (btn?.value === 'drop') { mine.dropNote(o.i); toast('已刪除'); done?.(); return; } const nk = $('#nk', d), id = nk ? stockOf(nk)?.id || '' : ''; if (nk?.value.trim() && !id) { toast('找不到這檔股票，請從清單裡選，或清空'); return false; }
-  if (!mine.putNote({ ...(o.i ? { i: o.i } : {}), k, t: $('#nt', d).value.trim(), b: $('#nb', d).value.trim(), d: $('#nd', d)?.value || o.d || today(), id })) { toast('瀏覽器不允許儲存'); return false; } toast('已存好'); done?.();
+  if (btn?.value === 'drop') { mine.dropNote(o.i); toast('已刪除'); done?.(); return; } const nk = $('#nk', d), id = nk ? stockOf(nk)?.id || '' : ''; if (nk?.value.trim() && !id) return '找不到這檔股票，請從清單裡選，或清空';
+  if (!mine.putNote({ ...(o.i ? { i: o.i } : {}), k, t: $('#nt', d).value.trim(), b: $('#nb', d).value.trim(), d: $('#nd', d)?.value || o.d || today(), id })) return '瀏覽器不允許儲存'; toast('已存好'); done?.();
 }); box.addEventListener('click', e => { const i = e.target.dataset?.tpl; if (i != null) { $('#nt', box).value = TPL[i][0]; $('#nb', box).value = TPL[i][1]; } }); if (k === 'note') await bindStock($('#nk', box)); return box; };

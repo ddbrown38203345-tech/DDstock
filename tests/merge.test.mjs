@@ -1,7 +1,7 @@
 // 雲端同步的合併規則：兩台裝置各改各的，資料都不能不見
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { merge, encode, decode, syncable, count, twins } from '../web/core/merge.js';
+import { merge, encode, decode, syncable, count, twins, based } from '../web/core/merge.js';
 
 const T = Date.now(), tx = (i, u, o = {}) => ({ i, t: 'buy', id: '2330', d: '2026-01-02', q: 1000, p: 100, fee: 20, tax: 0, n: '', u: T + u, ...o }), S = (data, t = {}) => ({ data, t }), W = (...g) => ({ cur: 0, g: g.map(([n, ...ids]) => ({ n, ids })) });
 test('兩邊各記一筆買賣：都留下；同一筆以較新的為準；刪除不會復活', () => {
@@ -32,4 +32,11 @@ test('雲端文字來回不變；內容被改壞時不會進到這台', () => {
 test('模擬帳戶：兩台各下的單都留著，取消的不會跑回來；格式不對的不收', () => {
   const o = (i, u, more = {}) => ({ i, t: 'buy', id: '2330', q: 100, d: '2026-12-24', p: 2120, s: 1930, u, ...more }), r = merge(S({ sim: [o('aaaa1', 1), o('aaaa2', 5, { x: 1, u: Date.now() })], simc: 5e5 }), S({ sim: [o('aaaa2', 2), o('bbbb1', 3)] })); assert.deepEqual(r.out.data.sim.map(x => [x.i, x.x || 0]), [['aaaa1', 0], ['aaaa2', 1], ['bbbb1', 0]]); assert.equal(r.out.data.simc, 5e5);
   const d = decode(encode(S({ sim: [o('aaaa1', 1), o('aaaa3', 1, { t: 'stop', q: 0 }), o('aaaa4', 1, { id: '<img>' }), o('aaaa5', 1, { q: -5 }), o('aaaa6', 1, { t: 'drop' }), o('aaaa7', 1, { d: '昨天' }), o('aaaa8', 1, { id: 'NVDA' })], simc: -3 }))).data; assert.deepEqual(d.sim.map(x => x.i), ['aaaa1', 'aaaa3']); assert.equal(d.simc, undefined);
+});
+test('同一檔股票在兩台裝置各畫一條線：兩條都留；刪掉的跟著刪；同一條只有一邊移動過就用移動過的', () => {
+  const L = (id, p) => ({ id, t: 'h', a: { d: '2026-12-01', p } }), at = (data, t) => ({ data: { 'ink.2330': data }, t: { 'ink.2330': t } }), ids = r => r.out.data['ink.2330'].map(x => x.id).sort(), base = { 'ink.2330': [L('a1', 10), L('b1', 20)] };
+  assert.deepEqual(ids(merge(at([L('a1', 10), L('b1', 20), L('mine', 30)], 5), at([L('a1', 10), L('b1', 20), L('yours', 40)], 9), base)), ['a1', 'b1', 'mine', 'yours']);
+  assert.deepEqual(ids(merge(at([L('a1', 10)], 5), at([L('a1', 10), L('b1', 20), L('yours', 40)], 9), base)), ['a1', 'yours'], '這台刪掉的 b1 不會跑回來');
+  const r = merge(at([L('a1', 11), L('b1', 20)], 5), at([L('a1', 10), L('b1', 22)], 9), base).out.data['ink.2330']; assert.deepEqual(Object.fromEntries(r.map(x => [x.id, x.a.p])), { a1: 11, b1: 22 });
+  assert.deepEqual(Object.keys(based({ wls: 1, al: 2, skip: 3, 'ink.2330': 4, tx: 5, memo: 6 })), ['wls', 'al', 'skip', 'ink.2330']);
 });

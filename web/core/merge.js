@@ -16,6 +16,8 @@ function groups(o, a, b) {
   for (const v of [a, b]) for (const n of names(v)) if (!g.some(x => x.n === n)) { const more = ids(v, n).filter(x => !ids(o, n).includes(x)); if (more.length) g.push({ n, ids: more }); }
   if (!g.length) return a; for (const x of g.splice(12)) g[0].ids = [...new Set([...g[0].ids, ...x.ids])]; return { cur: 0, g };
 }
+// 畫線：兩邊各自多畫的都留，刪掉的跟著刪；同一條只有一邊改過就用改過的，兩邊都改過用比較新的那份
+function inks(o, a, b) { const M = l => new Map((l || []).map(x => [x.id, x])), O = M(o), A = M(a), B = M(b); return three([...O.keys()], [...A.keys()], [...B.keys()]).map(i => !A.has(i) || B.has(i) && O.has(i) && same(A.get(i), O.get(i)) ? B.get(i) : A.get(i)).slice(-40); }
 const key = x => `${x.id}|${x.op}|${x.p}`;
 const HOW = {
   tx: byItem, notes: byItem, scr: byItem, sim: byItem, wls: groups, skip: (o, a, b) => three(o || [], a, b).slice(-300),
@@ -23,8 +25,9 @@ const HOW = {
   memo: (o, a, b) => { const r = { ...a }; for (const [k, v] of Object.entries(b)) if (!r[k] || (v.u || 0) > (r[k].u || 0)) r[k] = v; return r; },
 };
 // 規則的 a 是「比較新的那一份」，一樣新時用雲端的，每台裝置才會得到一樣的結果
-// 需要記住上次同步內容的鍵
-export const BASE = ['wls', 'al', 'skip'];
+const how = k => HOW[k] || (k.startsWith('ink.') ? inks : null);
+// 清單類要記住上次同步時的內容，才分得出是「這邊新加的」還是「那邊刪掉的」
+export const based = d => Object.fromEntries(Object.entries(d).filter(([k]) => /^(?:wls|al|skip)$|^ink\./.test(k)));
 const sorted = v => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v;
 const same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 
@@ -33,7 +36,7 @@ export function merge(local, cloud, base = {}) {
   const out = { data: {}, t: {} }, down = [], L = local.data, C = cloud.data; let up = false;
   for (const k of new Set([...Object.keys(L), ...Object.keys(C)])) {
     if (!syncable(k)) continue; const a = L[k], b = C[k], ta = local.t?.[k] || 0, tb = cloud.t?.[k] || 0;
-    const v = a === undefined ? b : b === undefined ? a : HOW[k] ? HOW[k](base[k], ...(ta > tb ? [a, b] : [b, a])) : ta > tb ? a : b;
+    const v = a === undefined ? b : b === undefined ? a : how(k) ? how(k)(base[k], ...(ta > tb ? [a, b] : [b, a])) : ta > tb ? a : b;
     out.data[k] = v; out.t[k] = Math.max(ta, tb); if (a === undefined || !same(a, v)) down.push(k); if (b === undefined || !same(b, v)) up = true;
   }
   return { out, down, up };

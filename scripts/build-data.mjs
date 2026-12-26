@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import * as P from '../lib/providers.mjs';
 import { cached, readCache, writeCache, failures, sleep } from '../lib/http.mjs';
 import { compose, qualify } from '../lib/compose.mjs';
-import { tidy, withQuote, keepOld, applyEx, jumped, mergeRows, unsplit, still, carry, fixDiv, etfDiv, addSp } from '../lib/series.mjs';
+import { tidy, withQuote, keepOld, applyEx, jumped, mergeRows, unsplit, still, carry, fixDiv, etfDiv, addSp, lately } from '../lib/series.mjs';
 import { makeFill, makeMeter, official, redo, toB, toK } from '../lib/fill.mjs';
 import { collect } from '../lib/news.mjs';
 import { unpack, later } from '../web/core/kbars.js';
@@ -126,10 +126,10 @@ async function real() {
   // 計算時才逐檔讀進來，避免一次把全市場十年資料放進記憶體
   const read = f => { try { return JSON.parse(readFileSync(join(CACHE, f + '.json'), 'utf8')); } catch { return null; } };
   raw.ids = ids; raw.exAll = exAll; raw.bar = id => {
-    const c = read(`k/${id}`); if (!c?.k?.d0) return null; const off = official(id, c), u = unpack(c.k), own = u.bars.map((r, i) => r[4] * u.factor[i]), flat = off ? null : still(u.bars, own), cut = off ? null : unsplit(u.bars, flat || own, listed[id] || ''), /* 官方資料已經照官方的分割與減資換算過，不再猜 */ bars = cut?.bars || u.bars, adj = cut?.adj || flat || own, sp = addSp(c.sp, cut?.sp).map(s => [raw.splits.find(o => o[1] === id && Math.abs(Date.parse(o[0]) - Date.parse(s[0])) < 15 * 864e5)?.[0] || s[0], s[1]]); // 日期以官方的恢復交易日為準
+    const c = read(`k/${id}`); if (!c?.k?.d0) return null; const off = official(id, c), all = unpack(c.k), a = lately(all.bars), u = a ? { bars: all.bars.slice(a), factor: all.factor.slice(a) } : all, own = u.bars.map((r, i) => r[4] * u.factor[i]), flat = off ? null : still(u.bars, own), cut = off ? null : unsplit(u.bars, flat || own, listed[id] || ''), /* 官方資料已經照官方的分割與減資換算過，不再猜 */ bars = cut?.bars || u.bars, adj = cut?.adj || flat || own, sp = addSp(c.sp, cut?.sp).map(s => [raw.splits.find(o => o[1] === id && Math.abs(Date.parse(o[0]) - Date.parse(s[0])) < 15 * 864e5)?.[0] || s[0], s[1]]); // 日期以官方的恢復交易日為準
     // 配息的第五欄：分割過的股票，乘上它就是現在每股的金額
     const div = (/^00/.test(id) ? etfDiv : fixDiv)(c.dv, c.xr, u.bars, { from: listed[id] || '', upto: c.fm, sp: c.sp })?.map(r => { const m = later(sp, r[0]); return m === 1 ? r : [...r.slice(0, 4), m]; }) || null;
-    return { bars, adj, factor: adj.map((v, i) => v / bars[i][4]), k: cut || flat ? toK({ bars, adj }) : c.k, div, sp, off };
+    return { bars, adj, factor: adj.map((v, i) => v / bars[i][4]), k: cut || flat || a ? toK({ bars, adj }) : c.k, div, sp, off };
   }; raw.chip = id => read(`c/${id}`) || {}; raw.finHist = id => read(`fin/${id}`) || {};
   raw.failures = failures; return raw;
 }

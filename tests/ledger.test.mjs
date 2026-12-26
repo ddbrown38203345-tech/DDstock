@@ -1,7 +1,7 @@
 // 持股帳本與健檢：成本、損益、股利、貼上與匯出、每一條規則
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { book, dayGain, value, peak, stats, missing, offDay, parsePaste, toCSV, feeOf, taxRate, live, newId } from '../web/core/ledger.js';
+import { book, dayGain, value, peak, stats, missing, withCuts, offDay, parsePaste, toCSV, feeOf, taxRate, live, newId } from '../web/core/ledger.js';
 import { health, alike, stance } from '../web/core/health.js';
 
 let k = 0; const T = (t, id, d, q, p, o = {}) => ({ i: String(++k).padStart(6, '0'), t, id, d, q, p, ...o }), near = (a, b, e = 0.01) => assert.ok(Math.abs(a - b) <= e, `${a} ≠ ${b}`);
@@ -26,12 +26,21 @@ test('最多曾經賺多少：用還原價算，除息不會被當成下跌', ()
 test('分割前買的：最多曾經賺多少不會算錯，並提醒補記分割；股數已經換算過的，舊配息也跟著換算', () => {
   const K = { bars: [['2025-01-02', 0, 0, 0, 50], ['2025-06-18', 0, 0, 0, 60], ['2025-12-01', 0, 0, 0, 55]], factor: [1, 1, 1], sp: [['2025-06-18', 0.25]] }, dv = { '0050': [['2025-03-03', 2.7, 0, 1.4, 0.25], ['2025-07-21', 0.36, 0, 0.7]] }, KK = { '0050': K };
   // 原價 200 買 1000 股，還沒記分割
-  const a = [T('buy', '0050', '2025-01-02', 1000, 200)], h = book(a).hold[0]; near(peak(h, K.bars, K.factor, K.sp).now, 10); const m = missing(a, dv, '2025-12-31', [], KK); assert.deepEqual(m.map(x => [x.t, x.d, x.q, x.p]), [['split', '2025-06-18', 4, 0], ['div', '2025-07-21', 1000, 0.36], ['div', '2025-03-03', 1000, 2.7]]);
+  const a = [T('buy', '0050', '2025-01-02', 1000, 200)], h = book(a).hold[0]; near(peak(h, K.bars, K.factor, K.sp).now, 10); const m = missing(a, dv, '2025-12-31', [], KK); assert.deepEqual(m.map(x => [x.t, x.d, x.q, x.p]), [['split', '2025-06-18', 4, 0], ['div', '2025-07-21', 4000, 0.36], ['div', '2025-03-03', 1000, 2.7]], '分割之後的股利用分割後的股數算');
+  // 還沒補記也先照新的股數算：1,000 股、成本 200 變成 4,000 股、成本 50，不會變成大賠
+  const w = book(withCuts(a, m.filter(x => x.t === 'split'))).hold[0]; assert.equal(w.shares, 4000); near(w.cost, 50); assert.equal(withCuts(a, []), a); assert.equal(a.length, 1, '不會動到使用者的紀錄');
   // 記了分割：股數變四倍，不再提醒
   const b = [...a, T('split', '0050', '2025-06-20', 4, 0)]; near(peak(book(b).hold[0], K.bars, K.factor, K.sp).now, 10); assert.deepEqual(missing(b, dv, '2025-12-31', [], KK).map(x => [x.t, x.q, x.p]), [['div', 4000, 0.36], ['div', 1000, 2.7]]);
   // 直接用券商現在的股數和成本記
   const c = [T('buy', '0050', '2025-01-02', 4000, 50)]; near(peak(book(c).hold[0], K.bars, K.factor, K.sp).now, 10); assert.deepEqual(missing(c, dv, '2025-12-31', [], KK).map(x => [x.t, x.q, x.p]), [['div', 4000, 0.36], ['div', 4000, 0.675]]);
   assert.equal(missing(a, dv, '2025-12-31', ['0050|2025-06-18', '0050|2025-07-21', '0050|2025-03-03'], KK).length, 0);
+  // 按過「不用，股數已經是新的」：分割前的股利也用換算後的金額
+  assert.deepEqual(missing(a, dv, '2025-12-31', ['0050|2025-06-18'], KK).map(x => [x.t, x.q, x.p]), [['div', 1000, 0.36], ['div', 1000, 0.675]]);
+});
+test('分割過兩次、只記了一次：沒記的那次還是要提醒，記過的不再提醒', () => {
+  const K = { X: { bars: [['2024-01-02', 0, 0, 0, 10], ['2024-06-03', 0, 0, 0, 12], ['2025-06-02', 0, 0, 0, 13]], sp: [['2024-06-03', 0.25], ['2025-06-02', 0.5]] } }, a = [T('buy', 'X', '2024-01-02', 100, 80)], ask = l => missing(l, {}, '2025-12-31', [], K).map(x => [x.d, x.q]);
+  assert.deepEqual(ask(a), [['2025-06-02', 2], ['2024-06-03', 4]]); assert.deepEqual(ask([...a, T('split', 'X', '2024-06-03', 4, 0)]), [['2025-06-02', 2]]); assert.deepEqual(ask([...a, T('split', 'X', '2025-06-02', 2, 0)]), [['2024-06-03', 4]]); assert.deepEqual(ask([...a, T('split', 'X', '2024-06-03', 4, 0), T('split', 'X', '2025-06-02', 2, 0)]), []);
+  assert.equal(book(withCuts(a, missing(a, {}, '2025-12-31', [], K))).hold[0].shares, 800);
 });
 test('成績統計：勝率、平均賺賠、賺賠比', () => { const s = stats([{ pnl: 200, pct: 20, days: 10 }, { pnl: -50, pct: -5, days: 3 }, { pnl: -50, pct: -5, days: 5 }]); near(s.win, 1 / 3); assert.equal(s.gain, 20); assert.equal(s.loss, -5); assert.equal(s.pf, 2); assert.equal(stats([]).win, null); });
 test('漏記的股利：除息前持有才算，已記過或說不用的不再提醒', () => {

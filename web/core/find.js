@@ -18,7 +18,7 @@ export function finder(list) {
   const L = list.map(x => ({ ...x, I: norm(x.id), N: norm(x.name), A: [...(words[x.key || x.id] || []), ...(x.more ? x.more.split(' ').map(norm) : [])] })), by = (a, b) => b[0] - a[0] || (RANK[b[1].kind] || 0) - (RANK[a[1].kind] || 0) || (b[1].amt || 0) - (a[1].amt || 0) || (a[1].I < b[1].I ? -1 : 1);
   // 完全相同最優先，其次開頭相同，再來是包含
   const one = (x, t) => x.I === t || x.N === t ? 100 : x.A.includes(t) ? 95 : x.N.startsWith(t) ? 70 : x.I.startsWith(t) ? 65 : t.length > 1 && x.A.some(a => a.startsWith(t)) ? 60 : x.N.includes(t) ? 50 : x.N.length > 1 && t.length > x.N.length && t.startsWith(x.N) ? 44 + Math.min(5, x.N.length) : 0;
-  const score = (x, t) => { const s = one(x, t); if (s || !t.includes(' ')) return s; const p = t.split(' ').map(w => one(x, w)); return p.every(Boolean) ? Math.max(...p) : 0; };
+  const score = (x, t) => { const s = one(x, t); if (!t.includes(' ')) return s; const p = t.split(' ').map(w => one(x, w)), low = Math.min(...p); return Math.max(s, low < 50 ? low : Math.max(...p)); }; // 「元大台灣50反1 00632R」整句也像 0050，所以每個詞都要再各比一次；有一個詞只是勉強像，就不能算找到
   return {
     // 回傳 { hits, near }：near 是完全找不到時，最接近的幾個
     search(q, { limit = 12, kinds = null } = {}) {
@@ -28,8 +28,10 @@ export function finder(list) {
     },
     // 輸入框：完全相同才直接採用；只有一個可能時也採用；其他回傳 null，由畫面列出最接近的讓使用者選
     pick(q) {
-      const t = norm(q); if (!t) return null; const r = L.filter(x => x.kind === 'tw' || x.kind === 'us').map(x => [score(x, t), x]).filter(x => x[0]).sort(by);
-      return !r.length ? null : r[0][0] >= 95 || r.length === 1 && r[0][0] >= 45 || r[0][0] < 50 && r[0][0] > r[1][0] ? r[0][1] : null;
+      const t = norm(q); if (!t) return null; const S = L.filter(x => x.kind === 'tw' || x.kind === 'us'), r = S.map(x => [score(x, t), x]).filter(x => x[0]).sort(by), w = t.split(' ');
+      if (!r.length || !(r[0][0] >= 95 || r.length === 1 && r[0][0] >= 45 || r[0][0] < 50 && r[0][0] > r[1][0])) return null;
+      // 名稱和代號寫的是兩檔不同的股票（台積電 2454）：不猜，請使用者選
+      return w.length > 1 && S.some(x => x !== r[0][1] && w.includes(x.I)) ? null : r[0][1];
     },
   };
 }

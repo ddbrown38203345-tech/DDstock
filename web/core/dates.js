@@ -5,11 +5,20 @@ export const WD = '日一二三四五六', wd = d => new Date(ms(d)).getUTCDay()
 export const addDays = (d, k) => iso(ms(d) + k * DAY), gap = (a, b) => Math.round((ms(b) - ms(a)) / DAY);
 export const dayName = d => `${md(d)}（${WD[wd(d)]}）`;
 
+// 月/日。不是今年、離今天又超過兩個月的，把年份寫出來；剛跨年時，上個月的日子還是只寫月日
+export const dayWord = (d, today) => !d ? '' : `${d.slice(0, 4) !== today.slice(0, 4) && Math.abs(gap(today, d.slice(0, 10))) > 60 ? d.slice(0, 4) + '/' : ''}${md(d)}`;
+
 // 休市的每一天。連假在資料裡只有第一天和最後一天，中間的日子要展開
 export const restDays = events => { const s = new Set(); for (const [d, k, , , to] of events || []) if (k === 'hol') for (let t = ms(d); t <= ms(to || d); t += DAY) s.add(iso(t)); return s; };
 export const isRest = (d, rest) => [0, 6].includes(wd(d)) || rest.has(d);
 // 這一天，或之前最近一個有開市的日子
 export const lastOpen = (d, rest) => { while (isRest(d, rest)) d = addDays(d, -1); return d; };
+
+// 下次什麼時候開盤。今天就是開盤日、而今天的收盤資料還沒進來時，要說清楚這裡是哪一天的資料（hm：台灣時間 09:30 這種寫法）
+export function openWord(asOf, next, today, hm = '') {
+  if (!next) return ''; if (today < next) return `下次開盤 ${dayName(next)}`;
+  return today > next ? `這裡還是 ${md(asOf)} 的資料` : hm < '09:00' ? '今天 9 點開盤' : hm < '13:30' ? `今天盤中，這裡是 ${md(asOf)} 收盤的資料` : `今天已經收盤，這裡還是 ${md(asOf)} 的資料`;
+}
 
 // 還沒結束的事件；事件離今天多久。跨好幾天而且已經開始的寫「進行中」
 export const alive = (e, today) => (e[4] || e[0]) >= today;

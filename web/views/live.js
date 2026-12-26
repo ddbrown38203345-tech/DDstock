@@ -2,7 +2,7 @@
 import { $, esc, load, loadK, all, n, pc, cls, delta, go, store, lists, toast, trail, PACK } from '../util.js';
 import { value } from '../core/ledger.js';
 import { restDays } from '../core/dates.js';
-import { mine } from '../book.js';
+import { mine, ledger } from '../book.js';
 import { hasKey, join, tryKey, reset, status, liveIndex, watchPrice, tick, session, DOCS } from '../live.js';
 import { keyOk, sweep, clock, dayOf, LIMIT } from '../core/live.js';
 import { subnav, showTab, listTable, nameCell, wideBtn } from './parts.js';
@@ -26,7 +26,7 @@ export default async function (box) {
     const [m, by, C, T, O, LB] = await Promise.all([load('market'), all(), load('cal').catch(() => null), loadK('IX_TWII').catch(() => null), loadK('IX_TPEX').catch(() => null), load('lab').catch(() => null)]); if (dead) return;
     // 休市日：行事曆列的，加上最後交易日到下一個交易日之間
     const rest = [...restDays(C?.events)], ses = () => { const d = dayOf(Date.now()); return m.nextOpen && d > m.asOf && d < m.nextOpen ? 'shut' : session(Date.now(), rest); };
-    const hold = mine.calc().hold.filter(h => /^\d/.test(h.id)), ids = [...new Set([...hold.map(h => h.id), ...lists.ids().filter(i => /^\d/.test(i))])].slice(0, 60), H = Object.fromEntries(hold.map(h => [h.id, h])), Q = {}; trail.set(ids);
+    const hold = (await ledger(by)).hold.filter(h => /^\d/.test(h.id)), ids = [...new Set([...hold.map(h => h.id), ...lists.ids().filter(i => /^\d/.test(i))])].slice(0, 60), H = Object.fromEntries(hold.map(h => [h.id, h])), Q = {}; trail.set(ids);
     box.innerHTML = `${head}<p class="row between" style="margin-top:6px"><span id="st" role="status"></span><span class="row" style="gap:8px"><button id="ntf" hidden>允許跳出通知</button><button id="re" hidden>重新連線</button></span></p>
     <div class="card row lvi" id="ix" style="margin-top:10px"></div><div id="sum"></div>
     ${ids.length ? `<div class="head"><h2>持股和自選</h2>${wideBtn()}</div><div id="ql">${listTable({ first: r => nameCell(r, H[r.id] ? ' <span class="tag">持有</span>' : ''), cols: [['p', '現價', wait, null, 'a x'], ['chg', '今天', wait, null, 'b x'], ['room', '離停損', wait, null, 'c x'], ['pnl', '損益', r => H[r.id] ? '—' : '', null, 'c x'], ['at', '時間', wait, null, 'c x']], rows: ids.map(id => ({ id, name: by[id]?.name || id, w: by[id]?.w || '' })), href: r => go(r.id) })}</div>` : `<div class="card" style="margin-top:12px"><p>還沒有持股或自選股。先到<a href="#hold">我的持股</a>記一筆，或在個股頁按「加入自選」。</p></div>`}

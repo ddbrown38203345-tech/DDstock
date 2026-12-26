@@ -39,3 +39,17 @@ export function income(hold, divs, asOf) {
   const rows = hold.map(h => { const l = (divs[h.id] || []).filter(d => d[0] > y && d[0] <= asOf && d[1] > 0).map(d => { const a = h.shares * d[1] * (d[4] || 1), nhi = a >= NHI.min ? Math.round(a * NHI.rate) : 0; return { d: d[0], a, nhi, net: Math.max(0, a - nhi - WIRE) }; }), sum = k => l.reduce((s, x) => s + x[k], 0); for (const x of l) months[+x.d.slice(5, 7) - 1] += x.net; return { id: h.id, n: l.length, gross: sum('a'), nhi: sum('nhi'), net: sum('net') }; }).filter(r => r.n).sort((a, b) => b.net - a.net), all = k => rows.reduce((s, r) => s + r[k], 0);
   return { rows, gross: all('gross'), nhi: all('nhi'), net: all('net'), months };
 }
+
+// 兩邊相比怎麼說：都賠錢的時候不能寫「多賺」
+export const versusWord = (a, b) => a >= b ? (a < 0 ? '少賠' : '多賺') : b < 0 ? '多賠' : '少賺';
+// 依照「賺得多不多、跌得深不深」給一句建議：[顏色, 標題, 說明]。時間太短時先不下結論
+// broke：有幾項沒照風控規則。輸贏再好看，沒照規則就先講這個；todo 是該去哪裡處理
+export function verdict(r, broke = 0, todo = '先處理') {
+  const more = r.gain < 0 ? '賠得比較少' : '賺得多', less = r.gain < 0 ? '賠得比較多' : '賺得少', win = r.gain >= r.gain0, calm = r.dd >= r.dd0 - 1, y = (Date.parse(r.to) - Date.parse(r.from)) / 864e5 / 365.25, fix = broke ? `現在有 ${broke} 項沒照風控規則，${todo}。` : '';
+  if (y < 0.25) return [broke ? 'warning' : 'mute', '時間還太短', `不到三個月的輸贏多半是運氣。${fix || '先看有沒有照計畫停損，比較不用急。'}`];
+  const note = y < 1 ? '時間還不到一年，運氣的成分很大。' : '';
+  if (win && calm) return [broke ? 'warning' : 'good', `${more}，跌得也沒有比較深`, `${broke ? `結果不錯，但${fix}` : '維持現在的做法就好。'}${note}`];
+  if (win) return ['warning', `${more}，但中途跌得比較深`, `${r.gain < 0 ? '這次比較好，不代表風險比較小。' : '多賺的是用比較大的風險換來的。'}加碼之前，先確認自己撐得過 ${Math.round(Math.abs(r.dd))}% 的下跌。${fix}${note}`];
+  if (calm) return ['warning', `${less}，但中途跌得比較淺`, `${fix || '如果你要的是睡得安穩，這樣沒有問題。想多賺一點，可以把一部分換成 0050 這類市值型 ETF。'}${note}`];
+  return ['serious', `${less}，跌得又比較深`, `把大部分的錢放在 0050 這類市值型 ETF，自己選股的錢先縮到三成以下，等紀錄變好再加回來。${fix}${note}`];
+}

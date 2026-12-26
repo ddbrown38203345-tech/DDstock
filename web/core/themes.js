@@ -1,5 +1,5 @@
 // 族群資金輪動：誰正在吸金、誰在退潮，以及「照這個分數選族群」過去到底有沒有用。
-import { mean, clamp } from './indicators.js';
+import { mean } from './indicators.js';
 
 const chg = (a, i, n) => a[i] && a[i - n] ? a[i] / a[i - n] - 1 : null;
 const avg = (a, i, n) => { const s = a.slice(Math.max(0, i - n + 1), i + 1).filter(v => v != null); return s.length >= n * 0.7 ? mean(s) : null; };
@@ -26,20 +26,20 @@ export function themeBars(members, dates) {
   }
   return out;
 }
-// 強度分數：20 日相對強弱、5 日加速度、資金占比變化；離季線太遠會扣分（過熱）
+// 強弱：20 日相對強弱、5 日加速度、資金占比變化；離季線太遠會扣分（過熱）
 export function themeScore(t, index, total, i) {
   const r20 = chg(t.idx, i, 20), r5 = chg(t.idx, i, 5), r60 = chg(t.idx, i, 60), m20 = chg(index, i, 20), m5 = chg(index, i, 5), m60 = chg(index, i, 60), ma60 = avg(t.idx, i, 60);
   if ([r20, r5, r60, m20, m5, m60, ma60].some(v => v == null)) return null;
   const share = k => total[k] ? t.amt[k] / total[k] : null, sh = t.idx.map((_, k) => k > i - 60 && k <= i ? share(k) : null), s5 = avg(sh, i, 5), s60 = avg(sh, i, 60);
   const heat = s5 && s60 ? s5 / s60 - 1 : 0, rs20 = (r20 - m20) * 100, rs5 = (r5 - m5) * 100, ext = (t.idx[i] / ma60 - 1) * 100;
-  // raw 沒有封頂，用來排名次；score 是給人看的 0～100 分
-  const raw = 50 + rs20 * 1.6 + rs5 * 1.5 + heat * 25 - Math.max(0, ext - 20) * 1.5, score = clamp(raw, 0, 100);
+  const raw = 50 + rs20 * 1.6 + rs5 * 1.5 + heat * 25 - Math.max(0, ext - 20) * 1.5; // 只用來排名次
   const quad = rs20 >= 0 ? (rs5 >= 0 ? '領先' : '降溫') : (rs5 >= 0 ? '轉強' : '落後');
-  return { score, raw, rs20, rs5, r5: r5 * 100, r20: r20 * 100, r60: r60 * 100, heat: heat * 100, share: s5 == null ? null : s5 * 100, ext, quad, hot: ext > 20 };
+  return { raw, rs20, rs5, r5: r5 * 100, r20: r20 * 100, r60: r60 * 100, heat: heat * 100, share: s5 == null ? null : s5 * 100, ext, quad, hot: ext > 20 };
 }
 // 「領先」只給強度前 10 名，而且近 20 天真的有漲；其餘贏大盤的叫「偏強」，不然一大半的族群都是領先，等於沒有篩選
 export const LEAD = 10;
-export function settle(list) { const top = new Set(list.filter(Boolean).sort((a, b) => b.raw - a.raw).slice(0, LEAD)); for (const x of list) if (x?.quad === '領先' && !(top.has(x) && x.r20 > 0)) x.quad = '偏強'; return list; }
+// score（強度）：贏過百分之幾的族群，最強的 100、最弱的 0
+export function settle(list) { const V = list.filter(Boolean).sort((a, b) => b.raw - a.raw), top = new Set(V.slice(0, LEAD)); V.forEach((x, i) => { x.score = V.length > 1 ? (1 - i / (V.length - 1)) * 100 : 100; }); for (const x of list) if (x?.quad === '領先' && !(top.has(x) && x.r20 > 0)) x.quad = '偏強'; return list; }
 // 五種狀態的意思，以及風控優先的做法
 export const QUAD = {
   領先: { tip: '比大盤強又在加速，排在前 10 名', todo: '資金正在進來。想買就挑族群裡離月線近的，不要追離月線最遠的那一檔。' },

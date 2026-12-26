@@ -1,7 +1,7 @@
 // 使用者自己的紀錄：交易、每檔的計畫、策略、筆記與風控規則。只做紀錄，不會下單。
 // 每一筆都有編號與修改時間，兩台裝置同步時才知道哪一筆比較新；刪除只做記號，其他裝置才會跟著刪
 import { store, loadK, load, fileOf } from './util.js';
-import { book as calc, value, peak, feeOf, newId, dayGain, FEES } from './core/ledger.js';
+import { book as calc, value, peak, feeOf, newId, dayGain, live, missing, withCuts, FEES } from './core/ledger.js';
 import { RULES } from './core/health.js';
 import { qualify, rowFund, rowCyclic } from './core/stock.js';
 
@@ -32,10 +32,18 @@ export const mine = {
   notes: k => store.get('notes', []).filter(x => !x.x && (!k || x.k === k)).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : a.i < b.i ? 1 : -1), putNote(o) { return put('notes', store.get('notes', []), { ...o, i: o.i || newId(), u: Date.now() }); }, dropNote(i) { const o = store.get('notes', []).find(x => x.i === i); return !!o && put('notes', store.get('notes', []), { ...o, x: 1, u: Date.now() }); },
   calc: () => calc(mine.tx()),
   has: id => mine.calc().hold.some(h => h.id === id),
+  // 一檔的持股，手上有它的 K 線時用。還沒補記的分割先照新的股數算；cuts：還沒補記的
+  own(id, K, asOf) { const tx = mine.tx().filter(t => t.id === id), cuts = missing(tx, {}, asOf, store.get('skip', []), { [id]: K }); return { h: calc(withCuts(tx, cuts)).hold[0] || null, cuts }; },
 };
+// 整本帳。買進之後才分割或減資、又還沒補記的，先照新的股數算：不然賺錢的股票會變成大賠，健檢也會叫人賣。cuts：還沒補記的
+export async function ledger(by) {
+  const tx = mine.tx(), M = await load('market').catch(() => null), first = {}; for (const t of live(tx)) if (t.t === 'buy') first[t.id] ??= t.d;
+  const late = Object.keys(first).filter(id => by[id]?.sp?.some(s => s[0] > first[id])), K = Object.fromEntries(await Promise.all(late.map(async id => [id, await loadK(fileOf(id)).catch(() => null)])));
+  const cuts = late.length ? missing(tx, {}, M?.asOf || '', store.get('skip', []), K) : [], T = withCuts(tx, cuts); return { ...calc(T), tx: T, cuts, M };
+}
 // 目前持股加上現價、計畫與總表資料。deep＝另外讀 K 線算「最多曾賺多少」
 export async function holdings(by, { deep = false, themes = [] } = {}) {
-  const r = mine.calc(), M = await load('market').catch(() => null), fx = M?.indices.find(x => x.k === 'TWD')?.c || 32, gain = dayGain(mine.tx(), by, M?.asOf || ''), rows = value(r.hold, by, { fx, fees: mine.fees(), gain }), day = Object.entries(gain).reduce((s, [id, v]) => s + v * (/^\d/.test(id) ? 1 : fx), 0);
+  const r = await ledger(by), M = r.M, fx = M?.indices.find(x => x.k === 'TWD')?.c || 32, gain = dayGain(r.tx, by, M?.asOf || ''), rows = value(r.hold, by, { fx, fees: mine.fees(), gain }), day = Object.entries(gain).reduce((s, [id, v]) => s + v * (/^\d/.test(id) ? 1 : fx), 0);
   // 最多曾經賺多少，和損益用同一把尺（扣掉買賣的手續費和稅），同一張卡上才不會有兩種報酬率
   const top = (h, k) => { const p = k ? peak(h, k.bars, k.factor, k.sp) : null; return p && { ...p, pct: ((1 + h.pnlPct / 100) * (1 + p.pct / 100) / (1 + p.now / 100) - 1) * 100, now: h.pnlPct }; };
   const K = deep ? await Promise.all(rows.map(h => loadK(fileOf(h.id)).catch(() => null))) : [], D = deep ? await Promise.all(rows.map(h => load('s/' + fileOf(h.id)).catch(() => null))) : [], grp = {}; for (const t of themes) for (const x of t.members) grp[x.id] ??= t.name;

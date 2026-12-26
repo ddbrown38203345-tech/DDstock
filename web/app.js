@@ -5,7 +5,7 @@ import { INDEX } from './core/indices.js';
 import { register } from './pwa.js';
 import * as cloud from './cloud.js';
 import * as push from './push.js';
-import { showTab } from './views/parts.js';
+import { SUBS, showTab } from './views/parts.js';
 import { finderOf, hitRow, seen as looked } from './lookup.js';
 import { openLook, setLook } from './aa.js';
 
@@ -15,7 +15,7 @@ const back = cloud.returning() ? location.hash : ''; if (back) history.replaceSt
 // 上鎖的網站：密碼對了才往下走。沒有上鎖的會直接通過
 await gate($('#view'));
 // 用到才載入，首頁不必等 K 線元件
-const V = { home: () => import('./views/home.js'), watch: () => import('./views/watch.js'), flow: () => import('./views/flow.js'), inst: () => import('./views/inst.js'), map: () => import('./views/map.js'), pick: () => import('./views/pick.js'), hold: () => import('./views/hold.js'), log: () => import('./views/log.js'), plan: () => import('./views/plan.js'), risk: () => import('./views/risk.js'), more: () => import('./views/more.js'), cal: () => import('./views/cal.js'), us: () => import('./views/us.js'), check: () => import('./views/check.js'), gloss: () => import('./views/gloss.js'), set: () => import('./views/settings.js'), about: () => import('./views/about.js'), acct: () => import('./views/acct.js'), live: () => import('./views/live.js'), news: () => import('./views/news.js'), rank: () => import('./views/rank.js'), learn: () => import('./views/learn.js'), shape: () => import('./views/shape.js'), perf: () => import('./views/perf.js'), paper: () => import('./views/paper.js'), etf: () => import('./views/etf.js'), vs: () => import('./views/vs.js'), quiz: () => import('./views/quiz.js') }, SUB = { news: 'home', rank: 'pick', etf: 'pick', vs: 'pick', quiz: 'pick', learn: 'pick', shape: 'pick', inst: 'flow', map: 'flow', live: 'hold', log: 'hold', perf: 'hold', plan: 'hold', risk: 'hold', cal: 'home', us: 'home', check: 'more', gloss: 'more', set: 'more', about: 'more', acct: 'more' };
+const V = { home: () => import('./views/home.js'), watch: () => import('./views/watch.js'), flow: () => import('./views/flow.js'), inst: () => import('./views/inst.js'), map: () => import('./views/map.js'), pick: () => import('./views/pick.js'), hold: () => import('./views/hold.js'), log: () => import('./views/log.js'), plan: () => import('./views/plan.js'), risk: () => import('./views/risk.js'), more: () => import('./views/more.js'), cal: () => import('./views/cal.js'), us: () => import('./views/us.js'), check: () => import('./views/check.js'), gloss: () => import('./views/gloss.js'), set: () => import('./views/settings.js'), about: () => import('./views/about.js'), acct: () => import('./views/acct.js'), live: () => import('./views/live.js'), news: () => import('./views/news.js'), rank: () => import('./views/rank.js'), learn: () => import('./views/learn.js'), shape: () => import('./views/shape.js'), perf: () => import('./views/perf.js'), paper: () => import('./views/paper.js'), etf: () => import('./views/etf.js'), vs: () => import('./views/vs.js'), quiz: () => import('./views/quiz.js') }, SUB = { ...Object.fromEntries(Object.entries(SUBS).flatMap(([g, l]) => l.map(([k]) => [k, g]))), check: 'more', gloss: 'more', set: 'more', about: 'more', acct: 'more' };
 let clean = null, seq = 0, tab = 'home', stamp = 0, last = null; const seen = new Map();
 function parse() {
   let h = 'home'; try { h = decodeURIComponent(location.hash.slice(1)) || h; } catch { /* 網址打錯就回速報 */ }

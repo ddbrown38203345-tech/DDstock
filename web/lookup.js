@@ -39,12 +39,12 @@ export async function bindStock(input, { kinds = ['tw', 'us'], onPick = null, on
     const t = input.value.trim(); if (!t || cur && norm(t) === norm(show(cur.id))) return close(); const r = f.search(t, { limit: 6, kinds }), L = r.hits.length ? r.hits : r.near;
     ul.innerHTML = `${r.hits.length ? '' : `<li class="none">找不到「${esc(t.slice(0, 20))}」${L.length ? '，你是不是要找：' : ''}</li>`}${L.map((x, i) => hitRow(x, 'button').replace('<li>', `<li role="option" id="${CSSID(input.id)}-${i}">`)).join('')}`; ul.hidden = false; on = -1; input.setAttribute('aria-expanded', 'true');
   };
-  const take = id => { input.value = show(id); set(f.by[id]); close(); input.dispatchEvent(new Event('change', { bubbles: true })); onTake?.(f.by[id]); }, settle = () => { const r = input.value.trim() ? ok(f.pick(input.value)) : null; if (r) { input.value = show(r.id); close(); } set(r); return r; };
+  const take = id => { input.value = show(id); set(f.by[id]); close(); input.dispatchEvent(new Event('change', { bubbles: true })); onTake?.(f.by[id]); }, settle = () => { const same = cur && norm(input.value) === norm(show(cur.id)), r = same ? cur : input.value.trim() ? ok(f.pick(input.value)) : null; if (r) { input.value = show(r.id); close(); } set(r); return r; };
   input.stock = () => cur && norm(input.value) === norm(show(cur.id)) ? cur : ok(f.pick(input.value));
   input.setStock = id => { input.value = show(id); set(f.by[id] || null); close(); };
   input.addEventListener('input', () => { if (cur && norm(input.value) !== norm(show(cur.id))) set(null); list(); });
   input.addEventListener('focus', () => { input.select(); if (!cur) list(); });
   input.addEventListener('keydown', e => { const B = $$('button', ul); if (ul.hidden || !B.length) return; if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); on = (on + (e.key === 'ArrowDown' ? 1 : -1) + B.length) % B.length; B.forEach((b, i) => b.classList.toggle('on', i === on)); } else if (e.key === 'Enter') { const b = B[on], r = b ? null : ok(f.pick(input.value)); if (b || !r || onTake) e.preventDefault(); if (b) take(b.dataset.id); else if (r && onTake) take(r.id); } else if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); } });
   ul.addEventListener('pointerdown', e => e.preventDefault()); ul.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) { e.preventDefault(); take(b.dataset.id); } });
-  input.addEventListener('blur', () => { if (!settle() && !input.value.trim()) close(); }); return input;
+  input.addEventListener('blur', () => { if (!settle() && !(input.value.trim() && $('button', ul))) close(); }); return input;
 }

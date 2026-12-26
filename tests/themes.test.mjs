@@ -23,7 +23,10 @@ test('族群 K 線的收盤和指數一致，高低包住開收', () => {
 const walk = (n, day) => { let v = 100; return Array.from({ length: n }, (_, i) => v *= 1 + day(i)); };
 test('強弱分數：贏大盤又加速是領先，輸大盤是落後，資料不夠回傳 null', () => {
   const flat = walk(100, () => 0), amt = Array(100).fill(1), tot = Array(100).fill(50), T = f => ({ idx: walk(100, f), amt }); assert.equal(themeScore(T(() => 0.004), flat, tot, 99).quad, '領先'); assert.equal(themeScore(T(() => -0.004), flat, tot, 99).quad, '落後');
-  assert.equal(themeScore(T(i => i > 94 ? -0.01 : 0.01), flat, tot, 99).quad, '降溫'); assert.equal(themeScore(T(i => i > 94 ? 0.01 : -0.01), flat, tot, 99).quad, '轉強'); assert.equal(themeScore(T(() => 0), flat, tot, 30), null); const x = themeScore(T(() => 0.02), flat, tot, 99); assert.ok(x.hot && x.score <= 100 && x.score >= 0);
+  assert.equal(themeScore(T(i => i > 94 ? -0.01 : 0.01), flat, tot, 99).quad, '降溫'); assert.equal(themeScore(T(i => i > 94 ? 0.01 : -0.01), flat, tot, 99).quad, '轉強'); assert.equal(themeScore(T(() => 0), flat, tot, 30), null); const x = themeScore(T(() => 0.02), flat, tot, 99); assert.ok(x.hot);
+});
+test('強度是贏過百分之幾的族群：最強的 100、最弱的 0，不會好幾個一起封頂；沒有分數的不排', () => {
+  const L = settle([{ raw: 900, r20: 5, quad: '領先' }, null, { raw: 300, r20: 5, quad: '領先' }, { raw: -80, r20: -9, quad: '落後' }, { raw: 120, r20: -1, quad: '領先' }, { raw: 60, r20: 1, quad: '降溫' }]); assert.deepEqual(L.map(x => x && x.score), [100, null, 75, 0, 50, 25]); assert.equal(L[4].quad, '偏強', '近 20 天沒有漲的不叫領先');
 });
 test('輪動回測只用當時的資料：強者一直強時才會贏', () => {
   const n = 400, flat = walk(n, () => 0), tot = Array(n).fill(100), amt = Array(n).fill(1), t = Array.from({ length: 12 }, (_, k) => ({ idx: walk(n, () => (k - 6) / 4000), amt })), r = themeBacktest(t, flat, tot); assert.ok(r.ok && r.win === 1 && r.excess > 0); assert.equal(themeBacktest(t, flat.slice(0, 120), tot).ok, false);

@@ -66,17 +66,23 @@ export function offDay(K, d, p, room = 0.03) {
   const b = K?.bars?.find(x => x[0] >= d); if (!b || gap(d, b[0]) > 6 || !(p > 0)) return null; const k = later(K.sp, b[0]), ok = (lo, hi) => p >= lo * (1 - room) && p <= hi * (1 + room);
   return ok(b[3], b[2]) || ok(b[3] / k, b[2] / k) ? null : { d: b[0], lo: b[3] / k, hi: b[2] / k };
 }
+// 還沒補記的分割與減資（missing 找到的），計算時先當作已經記了：股數、成本和損益才對得上現在的股價。只用來算，不會寫進使用者的紀錄
+export const withCuts = (tx, cuts) => cuts.length ? [...tx, ...cuts.map((x, k) => ({ i: `cut${k}`, t: 'split', id: x.id, d: x.d, q: x.q, p: 0 }))] : tx;
 // 漏記的股利、配股與分割：前一天還持有、卻沒有對應紀錄。divs[id] = [[除息日, 每股現金, 每股配股, 殖利率, 換算成現在每股的倍數], …]；K[id] = { bars, sp }
 export function missing(tx, divs, asOf, skip = [], K = {}) {
   // 1 拆 4 用參考價回推會變成 4.0002，靠近整數就用整數
   const even = q => { const near = v => Math.abs(v / Math.round(v) - 1) < 0.004; return q >= 1.5 && near(q) ? Math.round(q) : q < 0.7 && near(1 / q) ? +(1 / Math.round(1 / q)).toFixed(6) : +q.toFixed(6); };
-  const T = live(tx), out = [], no = new Set(skip), ids = new Set(T.filter(t => t.t === 'buy').map(t => t.id)), held = (id, d) => { const b = T.filter(t => t.id === id && t.d < d); return b.length ? book(b).hold[0] : null; }, old = (h, id) => h.buys.some(([d, , p]) => asNow(K[id], d, p) !== 1);
-  // 分割前買的、價格也是分割前的，卻沒有記分割：股數和損益會差好幾倍，排最前面
-  for (const id of ids) for (const [d, m] of K[id]?.sp || []) { if (d > asOf || no.has(`${id}|${d}`) || T.some(x => x.id === id && x.t === 'split' && Math.abs(gap(d, x.d)) <= 40)) continue; const h = held(id, d); if (h?.shares > 0 && old(h, id)) out.push({ t: 'split', id, d, q: even(1 / m), p: 0 }); }
+  let T = live(tx); const out = [], no = new Set(skip), ids = new Set(T.filter(t => t.t === 'buy').map(t => t.id)), held = (id, d) => { const b = T.filter(t => t.id === id && t.d < d); return b.length ? book(b).hold[0] : null; };
+  // 分割前買的、價格也是分割前的，卻沒有記分割：股數和損益會差好幾倍，排最前面。記過的、使用者說不用的，不再拿來比
+  for (const id of ids) {
+    const left = (K[id]?.sp || []).filter(([d]) => d <= asOf && !no.has(`${id}|${d}`) && !T.some(x => x.id === id && x.t === 'split' && Math.abs(gap(d, x.d)) <= 40)), now = { bars: K[id]?.bars, sp: left };
+    for (const [d, m] of left) { const h = held(id, d); if (h?.shares > 0 && h.buys.some(([b, , p]) => asNow(now, b, p) !== 1)) out.push({ t: 'split', id, d, q: even(1 / m), p: 0 }); }
+  }
+  T = live(withCuts(T, out)); // 分割之後的股利，用分割後的股數算
   for (const id of ids) for (const [d, pay, stk, , now = 1] of divs[id] || []) {
     if (d > asOf || no.has(`${id}|${d}`)) continue; const h = held(id, d), have = h?.shares || 0; if (!(have > 0)) continue;
     // 股數已經用分割後的記，分割前的配息也要換算成現在的每股金額
-    const cash = now !== 1 && !T.some(x => x.id === id && x.t === 'split' && x.d >= d) && !old(h, id) ? pay * now : pay;
+    const cash = now !== 1 && !T.some(x => x.id === id && x.t === 'split' && x.d >= d) ? pay * now : pay;
     const near = (t, k) => T.some(x => x.id === id && x.t === t && gap(d, x.d) >= -5 && gap(d, x.d) <= k); if (cash > 0 && !near('div', 100)) out.push({ t: 'div', id, d, q: have, p: cash }); if (stk > 0 && Math.floor(have * stk) > 0 && !near('stk', 130)) out.push({ t: 'stk', id, d, q: Math.floor(have * stk), p: 0 });
   }
   return out.sort((a, b) => (b.t === 'split') - (a.t === 'split') || (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));

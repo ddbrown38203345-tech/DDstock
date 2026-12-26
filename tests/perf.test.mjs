@@ -1,7 +1,7 @@
 // 績效：和「同一天拿一樣的錢買 0050」比較、分割、賣一半、美股換匯、預估股利
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { versus, monthly, income, NHI, WIRE } from '../web/core/perf.js';
+import { versus, verdict, versusWord, monthly, income, NHI, WIRE } from '../web/core/perf.js';
 import { book, value, offDay } from '../web/core/ledger.js';
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) <= e, `${a} ≠ ${b}`);
 const day = i => new Date(Date.UTC(2025, 0, 6 + i)).toISOString().slice(0, 10), K = (closes, o = {}) => ({ bars: closes.map((c, i) => [day(i), c, c, c, c, 1000]), factor: o.factor || closes.map(() => 1), sp: o.sp || [] });
@@ -41,4 +41,11 @@ test('成交價和那天的股價對不起來會抓出來；分割前的原價�
   const k = { bars: [[day(0), 100, 105, 98, 103, 1], [day(1), 103, 110, 101, 108, 1], [day(4), 108, 112, 107, 111, 1]], sp: [] };
   assert.equal(offDay(k, day(0), 100), null); assert.equal(offDay(k, day(0), 107.9), null, '零股和盤後會差一點點'); assert.deepEqual(offDay(k, day(0), 120), { d: day(0), lo: 98, hi: 105 }); assert.deepEqual(offDay(k, day(2), 90), { d: day(4), lo: 107, hi: 112 }, '休市日看下一個交易日');
   assert.equal(offDay(k, day(20), 90), null, '沒有資料的日子不判斷'); assert.equal(offDay(null, day(0), 90), null); const s = { ...k, sp: [[day(3), 0.25]] }; assert.equal(offDay(s, day(0), 400), null); assert.equal(offDay(s, day(0), 100), null); assert.deepEqual(offDay(s, day(0), 200), { d: day(0), lo: 392, hi: 420 });
+});
+test('評語：賠錢時不說多賺；沒照風控規則時，成績再好也先講規則', () => {
+  assert.deepEqual([versusWord(5, 3), versusWord(3, 5), versusWord(-3, -5), versusWord(-5, -3), versusWord(-1, 5), versusWord(5, -1)], ['多賺', '少賺', '少賠', '多賠', '少賺', '多賺']);
+  const r = { from: '2025-01-01', to: '2026-06-01', gain: 10, gain0: 5, dd: -10, dd0: -20 }, all = [r, { ...r, dd: -30 }, { ...r, gain: 1 }, { ...r, gain: 1, dd: -30 }, { ...r, to: '2025-02-01' }];
+  assert.deepEqual(all.map(x => verdict(x)[0]), ['good', 'warning', 'warning', 'serious', 'mute']); assert.match(verdict(r)[2], /維持現在的做法/); assert.match(verdict({ ...r, gain: -5, gain0: -10 })[1], /賠得比較少/);
+  for (const x of all) { const [k, , d] = verdict(x, 2, '先處理上面寫的'); assert.ok(k !== 'good' && k !== 'mute', d); assert.match(d, /現在有 2 項沒照風控規則，先處理上面寫的。/); assert.doesNotMatch(d, /維持現在的做法|睡得安穩/); }
+  assert.match(verdict({ ...r, from: '2026-01-01' })[2], /不到一年/, '時間短要講');
 });

@@ -14,7 +14,7 @@ export default async function (box) {
   box.innerHTML = `${subnav('flow', 'flow')}<h1>錢正在流到哪些族群</h1>
   <div class="card" style="margin-top:14px">${say(next.length ? `目前最強的是${names(next)}` : '目前沒有又強又還沒漲過頭的族群')}
   <p>${red ? `大盤是紅燈（${esc(L.title)}），強的族群也先觀察，不要新買進。` : '想買就從這裡挑離月線近的，不要追漲最多的那一檔。'}最弱的是${names(weak)}，先不要碰。</p>
-  ${how(`看 20 日和 5 日各贏大盤多少、資金占比有沒有增加，離季線太遠會扣分，換算成 0～100 分的「強度」。${t.bt?.ok ? `用這個分數選族群，過去 ${t.bt.n} 次（每 ${t.bt.h} 個交易日換一次前 ${t.bt.top} 名）平均比全部族群多 ${pc(t.bt.excess, 2)}，贏的次數占 ${(t.bt.win * 100).toFixed(0)}%。${t.bt.excess < 0.5 || t.bt.win < 0.55 ? '優勢很小，只能當線索，不能當保證。' : '有優勢，但不是每次都對。'}名單是現在挑的，實際效果會比回測差。` : '歷史資料不足，還沒檢驗過這個方法準不準。'}`, '怎麼算的，準不準')}</div>
+  ${how(`看 20 日和 5 日各贏大盤多少、資金占比有沒有增加，離季線太遠會扣分，再排名次。「強度」80，代表比 80% 的族群強。${t.bt?.ok ? `用這個方法選族群，過去 ${t.bt.n} 次（每 ${t.bt.h} 個交易日換一次前 ${t.bt.top} 名）平均比全部族群多 ${pc(t.bt.excess, 2)}，贏的次數占 ${(t.bt.win * 100).toFixed(0)}%。${t.bt.excess < 0.5 || t.bt.win < 0.55 ? '優勢很小，只能當線索，不能當保證。' : '有優勢，但不是每次都對。'}名單是現在挑的，實際效果會比回測差。` : '歷史資料不足，還沒檢驗過這個方法準不準。'}`, '怎麼算的，準不準')}</div>
   <div class="chips slide" id="gs" style="margin-top:16px">${G.map(([k, v]) => `<button data-g="${k}" aria-pressed="${st.g === k}">${esc(v)}</button>`).join('')}</div>
   <div class="row between" style="margin-top:10px"><span class="seg" id="vw" role="group" aria-label="顯示方式">${VIEWS.map(([k, v]) => `<button data-v="${k}" aria-pressed="${st.view === k}">${v}</button>`).join('')}</span><span id="wd">${wideBtn()}</span></div><div id="out" style="margin-top:12px"></div>`;
   const draw = () => {

@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { readFile } from 'node:fs/promises';
-import { exFactor, tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, mergeRev, mergeFin, unsplit, still, suspect, rebuild, carry, fixDiv, etfDiv, oddDiv, toNow, addSp, trusted, climbs } from '../lib/series.mjs';
+import { exFactor, tidy, withQuote, holes, patch, keepOld, applyEx, jumped, mergeRows, mergeRev, mergeFin, unsplit, still, suspect, rebuild, carry, fixDiv, etfDiv, oddDiv, toNow, addSp, trusted, climbs, lately } from '../lib/series.mjs';
 import * as P from '../lib/providers.mjs'; import { getText } from '../lib/http.mjs';
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 const B = { bars: [['2026-12-18', 10, 11, 9, 10, 5], ['2026-12-22', 10, 11, 9, 10, 5], ['2026-12-23', 10, 11, 9, 10, 0]], adj: [9, 9, 10] };
@@ -155,4 +155,22 @@ test('颱風臨時休市：官方寫原定的除息日、來源寫恢復交易�
 });
 test('同一天配息又配股：現金被除過倍數的，用官方參考價找出公告的金額', () => {
   const bars = [row(0, 1465), row(1, 715)], ex = { [D(1)]: 715 / 1465 }, o = { upto: D(1) }, right = [[D(1), 35, 1, 2.389]]; assert.deepEqual(fixDiv([[D(1), 17.5, 1]], ex, bars, o), right); assert.deepEqual(fixDiv([[D(1), 35, 1]], ex, bars, o), right);
+});
+test('漏掉的分割：來源某一天寫錯、沒有漲跌幅限制的 ETF 盤中漲一倍、離譜的倍數，都不當成分割', () => {
+  const U = b => unsplit(b, b.map(r => r[4])), c = u => u.bars.map(r => +r[4].toFixed(4));
+  // 南光 2025-01-10：那一天的價格多乘 100，成交量是對的
+  const a = U([['2025-01-08', 41.5, 41.5, 41, 41.1, 41], ['2025-01-09', 41.35, 41.4, 40.9, 41.2, 107], ['2025-01-10', 4335, 4335, 4175, 4215, 320], ['2025-01-13', 42.5, 43.2, 41.9, 42, 278], ['2025-01-14', 42, 42, 41.45, 41.45, 87]]);
+  assert.deepEqual(a.sp, []); assert.deepEqual(c(a), [41.1, 41.2, 42.15, 42, 41.45]); assert.deepEqual(a.bars.map(r => Math.round(r[5])), [41, 107, 320, 278, 87]); assert.ok(a.adj.every((v, i) => Math.abs(v - a.bars[i][4]) < 1e-9));
+  // 00668K 2026-12-21：沒有成交的那天混進另一個幣別的價格，沿用前一天
+  const k = U([['2026-12-17', 17.52, 17.52, 17.52, 17.52, 2], ['2026-12-18', 17.91, 17.91, 17.91, 17.91, 2], ['2026-12-21', 60.15, 60.15, 60.15, 60.15, 0], ['2026-12-22', 18.23, 18.23, 18.23, 18.23, 2]]); assert.deepEqual(k.sp, []); assert.deepEqual(c(k), [17.52, 17.91, 17.91, 18.23]); assert.equal(k.bars[2][5], 0); assert.equal(k.adj[2], k.adj[1]);
+  // 00887 2024 年 10 月：盤中真的漲一倍，隔天跌一半
+  assert.equal(U([['2024-10-01', 12.26, 13, 12.04, 12.35, 8], ['2024-10-04', 13.11, 19.5, 13.11, 17.95, 27], ['2024-10-07', 18.11, 38.83, 18.11, 38.83, 83], ['2024-10-08', 31.43, 33, 19.81, 20, 122], ['2024-10-11', 25.3, 25.3, 21.15, 22.15, 16], ['2024-10-14', 12.49, 18.66, 8.5, 10.86, 105]]), null);
+  // 光耀 2022-05-05：更早的價格差了快一萬倍，只換算價格，不能叫人補記「1 股變 9,654 股」
+  const g = U([['2022-05-03', 205000, 207500, 202000, 207500, 10], ['2022-05-04', 209500, 209500, 205500, 209000, 10], ['2022-05-05', 20.9, 21.7, 20.9, 21.65, 111]]); assert.deepEqual(g.sp, []); assert.ok(g.bars[1][4] > 20 && g.bars[1][4] < 23);
+  // 真的分割還是要認得，前後兩次分割也不會被當成寫錯
+  assert.deepEqual(U([['2026-01-02', 200, 202, 198, 200, 1], ['2026-01-05', 50, 51, 49, 50, 4]]).sp, [['2026-01-05', 0.25]]); assert.deepEqual(U([['2026-01-02', 200, 202, 198, 200, 1], ['2026-01-05', 50, 51, 49, 50, 4], ['2026-01-06', 50, 51, 49, 50, 4], ['2026-01-07', 25, 25.5, 24.5, 25, 8]]).sp, [['2026-01-05', 0.25], ['2026-01-07', 0.5]]);
+});
+test('離開市場好幾年又回來的股票：只留回來之後的價格，開頭沒有成交的也不要；中間只停牌幾個月的不動', () => {
+  const b = (d, c, v = 1000) => [d, c, c, c, c, v]; assert.equal(lately([b('2019-01-03', 2.7), b('2019-01-04', 2.3), b('2024-12-26', 2.3, 0), b('2024-12-27', 2.3, 0), b('2024-12-31', 44.4), b('2025-01-02', 49.3)]), 4);
+  assert.equal(lately([b('2024-01-03', 20), b('2024-08-01', 22), b('2024-08-02', 23)]), 0); assert.equal(lately([]), 0);
 });

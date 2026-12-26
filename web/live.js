@@ -37,11 +37,11 @@ export function watchPrice(q, name) {
 }
 
 // ── 個股頁的即時區塊 ──
-export function liveStock(el, { code, name }) {
+export function liveStock(el, { code, name, own }) {
   el.hidden = false; el.innerHTML = `<div class="row between"><h2 style="margin:0">盤中即時</h2><small data-s role="status"></small></div><div class="lv"><div><p class="row" style="gap:4px 12px"><span class="price num" data-p>—</span><span data-c></span></p><div data-m></div></div><div data-b></div></div><p data-k class="mute" style="margin-top:8px"></p><small>行情來自富果，用你自己的金鑰連線，只在這個瀏覽器顯示。下單前以券商報價為準。</small>`;
   const chart = intraday($('[data-m]', el), { label: `${name}分時走勢` }), J = join(f => { $('[data-s]', el).innerHTML = status(f); }); let q = null, L = [], day = '', raf = 0;
   const paint = () => {
-    raf = 0; if (!q) return; const p = q.p ?? q.trial, chg = q.ref ? (p / q.ref - 1) * 100 : null, m = mine.memo(code), h = mine.calc().hold.find(x => x.id === code), old = q.day && q.day < dayOf(Date.now());
+    raf = 0; if (!q) return; const p = q.p ?? q.trial, chg = q.ref ? (p / q.ref - 1) * 100 : null, m = mine.memo(code), h = own(), old = q.day && q.day < dayOf(Date.now());
     $('[data-p]', el).className = `price num ${cls(chg)}`; $('[data-p]', el).textContent = tick(p); $('[data-c]', el).innerHTML = `${delta(chg)} <small>${q.p == null ? '試撮，還沒成交　' : ''}${old ? `${esc(q.day)} ` : ''}${q.at ? clock(q.at) : ''}${q.halt ? '　暫停交易' : q.up ? '　漲停' : q.dn ? '　跌停' : ''}</small>`;
     $('[data-b]', el).innerHTML = book(q); chart.draw(L, q.ref);
     const stop = m.stop, room = stop && q.p ? (1 - stop / q.p) * 100 : null, mv = h && q.p ? value([h], { [code]: { c: q.p } }, { fees: mine.fees() })[0] : null; $('[data-k]', el).className = room != null && room <= 0 ? 'critical' : 'mute'; $('[data-k]', el).textContent = [mv ? `你的成本 ${tick(+h.cost.toFixed(2))}，目前 ${pc(mv.pnlPct)}（已扣費稅）` : '', room == null ? '' : room <= 0 ? `已經跌到你的停損價 ${tick(stop)}，照計畫賣出，不要攤平` : `再跌 ${n(room, 1)}% 會碰到你的停損價 ${tick(stop)}`].filter(Boolean).join('；');

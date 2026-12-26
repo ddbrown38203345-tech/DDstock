@@ -4,6 +4,8 @@ const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', helli
 const char = k => { const c = k[0] === '#' ? (/^#x/i.test(k) ? parseInt(k.slice(2), 16) : +k.slice(1)) : 0; return c > 31 && c < 0x110000 ? String.fromCodePoint(c) : ENT[k.toLowerCase()] ?? ''; };
 export const plain = s => String(s ?? '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]*>/g, ' ').replace(/&(#x?[\da-f]+|[a-z]+);/gi, (_, k) => char(k)).replace(/<[^>]*>/g, ' ').replace(/[\s\u3000\u200b]+/g, ' ').trim();
 export const taipei = t => { const v = typeof t === 'number' ? t : Date.parse(t); return Number.isFinite(v) ? new Date(v + 288e5).toISOString().slice(0, 16).replace('T', ' ') : ''; };
+// 公告的主旨在原始檔裡會換行，換行變成空白後，同一則會有「公司 公告」和「公司公告」兩種寫法：中文字之間的空白拿掉
+export const glue = t => t.replace(/([\u3000-\u9fff\uff00-\uffef]) +(?=[\u3000-\u9fff\uff00-\uffef])/g, '$1');
 export const safe = h => /^https:\/\/[^\s"'<>]+$/.test(h || '');
 
 // RSS → [[時間, 標題, 出處, 連結], …]。沒有時間、標題或安全連結的不收
