@@ -17,4 +17,5 @@ test('三大法人的一句話：今天和近五天方向相反時要說「不�
   assert.match(gist(F([10, 10, 10, 10, 10], [-1, -1, -1, -1, -1], [100, 100, 100, 100, 100, 100])).text, /近 5 天外資也是買超/); assert.equal(gist({ inst: [], fut: [] }), null); assert.equal(gist(F([1, 1, 1, 1, 1], [0, 0, 0, 0, 0], [])).tone, '');
 });
 
+test('四捨五入之後是零的數字，不會寫成 -0 或 +0', async () => { const { n, pc } = await import('../web/util.js'); assert.deepEqual([n(-0.3), n(-0.04, 1), n(-1234.5, 1), n(0)], ['0', '0.0', '-1,234.5', '0']); assert.deepEqual([pc(-0.3, 0), pc(0.04), pc(-0.04), pc(-0.05, 2), pc(1.26), pc(null)], ['0%', '0.0%', '0.0%', '-0.05%', '+1.3%', '—']); });
 test('日期照台灣時間：早上 8 點以前也不會少一天', async () => { const { twDay } = await import('../web/util.js'); assert.equal(twDay(Date.parse('2026-12-24T23:30:00Z')), '2026-12-25'); assert.equal(twDay(Date.parse('2026-12-25T15:59:00Z')), '2026-12-25'); assert.equal(twDay(Date.parse('2026-12-25T16:00:00Z')), '2026-12-26'); });

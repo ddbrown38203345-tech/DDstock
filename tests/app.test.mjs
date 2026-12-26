@@ -55,3 +55,5 @@ test('健檢只有一份算法：速報、持股、績效都用 checkup.js，件
 test('視窗裡還不能存的時候，要回傳原因寫在視窗裡，不能只跳小提示（會被視窗蓋住）', () => {
   for (const f of code) assert.doesNotMatch(read(f), /toast\([^;]*\); return false;/, f); const s = read('views/forms.js'); assert.match(s, /typeof r === 'string'\) why\(r\)/); assert.match(s, /setAttribute\('role', 'alert'\)/); assert.match(read('styles.css'), /\.oops\{/);
 });
+// 帶代號的頁面不會自動列入畫面檢查，每一種至少要放一頁，不然壞了也沒人知道
+test('帶代號或帶分頁的頁面，每一種都有列入畫面檢查', () => { const list = /const EXTRA = \[(.+?)\]/.exec(readFileSync(join(ROOT, '../tools/browser.mjs'), 'utf8'))[1]; for (const k of [...new Set([...read('app.js').matchAll(/\^(\w+)-\(/g)].map(m => m[1] + '-')), 'i-', 's-us-', 'vs/', 'crash/', 'paper/']) assert.ok(list.includes(`'${k}`), `${k} 沒有任何一頁列在 tools/browser.mjs 的 EXTRA`); });

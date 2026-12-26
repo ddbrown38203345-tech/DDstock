@@ -40,6 +40,7 @@ export const BROAD = new Set(['0050', '006208', '009816', '009804', '006204', '0
 const RISKY = {
   inv: ['反向型 ETF：大盤跌它才漲，不適合長抱', '它每天重新調整，抱越久和指數差越多，盤整時也會慢慢變少。只適合很短的避險，而且一定要先設停損。'],
   lev: ['槓桿型 ETF：漲跌都放大，不適合長抱', '它每天重新調整，抱越久和指數差越多，指數跌一成它會跌兩成以上。只適合很短的時間，而且一定要先設停損。'],
+  uslev: ['單一股票的槓桿 ETF：漲跌都放大兩倍，不適合長抱', '它每天重新調整成兩倍，只押一家公司。那檔股票一天跌一成，它大約跌兩成；來回震盪時，就算股票回到原價，它也會變少。只適合很短的時間，而且一定要先設停損。'],
 };
 
 const sumN = (a, k, n) => a.slice(-n).reduce((s, r) => s + (r[k] || 0), 0);
@@ -155,7 +156,7 @@ export function analyze({ bars, inst = [], fund = {}, margin = null, index = nul
   if (bad) { act = 'avoid'; title = `${FLAG[bad.k].name}，先避開`; why = '交易所已對這檔股票採取限制措施，流動性和風險都和平常不同，先不要碰。'; } else if (warn.length && act === 'buy') { act = 'watch'; title = `${FLAG[warn[0].k].name}，先觀察`; }
   // 價位
   // 價位都對到能掛單的跳動單位
-  const T1 = v => ['us', 'index', ''].includes(kind) ? v : onTick(v, kind !== 'stock'), stop = T1(clamp(c - 2.5 * x.atr[i], c * 0.88, c * 0.96)), h22 = Math.max(...x.high.slice(-22)), trail = T1(h22 - 3 * x.atr[i]), zone = !RISKY[kind];
+  const T1 = v => ['us', 'uslev', 'index', ''].includes(kind) ? v : onTick(v, kind !== 'stock'), stop = T1(clamp(c - 2.5 * x.atr[i], c * 0.88, c * 0.96)), h22 = Math.max(...x.high.slice(-22)), trail = T1(h22 - 3 * x.atr[i]), zone = !RISKY[kind];
   const parts = [[tech, 35], [chip, 25], [basic, 40]].filter(p => p[0] != null), score = parts.reduce((s, p) => s + p[0] * p[1], 0) / parts.reduce((s, p) => s + p[1], 0);
   return {
     ok: true, close: c, chg: (c / x.close[i - 1] - 1) * 100, r5: (c / x.close[i - 5] - 1) * 100, r20, r60, d20, d60, rsi: x.rsi[i], k: x.kd.k[i], d: x.kd.d[i], atr: x.atr[i], atrPct, vol, mdd: mdd * 100,

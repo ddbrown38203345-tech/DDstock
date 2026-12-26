@@ -1,6 +1,6 @@
 // 不會每天變的內容（web/know/）：格式、代號對不對得起來、有沒有殘留的網址或說得太滿的字；以及「同一種生意」的規則
 import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync, readdirSync } from 'node:fs'; import { fileURLToPath } from 'node:url';
-import { packOf, CYC, kin, same, tagStat } from '../web/core/co.js'; import { DROPS } from '../web/core/macro.js'; import { LV } from '../web/core/exam.js'; import { health } from '../web/core/health.js'; import { TERMS } from '../web/core/terms.js';
+import { packOf, CYC, kin, same, blind, tagStat } from '../web/core/co.js'; import { DROPS } from '../web/core/macro.js'; import { LV } from '../web/core/exam.js'; import { health } from '../web/core/health.js'; import { TERMS } from '../web/core/terms.js';
 
 const DIR = fileURLToPath(new URL('../web/know/', import.meta.url)), J = f => JSON.parse(readFileSync(DIR + f, 'utf8')), T = J('tags.json'), ONE = J('one.json').rows, US = J('us.json').rows, PACKS = readdirSync(DIR + 'co').map(f => [f.replace('.json', ''), J('co/' + f)]), CO = Object.assign({}, ...PACKS.map(p => p[1].rows)), IDS = Object.keys(CO);
 // 內文：來源網址和官網以外的每一段字
@@ -21,6 +21,7 @@ test('歷史大跌：每一次都有經過，來源都是 https', () => { const 
 const G = { rows: [{ n: '散熱', core: ['1', '2', '3'], side: ['9'] }, { n: '水冷散熱', core: ['1', '2'], side: [] }, { n: '電源', core: ['3', '4'], side: [] }] }, hold = (id, value, o) => ({ id, name: `股${id}`, value, ...o });
 test('同一種生意：只看主力；成員被另一組包住的不重複列', () => { assert.deepEqual(kin([hold('1', 10), hold('2', 20), hold('5', 5)], G).map(k => [k.name, k.ids, k.value]), [['散熱', ['1', '2'], 30]]); assert.deepEqual(kin([hold('1', 1), hold('9', 1)], G), [], '次要的不算'); assert.deepEqual(kin([hold('1', 1), hold('3', 1), hold('4', 1)], G).map(k => k.name), ['散熱', '電源']); });
 test('準備買的這一檔，手上有沒有做同一種生意的', () => { assert.deepEqual(same('2', [hold('1', 1), hold('4', 1)], G).map(k => [k.name, k.ids]), [['散熱', ['1']]]); assert.deepEqual(same('2', [hold('2', 1)], G), [], '同一檔不算'); assert.deepEqual(same('8', [hold('1', 1)], G), []); });
+test('這一檔沒有整理過題材：手上有台股個股時要說比對不了；只有 ETF、美股或同一檔就不用', () => { assert.equal(blind('8', [hold('1', 1)], G), true); assert.equal(blind('2', [hold('1', 1)], G), false, '有題材的，比對得了'); assert.equal(blind('9', [hold('1', 1)], G), false, '次要的也算整理過'); assert.equal(blind('8', [hold('0050', 1), hold('NVDA', 1), hold('8', 1)], G), false); assert.equal(blind('8', [], G), false); });
 test('題材的平均：沒有行情的跳過，全部沒有就留白', () => { const by = { 1: { chg: 2, r20: 10, r60: null }, 2: { chg: -1, r20: 20, r60: null } }; assert.deepEqual(tagStat(['1', '2', '3'], by, r => r.chg > 0), { n: 2, chg: 0.5, r20: 15, r60: null, pass: 1, up: 1 }); assert.equal(tagStat(['3'], by).chg, null); });
 test('健檢：官方分在不同產業、其實做同一種生意的，加起來也不能超過上限', () => {
   const row = (id, group, value) => ({ id, name: `股${id}`, group, value, paid: value, price: 100, cost: 100, stop: 95, pnlPct: 0, peak: { pct: 0, now: 0 }, w: '', ok2: true, etf: false, amt: 10, down: 0, cyc: false }), at = (rows, k = [{ name: '散熱', ids: ['1', '2'] }]) => health({ rows, capital: 1e6, rules: { one: 50 }, kin: k }).list.find(c => c.k === 'group');

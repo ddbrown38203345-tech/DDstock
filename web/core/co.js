@@ -9,5 +9,7 @@ export function kin(rows, T) {
 }
 // 準備買這一檔：手上已經有哪幾檔做同一種生意
 export const same = (id, held, T) => kin([...held.filter(h => h.id !== id), { id, name: '' }], T).filter(k => k.ids.includes(id)).map(k => ({ ...k, ids: k.ids.filter(x => x !== id) }));
+// 這一檔沒有整理過題材，就比對不了；手上有台股個股的時候要說出來，不能默默當成沒有重複
+export const blind = (id, held, T) => held.some(h => h.id !== id && /^[1-9]/.test(h.id)) && !T.rows.some(x => x.core.includes(id) || x.side.includes(id));
 // 一個題材的平均漲跌（每檔權重相同）與通過兩大條件的檔數。by：總表，ok(r)：過不過
 export function tagStat(ids, by, ok = () => false) { const l = ids.map(id => by[id]).filter(Boolean), avg = k => { const v = l.map(r => r[k]).filter(Number.isFinite); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; }; return { n: l.length, chg: avg('chg'), r20: avg('r20'), r60: avg('r60'), pass: l.filter(ok).length, up: l.filter(r => r.chg > 0).length }; }

@@ -15,9 +15,11 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 export const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 // ── 數字格式 ──
-export const n = (v, d = 0) => v == null || !Number.isFinite(+v) ? '—' : (+v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+// 四捨五入之後是零的，不寫成 -0
+const zero = s => s.replace(/^-(?=[0.]+$)/, '');
+export const n = (v, d = 0) => v == null || !Number.isFinite(+v) ? '—' : zero((+v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }));
 export const px = v => v == null ? '—' : n(v, v >= 1000 ? 0 : v >= 100 ? 1 : 2);
-export const pc = (v, d = 1) => v == null || !Number.isFinite(+v) ? '—' : `${v > 0 ? '+' : ''}${(+v).toFixed(d)}%`;
+export const pc = (v, d = 1) => v == null || !Number.isFinite(+v) ? '—' : `${+(+v).toFixed(d) > 0 ? '+' : ''}${zero((+v).toFixed(d))}%`;
 export const cls = v => v > 0 ? 'up' : v < 0 ? 'dn' : '';
 export const delta = (v, d = 2) => v == null ? '—' : `<span class="num ${cls(v)}">${v > 0 ? '▲' : v < 0 ? '▼' : ''} ${Math.abs(v).toFixed(d)}%</span>`;
 export const money = (v, d = 1) => v == null ? '—' : `<span class="num ${cls(v)}">${v > 0 ? '+' : ''}${n(v, d)}</span>`;

@@ -33,7 +33,7 @@ test('每個月存一筆：股價不動時只賠手續費和稅，一路漲時�
 test('分批投入的平均年報酬：放一年賺一成就是 10%；不到一年不換算', () => { near(irr([['2025-12-24', 1000]], '2026-12-24', 1100), 10, 0.1); near(irr([['2024-12-24', 1000], ['2025-12-24', 1000]], '2026-12-24', 1210 + 1100), 10, 0.1); assert.equal(irr([['2026-06-24', 1000]], '2026-12-24', 1100), null); assert.equal(irr([], '2026-12-24', 1), null); });
 test('槓桿和反向 ETF 一律算高風險，也不會叫人買', () => {
   assert.deepEqual(['00631L', '00632R', '00635U', '00679B', '00980A', '0050', '2330'].map(etfKind), ['lev', 'inv', 'fut', 'bond', 'active', 'etf', '']); const b = walk(rng(5), weekdaysBack('2026-12-24', 400), 20, 0.004).map(r => [...r]);
-  for (const kind of ['lev', 'inv']) { const a = analyze({ bars: b, kind, level: 3 }); assert.ok(a.ok); assert.ok(a.risk >= 65); assert.equal(a.riskLabel, '高'); assert.equal(a.act, 'avoid'); assert.equal(a.levels.buyLow, null); } assert.ok(analyze({ bars: b, kind: 'etf', level: 3 }).risk < 65);
+  for (const kind of ['lev', 'inv', 'uslev']) { const a = analyze({ bars: b, kind, level: 3 }); assert.ok(a.ok); assert.ok(a.risk >= 65); assert.equal(a.riskLabel, '高'); assert.equal(a.act, 'avoid'); assert.equal(a.levels.buyLow, null); } assert.ok(analyze({ bars: b, kind: 'etf', level: 3 }).risk < 65);
 });
 
 // ── 個股比較 ──

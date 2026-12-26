@@ -100,7 +100,7 @@ details>summary{cursor:pointer;padding:10px 0;min-height:44px}
 .quote{display:grid;grid-template-columns:repeat(auto-fit,minmax(5.4rem,1fr));gap:8px 10px;margin-top:14px}@media(min-width:600px) and (max-width:1099px){.quote:has(>:nth-child(8):last-child){grid-template-columns:repeat(4,minmax(0,1fr))}.lst:not(.wide) .m{display:none}#view:has(.lst .m) .fullbtn{display:inline-flex}}@media(min-width:761px) and (max-width:899px){.lst th,.lst td{padding-inline:6px}}@media(min-width:761px) and (max-width:1399px){.lst:not(.wide) .l{display:none}#view:has(.lst .l) .fullbtn{display:inline-flex}}.quote dt{font-size:.875rem;color:var(--mute)}.quote dd{font-weight:600;white-space:nowrap}
 .quads{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}.quads .card+.card{margin-top:0}
 .kv{display:grid;gap:4px 14px;grid-template-columns:auto minmax(0,1fr)}.kv dt{font-weight:700;white-space:nowrap}.kv dd{color:var(--soft);padding-bottom:6px}
-.heat td.num{text-align:center;color:#fff;padding:0 4px;min-width:46px;height:40px;border:1px solid var(--card)}.heat th:not(:first-child){text-align:center}
+.heat td.num{text-align:center;color:#fff;padding:0 4px;min-width:46px;height:40px;border:1px solid var(--card)}.heat td.num.na{color:var(--mute)}.heat th:not(:first-child){text-align:center}
 
 /* ── 持股與筆記 ── */
 .gain{font-size:1.25rem}.hold{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr))}.hold .card+.card{margin-top:0}

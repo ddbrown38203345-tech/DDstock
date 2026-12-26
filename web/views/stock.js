@@ -5,7 +5,7 @@ import { probs, oneMonth, warnBox, rowsTable, easyNote, tabBar, panel, tabs, tm,
 import { BROAD, CHIP, ETF_NAME, chipTable, isCyclic, riskParts } from '../core/stock.js';
 import { GROUPS, AVOID } from '../core/etf.js';
 import { peers } from '../core/vs.js';
-import { same } from '../core/co.js';
+import { same, blind } from '../core/co.js';
 import { peak, value, TYPES } from '../core/ledger.js';
 import { stance } from '../core/health.js';
 import { adjust, epsNow, moves } from '../core/kbars.js';
@@ -132,8 +132,8 @@ export default async function (box, id, sub) {
   }
   // 還沒買這一檔，但手上已經有做同一種生意的：先說清楚，買了等於同一個賭注加大
   async function drawKin(by) {
-    const el = $('#kn0', box); if (!el || !tags || usd || etf) return; by ??= await all().catch(() => ({})); const k = own() ? null : same(code, mine.calc().hold.map(h => ({ id: h.id, name: '' })), tags)[0];
-    el.innerHTML = k ? `<div class="alert serious" style="margin-top:12px"><b class="serious">先想一下</b><span><b>你已經有${k.ids.slice(0, 3).map(x => esc(by[x]?.name || x)).join('、')}${k.ids.length > 3 ? `等 ${k.ids.length} 檔` : ''}，也是做「${esc(k.name)}」的。</b>　同一種生意會一起跌，再買這檔不會分散風險，只會把同一個賭注加大。</span></div>` : '';
+    const el = $('#kn0', box); if (!el || !tags || usd || etf) return; by ??= await all().catch(() => ({})); const held = own() ? [] : mine.calc().hold.map(h => ({ id: h.id, name: '' })), k = same(code, held, tags)[0];
+    el.innerHTML = k ? `<div class="alert serious" style="margin-top:12px"><b class="serious">先想一下</b><span><b>你已經有${k.ids.slice(0, 3).map(x => esc(by[x]?.name || x)).join('、')}${k.ids.length > 3 ? `等 ${k.ids.length} 檔` : ''}，也是做「${esc(k.name)}」的。</b>　同一種生意會一起跌，再買這檔不會分散風險，只會把同一個賭注加大。</span></div>` : blind(code, held, tags) ? '<p class="info" style="margin-top:12px">這家公司還沒整理簡介，沒辦法比對你手上有沒有做同一種生意的。買之前先自己看一下，免得重複押在同一種生意上。</p>' : '';
   }
 
   // ── ETF：追蹤什麼、規模多大、和同類比 ──
