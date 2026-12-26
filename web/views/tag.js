@@ -4,7 +4,7 @@ import { tagStat } from '../core/co.js';
 import { qualify, rowFund } from '../core/stock.js';
 import { subnav, sortRows, listTable, wideBtn, turn, how, easyNote, yiWan, EASY } from './parts.js';
 
-const ok = r => qualify(rowFund(r)).pass, src = T => { const [y, m] = T.asOf.split('-'); return `成員由 AI 在 ${y} 年 ${+m} 月依照各公司的主要產品整理，可能有錯或漏掉，不會每天更新。`; };
+const ok = r => qualify(rowFund(r)).pass, src = T => { const [y, m] = T.asOf.split('-'); return `依公司主要產品分類，整理於 ${y} 年 ${+m} 月。名單可能有遺漏，未逐日更新。`; };
 export default async function (box, id) {
   const [T, by, m] = await Promise.all([know('tags'), all(), load('market')]); if (id != null) return one(box, +id, T, by, m);
   const st = { g: -1, sort: 'r20', dir: -1, ...store.get('tag', {}) }, rows = T.rows.map((x, t) => ({ ...x, t, ...tagStat(x.core, by, ok) })).filter(x => x.n);

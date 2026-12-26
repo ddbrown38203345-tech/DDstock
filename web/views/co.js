@@ -20,7 +20,7 @@ export function card(o, T) {
   ${o.riv ? `<h3>主要對手</h3><p>${o.riv.map(([t, id]) => id ? `<a href="${go(id)}">${esc(t)}</a>` : esc(t)).join('、')}</p>` : ''}
   ${o.note ? `<p class="info" style="margin-top:12px">${esc(o.note)}</p>` : ''}
   ${T && o.tags ? `<h3>題材</h3><div class="chips sm">${o.tags.map(([t, k]) => `<a class="btn" href="#tag-${t}">${esc(T.rows[t].n)}${k ? '' : ' <small>不是主力</small>'}</a>`).join('')}</div>` : ''}
-  <details class="q"><summary>這些內容從哪裡來</summary><p>AI 在 ${y[0]} 年 ${+y[1]} 月上網查過再整理，不會每天更新，可能有錯或過時${o.sure === 'mid' ? '；這一家查得到的資料比較少，更要小心' : ''}。重要的決定，請以公司年報為準。${o.src ? `查過的網頁：${o.src.map(u => ext(u, own && site(u).endsWith(own) ? `公司官網` : site(u))).filter((x, i, a) => a.indexOf(x) === i).join('、')}。` : ''}${o.web ? `${ext(o.web, '打開公司官網')}` : ''}</p></details></section>`;
+  <details class="q"><summary>這些內容從哪裡來</summary><p>整理於 ${y[0]} 年 ${+y[1]} 月，未逐日更新，資料可能有誤或過時${o.sure === 'mid' ? '。這家公司的公開資料較少，請多方核對' : ''}。重要的決定，請以公司年報為準。${o.src ? `查過的網頁：${o.src.map(u => ext(u, own && site(u).endsWith(own) ? `公司官網` : site(u))).filter((x, i, a) => a.indexOf(x) === i).join('、')}。` : ''}${o.web ? `${ext(o.web, '打開公司官網')}` : ''}</p></details></section>`;
 }
 // 做類似生意的公司：比產品、客戶和題材有多像，不是比股價走勢
 export function kinTable(ids, by, code) {
