@@ -17,6 +17,8 @@ export const isLayout = s => /^\d{3,4}(:(m|l|xl)(:(pro|easy)(:(dark|light|auto)(
 export async function start() {
   let chromium; try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { console.error('這裡沒有 Playwright。先執行 npm install --no-save playwright，再執行 npx playwright install chromium。'); process.exit(1); }
   const b = await chromium.launch(); await new Promise(r => server.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${server.address().port}/`;
+  // DejaVu 比手機的字寬兩成，用它檢查會誤報「字超出框」。看到這句先裝字型，不要去改版面
+  { const p = await b.newPage(), wide = await p.evaluate(() => { const c = document.createElement('canvas').getContext('2d'), w = f => { c.font = `600 100px ${f}`; return c.measureText('+11,593,508').width; }; return w('system-ui') === w('"DejaVu Sans", monospace') && w('system-ui') > 680; }); await p.close(); if (wide) console.warn('注意：這台的字型比手機寬很多，「字超出框」可能是誤報。先執行 bash tools/setup.sh'); }
   // 一種版面一個獨立的環境。state 只在第一次打開時放進去，之後在頁面上的操作不會被蓋掉
   const open = async ({ w, look }, { h = 900, state = STATE, scale = 1 } = {}) => {
     const c = await b.newContext({ serviceWorkers: 'block', viewport: { width: w, height: h }, hasTouch: w < 700, deviceScaleFactor: scale, reducedMotion: 'reduce' /* 按鈕的漸變跑到一半時，量到的顏色不準 */ }); await c.route(u => u.hostname !== '127.0.0.1', r => r.abort());

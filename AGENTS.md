@@ -30,14 +30,10 @@ npm run lint
 npm run demo && npm run ui
 ```
 
-沒有 Playwright 的話先裝，這兩個不會改到 `package.json`：
+沒有瀏覽器的話先裝。它會一起裝好字型：主機預設的字比手機寬，會誤報「字超出框」，**看到很多這種錯，先裝字型，不要去改版面**：
 
 ```bash
-npm install --no-save playwright@1.63.0
-```
-
-```bash
-npx playwright install --with-deps chromium
+bash tools/setup.sh
 ```
 
 ## Code Review Rules
