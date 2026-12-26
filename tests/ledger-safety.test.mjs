@@ -1,0 +1,130 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { book, dayGain, feeOf, live, value, withCuts } from '../web/core/ledger.js';
+import { versus } from '../web/core/perf.js';
+import { onTick } from '../web/core/risk.js';
+import { quote } from '../web/core/live.js';
+
+// 只用人工金額。交易日、順序和費稅都明列，避免再拿帳本的答案驗算帳本。
+const dates = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'];
+const row = (i, day, t, q, p, fee = 0, tax = 0, id = '2330') => ({ i, d: dates[day], t, q, p, fee, tax, id });
+const line = (prices, sp = []) => ({ bars: prices.map((p, i) => [dates[i], p, p, p, p]), factor: prices.map(() => 1), sp });
+const base = line([100, 105, 110, 95]), buy = row('a', 0, 'buy', 10, 100, 20), bad = row('b', 1, 'sell', 20, 110, 20, 6);
+const near = (v, want) => assert.ok(Math.abs(v - want) < 1e-7, `${v} ≠ ${want}`);
+
+test('超賣保留原始紀錄和警告，整筆不認列，績效、費稅和 0050 比較都與未輸入這筆相同', () => {
+  const tx = [bad, buy], original = structuredClone(tx), b = book(tx);
+  assert.deepEqual(b.bad, [{ i: 'b', d: dates[1], id: '2330', q: 20, have: 10 }]);
+  assert.deepEqual(b.closed, []);
+  assert.equal(b.hold[0].shares, 10);
+  assert.equal(b.hold[0].amt, 1020);
+  assert.equal(b.hold[0].real, 0);
+  assert.deepEqual(book(tx, dates[0]).bad, []);
+  assert.deepEqual(dayGain(tx, { 2330: { pv: 100, c: 108, asOf: dates[1] } }, dates[2]), { 2330: 80 });
+  const K = { 2330: line([100, 108, 95, 110]) }, actual = versus(tx, K, base);
+  assert.deepEqual(actual, versus([buy], K, base));
+  assert.equal(actual.cost, 20);
+  assert.equal(actual.gain, 57); // 1,100 − 20 − 3 − 1,020
+  assert.deepEqual(tx, original);
+  assert.deepEqual(live(tx), [buy, bad]);
+});
+
+test('逐日期和同日輸入順序驗庫存，前面的超賣不抵消後面的合法賣出', () => {
+  const sale = row('c', 1, 'sell', 4, 107, 20, 1), extra = row('d', 1, 'buy', 15, 105, 20);
+  const later = row('e', 2, 'sell', 21, 115, 20, 7), deleted = { ...extra, i: '0', x: 1 };
+  const tx = [later, extra, sale, bad, deleted, buy], today = book(tx, dates[1]);
+  assert.deepEqual(today.bad.map(b => [b.i, b.have]), [['b', 10]]);
+  assert.equal(today.hold[0].shares, 21);
+  assert.equal(today.closed[0].pnl, -1); // 428 − 20 − 1 − 408
+  assert.equal(book(tx).hold.length, 0);
+  assert.deepEqual(dayGain(tx, { 2330: { pv: 100, c: 108 } }, dates[1]), { 2330: 121 }); // 80 − 4 ＋ 45
+  const K = { 2330: line([100, 108, 115, 112]) };
+  assert.deepEqual(versus(tx, K, base), versus([buy, sale, extra, later], K, base));
+  const outOfOrder = [row('z', 1, 'buy', 20, 100), bad];
+  assert.equal(book(outOfOrder).bad[0].have, 0);
+  assert.deepEqual(dayGain(outOfOrder, { 2330: { pv: 100, c: 108 } }, dates[1]), { 2330: 160 });
+});
+
+test('超賣發生在分割前不能借用未來股數，分割當日可售新股數，已還原 K 線不重複換算', () => {
+  const cut = row('c', 2, 'split', 4, 0), sale = row('d', 2, 'sell', 30, 27, 20, 2);
+  const tx = [sale, cut, bad, buy], K = { 2330: line([25, 25, 28, 29], [[dates[2], 0.25]]) };
+  const b = book(tx);
+  assert.deepEqual(b.bad.map(x => [x.i, x.have]), [['b', 10]]);
+  assert.equal(b.hold[0].shares, 10);
+  assert.equal(b.closed[0].pnl, 23); // 810 − 22 − 765
+  assert.equal(dayGain(tx, { 2330: { pv: 25, c: 28 } }, dates[2])[2330], 90);
+  const r = versus(tx, K, base);
+  near(r.days[0][1], -43);
+  near(r.gain, 38); // 23 ＋ 290 − 20 − 255
+  assert.deepEqual(r, versus([buy, cut, sale], K, base));
+  assert.deepEqual(r, versus(withCuts([buy, bad, sale], [cut]), K, base));
+  assert.deepEqual(r, versus([buy, bad, sale], K, base));
+});
+
+test('手填減資、配股與當天賣出按整股算，K 線缺少分割欄也照帳本股數', () => {
+  const cut = row('b', 1, 'split', 0.35, 0), stock = row('c', 1, 'stk', 2, 0);
+  const over = row('d', 1, 'sell', 6, 230, 20, 4), sale = row('e', 1, 'sell', 5, 220, 20, 3);
+  const tx = [sale, over, stock, cut, buy];
+  assert.equal(book(tx).bad[0].have, 5);
+  assert.equal(book(tx).closed[0].pnl, 57);
+  assert.equal(dayGain(tx, { 2330: { pv: 200, c: 210 } }, dates[1])[2330], 100);
+  for (const K of [{}, { 2330: line([100, 210, 215, 220]) }, { 2330: line([100 / 0.35, 210, 215, 220], [[dates[1], 1 / 0.35]]) }]) {
+    const r = versus(tx, K, base);
+    near(r.gain, 57);
+    assert.equal(r.rows[0].open, false);
+    assert.equal(r.cost, 43);
+  }
+});
+
+test('連續分割之間只可賣當時持股，已按新股數輸入或選過不用補記就不再換算', () => {
+  const K = { 2330: line([25, 25, 25, 25], [[dates[1], 0.5], [dates[3], 0.5]]) };
+  const cuts = [row('s', 1, 'split', 2, 0), row('t', 3, 'split', 2, 0)];
+  const over = row('c', 2, 'sell', 21, 50, 20, 3), half = row('d', 2, 'sell', 10, 50, 20, 1);
+  const tx = [buy, over, half], b = book([...tx, ...cuts]);
+  assert.equal(b.bad[0].have, 20);
+  assert.equal(b.hold[0].shares, 20);
+  const r = versus(tx, K, base);
+  assert.deepEqual(r, versus([buy, half, ...cuts], K, base));
+  near(r.gain, -62); // 兩筆成交與最後估賣各 20 元費用，實賣和估賣各 1 元交易稅
+  const adjusted = row('a', 0, 'buy', 40, 25, 20);
+  near(versus([adjusted], K, base).gain, -43);
+  near(versus([buy], K, base, { cuts: [] }).gain, -790); // 已選不用補記，仍為 10 股
+});
+
+test('00980D 未實現損益按報價日或大盤資料日套用既有稅率，跨年不提前免稅', () => {
+  const held = book([row('a', 0, 'buy', 1000, 100, 0, 0, '00980D')]).hold;
+  const gain = (asOf, date) => value(held, { '00980D': { c: 100, asOf: date } }, { fees: { min: 0, rate: 0 }, asOf })[0].pnl;
+  assert.equal(gain('2026-12-31'), -100);
+  assert.equal(gain('2027-01-01'), 0);
+  assert.equal(gain('2027-01-01', '2026-12-31'), -100);
+  const q = { symbol: '00980D', closePrice: 100, lastUpdated: Date.parse('2026-12-31T16:01:00Z') };
+  assert.equal(gain(quote({ ...q, date: '2026-12-31' }).day), -100);
+  assert.equal(gain(quote(q).day), 0); // 台灣時間已跨年
+});
+
+test('美股費率按整數美分四捨五入，半美分前後不跨界', () => {
+  for (const t of ['buy', 'sell']) {
+    const cost = (q, p, us) => feeOf({ id: 'AAPL', t, q, p }, { us }).fee;
+    assert.equal(cost(1, 90, 0.35), 0.32);
+    assert.equal(cost(1.5, 60, 0.35), 0.32);
+    assert.equal(cost(1, 89.999999, 0.35), 0.31);
+    assert.equal(cost(1, 90.000001, 0.35), 0.32);
+    assert.equal(cost(1, 90, 0.3499999999999999), 0.31);
+    assert.equal(cost(1e-7, 900000000, 0.35), 0.32);
+    assert.equal(cost(1, 90, 0), 0);
+  }
+});
+
+test('正好半檔一律往上，邊界前後依台股與 ETF 各自的升降單位', () => {
+  for (const [p, lo, hi, etf] of [[1.005, 1, 1.01], [9.995, 9.99, 10], [10.025, 10, 10.05], [49.975, 49.95, 50], [50.05, 50, 50.1], [50.25, 50.2, 50.3], [100.25, 100, 100.5], [500.5, 500, 501], [1002.5, 1000, 1005], [49.995, 49.99, 50, true], [50.025, 50, 50.05, true]]) {
+    assert.equal(onTick(p, etf), hi);
+    assert.equal(onTick(p - 1e-8, etf), lo);
+    assert.equal(onTick(p + 1e-8, etf), hi);
+  }
+});
+
+test('一股 0050 帳本按最低費，基準可買小數股、按比例計費，保留原設計', () => {
+  const K = line([100, 100]), r = versus([row('a', 0, 'buy', 1, 100, 20, 0, '0050')], { '0050': K }, K);
+  assert.equal(r.gain, -40);
+  near(r.gain0, 120 * (1 - 0.001425 - 0.001) / (1 + 0.001425) - 120);
+});

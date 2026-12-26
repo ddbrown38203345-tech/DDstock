@@ -3,7 +3,7 @@ import { $, $$, esc, n, px, toast, all, load, loadK, fileOf, md, twDay, alarms, 
 import { stockField, bindStock, stockOf } from '../lookup.js';
 import { onTick } from '../core/risk.js';
 import { mine } from '../book.js';
-import { TYPES, isUS, live, missing, offDay } from '../core/ledger.js';
+import { TYPES, isUS, live, missing, offDay, newId, saleConflict } from '../core/ledger.js';
 import { isRest, lastOpen, restDays, wd } from '../core/dates.js';
 
 // onSubmit 回傳文字＝還不能存，原因寫在按鈕上面（寫成小提示會被視窗蓋住，手機鍵盤開著時也看不到）；回傳 false＝先不關，不用說明
@@ -29,17 +29,24 @@ export async function txForm(o = {}, done) {
   const twice = (id, t, k) => { const c = k?.bars.find(b => b[0] >= t.d)?.[4], q = live(mine.tx()).filter(x => x.id === id && x.t === 'split' && x.d > t.d && x.i !== o.i).reduce((a, x) => a * x.q, 1); return kind === 'buy' && c > 0 && Math.abs(Math.log(q)) > 0.2 && Math.abs(Math.log(t.p / c)) < Math.abs(Math.log(t.p / q / c)) ? { q: t.q / q, p: t.p * q } : null; };
   // 手續費和稅：原本就是自動算的，改了股數或價格要跟著重算；自己填過的才保留
   const calc = mine.feeOf({ t: kind, id: o.id, q: o.q, p: o.p, d: o.d }); let auto = !edit || (+o.fee || 0) === calc.fee && (+o.tax || 0) === calc.tax;
+  const changed = tx => edit && JSON.stringify(tx.find(x => x.i === o.i)) !== JSON.stringify(o);
   const d = modal(edit ? '修改紀錄' : '記一筆', `<div class="chips" id="tk" style="margin:12px 0">${Object.entries(TYPES).map(([k, v]) => `<button type="button" data-t="${k}" aria-pressed="${k === kind}">${v}</button>`).join('')}</div><div class="fields">${stockField('ti', '股票代號或名稱', o.id || '', 'required')}<label for="td">日期<input id="td" type="date" required value="${esc(o.d || lastOpen(today(), o.id && isUS(o.id) ? new Set() : rest))}" max="${today()}"></label>${num('tq', '<span id="tql">股數</span>', o.q)}<span id="tpw">${num('tp', '<span id="tpl">每股價格</span>', o.p)}</span></div><p class="mute" id="tn" style="margin-top:8px"></p><details ${o.fee || o.tax || o.n ? 'open' : ''}><summary>手續費、交易稅與備註</summary><div class="fields">${num('tf', '手續費（元）', o.fee)}${num('tx', '交易稅（元）', o.tax)}<label for="tm" style="grid-column:1/-1">備註<input id="tm" maxlength="100" value="${esc(o.n || '')}"></label></div></details><p style="margin-top:14px"><button class="main">存起來</button>${edit ? ' <button value="drop" class="text">刪除這筆</button>' : ''}</p>`, async (d, btn) => {
     // 自動記下的分割，前面已經沒有買進的話一起刪掉；下次又需要時會再記
-    if (btn?.value === 'drop') { mine.drop(o.i); const T = live(mine.tx()).filter(x => x.id === o.id); for (const x of T) if (x.t === 'split' && x.n === AUTO && !T.some(b => b.t === 'buy' && b.d < x.d)) mine.drop(x.i); toast('已刪除，可以在交易紀錄復原'); done?.(); return; }
+    if (btn?.value === 'drop') { if (changed(mine.tx())) return '這筆紀錄在另一頁有變動，請關閉後重新確認'; if (!mine.drop(o.i)) return '瀏覽器不允許儲存'; const T = live(mine.tx()).filter(x => x.id === o.id); for (const x of T) if (x.t === 'split' && x.n === AUTO && !T.some(b => b.t === 'buy' && b.d < x.d)) mine.drop(x.i); toast('已刪除，可以在交易紀錄復原'); done?.(); return; }
     const r = stockOf($('#ti', d)), t = read(d); if (!r) return '找不到這檔股票，請從清單裡選'; if (!(t.q > 0) || (['buy', 'sell', 'div'].includes(kind) && !(t.p > 0))) return '請把數字填完整';
     if (t.d > today()) return '日期不能是未來';
     const shut = !isUS(r.id) && ['buy', 'sell'].includes(kind) && isRest(t.d, rest); if (shut && warned !== t.d) { warned = t.d; return `${md(t.d)} 是${[0, 6].includes(wd(t.d)) ? '週末' : '休市日'}，台股沒有交易。日期沒錯的話，再按一次存起來`; }
     const x = odd(t), key = `${t.d}|${t.p}`; if (x && warned !== key) { warned = key; return `${range(x)}，和你填的 ${px(t.p)} 差很多。沒填錯的話，再按一次存起來`; }
     const k = kid === r.id && K || await loadK(fileOf(r.id)).catch(() => null), two = twice(r.id, t, k); if (two && warned !== `x${key}`) { warned = `x${key}`; return `這檔的分割已經記過了，這筆要填分割前的數字：${n(two.q)} 股、每股 ${px(two.p)} 元。照現在這樣存會多算好幾倍`; }
-    if (kind === 'sell') { const have = (mine.own(r.id, k, today()).h?.shares || 0) + (edit && o.t === 'sell' && o.id === r.id ? o.q : 0); if (t.q > have + 1e-6) return `目前只記錄了 ${n(have)} 股，不能賣超過這個數字`; }
-    const cuts = cutsOf(r.id, t, k); if (cuts.length) mine.add(cuts.map(x => ({ t: 'split', id: x.id, d: x.d, q: x.q, p: 0, n: AUTO })));
-    if (!mine.put({ ...(edit ? { i: o.i } : {}), t: kind, id: r.id, d: t.d, q: t.q, p: kind === 'stk' || kind === 'split' ? 0 : t.p, fee: t.fee, tax: t.tax, n: t.n })) return '瀏覽器不允許儲存'; toast(`${edit ? '已修改' : '已記下'}：${r.name} ${TYPES[kind]}${cuts.length ? `，${cuts[0].q > 1 ? '分割' : '減資'}也一起記好了` : ''}`); done?.(r.id, kind);
+    const next = { ...t, i: edit ? o.i : newId(), t: kind, id: r.id, p: kind === 'stk' || kind === 'split' ? 0 : t.p };
+    const cuts = cutsOf(r.id, t, k).map(x => ({ t: 'split', id: x.id, d: x.d, q: x.q, p: 0, n: AUTO }));
+    const tx = mine.tx();
+    if (changed(tx)) return '這筆紀錄在另一頁有變動，請關閉後重新確認';
+    const bad = saleConflict(tx, next, cuts);
+    if (bad) return bad.i === next.i
+      ? `${bad.d} 當時只有 ${n(bad.have)} 股，不能賣出 ${n(bad.q)} 股。請先核對日期或補上買進。`
+      : `這樣會讓 ${bad.d} 的 ${bad.id} 賣出 ${n(bad.q)} 股時只剩 ${n(bad.have)} 股。請先核對那筆紀錄。`;
+    if (!mine.put(next, cuts)) return '瀏覽器不允許儲存'; toast(`${edit ? '已修改' : '已記下'}：${r.name} ${TYPES[kind]}${cuts.length ? `，${cuts[0].q > 1 ? '分割' : '減資'}也一起記好了` : ''}`); done?.(r.id, kind);
   });
   const read = d => ({ d: $('#td', d).value, q: +$('#tq', d).value, p: +$('#tp', d).value, fee: +$('#tf', d).value || 0, tax: +$('#tx', d).value || 0, n: $('#tm', d).value.trim() });
   const draw = () => {

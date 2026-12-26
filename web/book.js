@@ -14,7 +14,14 @@ function migrate() {
 }
 export const mine = {
   tx() { migrate(); return store.get('tx', []); },
-  put(t) { const was = t.i && this.tx().find(x => x.i === t.i), ok = put('tx', this.tx(), { ...t, i: t.i || newId(), u: Date.now() }); mine.settle(t.id); if (was && was.id !== t.id) mine.settle(was.id); return ok; },
+  // 交易和自動補記的分割一次寫入。儲存失敗時也不更動原來的計畫。
+  put(t, extra = []) {
+    const tx = this.tx(), was = t.i && tx.find(x => x.i === t.i), now = Date.now();
+    for (const x of extra) tx.push({ fee: 0, tax: 0, ...x, i: newId(now), u: now });
+    if (!put('tx', tx, { ...t, i: t.i || newId(), u: now })) return false;
+    mine.settle(t.id); if (was && was.id !== t.id) mine.settle(was.id);
+    return true;
+  },
   add(list) { const now = Date.now(), all = this.tx(); list.forEach((t, k) => all.push({ fee: 0, tax: 0, n: '', ...t, i: newId(now + k), u: now })); const ok = store.set('tx', all); for (const id of new Set(list.map(t => t.id))) mine.settle(id); return ok; },
   drop(i) { const t = this.tx().find(x => x.i === i), ok = !!t && put('tx', this.tx(), { ...t, x: 1, u: Date.now() }); if (ok) mine.settle(t.id); return ok; },
   back(i) { const { x: _, ...t } = this.tx().find(x => x.i === i) || {}; const ok = !!t.i && put('tx', this.tx(), { ...t, u: Date.now() }); if (ok) mine.settle(t.id); return ok; },
@@ -43,7 +50,7 @@ export async function ledger(by) {
 }
 // 目前持股加上現價、計畫與總表資料。deep＝另外讀 K 線算「最多曾賺多少」
 export async function holdings(by, { deep = false, themes = [] } = {}) {
-  const r = await ledger(by), M = r.M, fx = M?.indices.find(x => x.k === 'TWD')?.c || 32, gain = dayGain(r.tx, by, M?.asOf || ''), rows = value(r.hold, by, { fx, fees: mine.fees(), gain }), day = Object.entries(gain).reduce((s, [id, v]) => s + v * (/^\d/.test(id) ? 1 : fx), 0);
+  const r = await ledger(by), M = r.M, fx = M?.indices.find(x => x.k === 'TWD')?.c || 32, gain = dayGain(r.tx, by, M?.asOf || ''), rows = value(r.hold, by, { fx, fees: mine.fees(), gain, asOf: M?.asOf }), day = Object.entries(gain).reduce((s, [id, v]) => s + v * (/^\d/.test(id) ? 1 : fx), 0);
   // 最多曾經賺多少，和損益用同一把尺（扣掉買賣的手續費和稅），同一張卡上才不會有兩種報酬率
   const top = (h, k) => { const p = k ? peak(h, k.bars, k.factor, k.sp) : null; return p && { ...p, pct: ((1 + h.pnlPct / 100) * (1 + p.pct / 100) / (1 + p.now / 100) - 1) * 100, now: h.pnlPct }; };
   const K = deep ? await Promise.all(rows.map(h => loadK(fileOf(h.id)).catch(() => null))) : [], D = deep ? await Promise.all(rows.map(h => load('s/' + fileOf(h.id)).catch(() => null))) : [], grp = {}; for (const t of themes) for (const x of t.members) grp[x.id] ??= t.name;

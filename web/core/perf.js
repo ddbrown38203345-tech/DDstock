@@ -1,22 +1,33 @@
 // 我的績效：同樣的錢、同樣的時間，如果改買 0050 會怎樣；加上未來一年大概領多少股利。純函式，瀏覽器與測試共用。
-import { feeOf, live, isUS, FEES } from './ledger.js';
-import { asNow, indexOf, later } from './kbars.js';
+import { feeOf, isUS, FEES, missing, postings, sameCut, withCuts } from './ledger.js';
+import { indexOf, later } from './kbars.js';
 
 const TAX0 = 0.001; // ETF 的證券交易稅
 // tx：交易紀錄；K[代號] = { bars, factor, sp }（價格已換算成現在的股數）；base：0050 的 K 線；fx：美元換台幣（用現在的匯率）
 // 做法：每次買進，同一天拿一樣多的錢買 0050（配息再買回來）；賣掉幾成，0050 也同一天賣掉幾成。兩邊都扣手續費和稅
-export function versus(tx, K, base, { fees = {}, fx = 1 } = {}) {
-  const B = base?.bars || [], all = live(tx), old = new Set(all.filter(t => t.t === 'buy' && t.d < (B[0]?.[0] || '9')).map(t => t.id)), T = all.filter(t => !old.has(t.id)), first = T.find(t => t.t === 'buy')?.d; if (!first || !B.length) return null;
-  const f = { ...FEES, ...fees }, rate = f.rate * f.off / 100, end = B.length - 1, adj = i => B[i][4] * base.factor[i], at = d => Math.max(0, indexOf(B, d)), on = {}, S = {}, days = []; for (const t of T) (on[at(t.d)] ??= []).push(t);
+export function versus(tx, K, base, { fees = {}, fx = 1, cuts } = {}) {
+  const B = base?.bars; if (!B?.length) return null;
+  // 頁面直接沿用持股頁的分割判斷，包含使用者按過「不用」的選擇。單獨呼叫才自行查找。
+  const all = postings(withCuts(tx, cuts ?? missing(tx, {}, B.at(-1)[0], [], K))).rows;
+  const old = new Set(all.filter(({ t }) => t.t === 'buy' && t.d < B[0][0]).map(({ t }) => t.id)), T = all.filter(({ t }) => !old.has(t.id)), first = T.find(({ t }) => t.t === 'buy')?.t.d; if (!first) return null;
+  const f = { ...FEES, ...fees }, rate = f.rate * f.off / 100, end = B.length - 1, adj = i => B[i][4] * base.factor[i], at = d => Math.max(0, indexOf(B, d)), on = {}, S = {}, days = [], chart = {};
+  for (const row of T) {
+    const { t } = row;
+    (on[at(t.d)] ??= []).push(row);
+    // 只有已換算的歷史 K 線才要換股數。手填的減資或分割即使沒有 K 線，也照帳本逐筆取整。
+    if (t.t !== 'split' || !(t.q > 0)) continue;
+    const sp = K[t.id]?.sp || [], match = sp.find(([d]) => d === t.d) || sp.find(([d]) => sameCut(t, t.id, d));
+    if (match) (chart[t.id] ??= []).push([t.d, match[1]]);
+  }
   let pv = 0, pv0 = 0, nav = 1, nav0 = 1, top = 1, top0 = 1, dd = 0, dd0 = 0, cost = 0, most = 0;
   for (let i = at(first); i <= end; i++) {
     let inn = 0, out = 0, out0 = 0;
-    for (const t of on[i] || []) {
-      const x = isUS(t.id) ? fx : 1, q = +t.q || 0, p = +t.p || 0, fee = +t.fee || 0, tax = +t.tax || 0, k = K[t.id], m = k ? asNow(k, t.d, p) : 1, h = S[t.id] ??= { id: t.id, x, sh: 0, amt: 0, u: 0, c0: 0, real: 0, real0: 0, div: 0, paid: 0, j: 0 }; cost += (fee + tax) * x;
-      if (t.t === 'buy') { const a = (q * p + fee) * x; h.sh += q / m; h.amt += a; h.paid += a; h.u += a / (adj(i) * (1 + rate)); h.c0 += a; inn += a; }
-      else if (t.t === 'sell') { const s = Math.min(q / m, h.sh); if (!(s > 1e-9)) continue; const r = s / h.sh, got = (s * m * p - fee - tax) * x, got0 = h.u * r * adj(i) * (1 - rate - TAX0); h.real += got - h.amt * r; h.real0 += got0 - h.c0 * r; h.amt *= 1 - r; h.c0 *= 1 - r; h.u *= 1 - r; h.sh = r > 1 - 1e-9 ? 0 : h.sh - s; out += got; out0 += got0; }
+    for (const { t, before, after } of on[i] || []) {
+      const x = isUS(t.id) ? fx : 1, q = +t.q || 0, p = +t.p || 0, fee = +t.fee || 0, tax = +t.tax || 0, h = S[t.id] ??= { id: t.id, x, sh: 0, amt: 0, u: 0, c0: 0, real: 0, real0: 0, div: 0, paid: 0, j: 0 }; cost += (fee + tax) * x;
+      h.sh = after / later(chart[t.id], t.d);
+      if (t.t === 'buy') { const a = (q * p + fee) * x; h.amt += a; h.paid += a; h.u += a / (adj(i) * (1 + rate)); h.c0 += a; inn += a; }
+      else if (t.t === 'sell') { const s = Math.min(q, before), r = after ? s / before : 1, got = (s * p - fee - tax) * x, got0 = h.u * r * adj(i) * (1 - rate - TAX0); h.real += got - h.amt * r; h.real0 += got0 - h.c0 * r; h.amt *= 1 - r; h.c0 *= 1 - r; h.u *= 1 - r; out += got; out0 += got0; }
       else if (t.t === 'div') { const a = (q * p - fee - tax) * x; h.div += a; out += a; }
-      else if (t.t === 'stk') { if (h.sh > 0) h.sh += q / later(k?.sp, t.d); } else if (t.t === 'split' && !k && q > 0) h.sh *= q;
     }
     let V = 0, V0 = 0, P = 0, P0 = 0, put = 0; const d = B[i][0];
     for (const h of Object.values(S)) {
