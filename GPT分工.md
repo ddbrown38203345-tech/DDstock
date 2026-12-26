@@ -11,6 +11,8 @@
 
 ## 一、使用者怎麼派工
 
+交接請看 [Team](Team/README.md)。[ChatGPT](Team/ChatGPT/README.md) 與 [Claude](Team/claude/README.md) 各寫自己的交接紀錄，下一次開工先讀對方的資料夾。還沒合併的工作從 PR 分支讀取。
+
 **第一次要設定（約 5 分鐘）**
 
 1. 打開 https://chatgpt.com/codex ，用 ChatGPT 帳號登入。用帳號的額度就好，**不要用 API 金鑰**，那是另外收費的。

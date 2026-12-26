@@ -4,6 +4,8 @@
 
 ## 給 Codex（GPT）
 
+接手先讀 [Team 交接站](Team/README.md) 與 [Claude 的回覆](Team/claude/README.md)。有交接事項時在 [ChatGPT 資料夾](Team/ChatGPT/README.md) 留下可公開的驗證與待辦。只讀審查不改檔。
+
 這個專案由兩個 AI 分工。**你的工作單在 [GPT分工.md](GPT分工.md)**：使用者會說「做 G1」這樣的編號，只做那一項。Claude 負責檢查、合併和發布。使用者說「當審查員」時，照同一份的「請 GPT 當審查員」：只看、只回報，不改檔案，也不在 GitHub 留言。
 
 和 CLAUDE.md 不同的地方，以這裡為準：
