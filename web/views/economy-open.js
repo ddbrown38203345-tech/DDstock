@@ -7,8 +7,8 @@ const year = label => String(label).slice(0, 4), ym = d => esc(String(d).slice(0
 const quarter = d => esc(year(d)) + ' 年第 ' + n(+String(d).slice(5, 7) / 3) + ' 季';
 const unit = (v, label, dp) => Number.isFinite(v) ? n(v, dp) + ' ' + label : '—';
 const gap = r => unit(moneyGap(r), '個百分點', 2);
-const moneyHead = r => [ym(r[0]) + '<br>貨幣年增率', `M1B ${pc(r[2], 2)}<br>M2 ${pc(r[3], 2)}<br><small>相差 ${gap(r)}</small>`];
-const outputHead = r => [quarter(r[0]) + '<br>經濟成長率', pc(r[1], 2)];
+const moneyHead = r => ['貨幣年增率', `<small>${ym(r[0])}</small><br>M1B ${pc(r[2], 2)}<br>M2 ${pc(r[3], 2)}<br><small>相差 ${gap(r)}</small>`];
+const outputHead = r => ['經濟成長率', `<small>${quarter(r[0])}</small><br>${pc(r[1], 2)}`];
 const ciks = { NVDA: '1045810', AAPL: '320193', MSFT: '789019' };
 const section = (kind, label, rows) => {
   const years = [...new Set(rows.map(r => year(r.end || r[0])))].sort().reverse();

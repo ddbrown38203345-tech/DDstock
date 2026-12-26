@@ -17,7 +17,7 @@ try {
     });
     const verify = async () => {
       assert.deepEqual(errors, []);
-      assert.doesNotMatch(await p.locator('#view').innerText(), /NaN|undefined|Infinity/);
+      assert.doesNotMatch(await p.locator('#view').innerText(), /NaN|undefined|Infinity|<br\s*\/?>/i);
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), size + ' ' + p.url());
     };
     const page = async hash => {

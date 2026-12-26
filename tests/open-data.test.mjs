@@ -161,3 +161,8 @@ test('缺列或格式錯誤的月報、經濟統計及美股申報，僅停用�
     assert.equal(out.status.filter(s => s.state === 'stored').length, 8, id);
   }
 });
+test('台灣總經兩列保留每月及季度日期，表頭不會把換行標記當文字印出來', () => {
+  const html = economyNotes({ money: { rows: [['2026-10-31', 2, 5.1, 4.9]] }, gdp: { rows: [['2026-09-30', 3.5, 5900000, 32]] } });
+  assert.doesNotMatch(html, /&lt;br/i);
+  for (const t of ['貨幣年增率', '經濟成長率', '2026-10', '2026 年第 3 季', '0.20 個百分點']) assert.ok(html.includes(t));
+});
