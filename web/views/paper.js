@@ -2,7 +2,7 @@
 import { $, $$, esc, all, load, loadK, n, pc, px, cls, act, go, md, store, toast, ACT } from '../util.js';
 import { mine } from '../book.js';
 import { newId, stats, isETF } from '../core/ledger.js';
-import { run, openDay, dueDay, START } from '../core/paper.js';
+import { run, openDay, dueDay, buyExposure, START } from '../core/paper.js';
 import { positionSize, onTick, buyCost, stopLoss, affordable } from '../core/risk.js';
 import { restDays, dayName } from '../core/dates.js';
 import { qualify, rowFund } from '../core/stock.js';
@@ -60,11 +60,10 @@ export default async function (box, _, sub) {
     const fees = mine.fees(), pending = (res?.wait || []).filter(o => o.t === 'buy'), total = res?.total || cash();
     // 未成交的單也要預留手續費，水位仍按市值計算。
     const left = (res?.money ?? cash()) - pending.reduce((s, o) => s + buyCost(o.q, o.p, { id: o.id, fees }), 0);
-    const held = (res?.pos || []).reduce((s, h) => s + h.v, 0) + pending.reduce((s, o) => s + o.q * o.p, 0);
     const low = id => res?.pos.find(h => h.id === id)?.s || 0, first = !store.get('simc', 0);
     // 和個股頁帶去風控試算的買進價一致，實際成交仍採下次開盤價。
     const price = r => r.c > 0 ? +r.c.toFixed(2) : 0;
-    const trade = (r, stop) => ({ id: r.id, d: dueDay(openDay(), rest), fees, entry: price(r), stop, capital: total, riskPct: R.risk, maxPct: R.one, exposureMax: L.max, invested: held });
+    const trade = (r, stop) => ({ id: r.id, d: dueDay(openDay(), rest), fees, entry: price(r), stop, capital: total, riskPct: R.risk, maxPct: R.one, exposureMax: L.max, ...buyExposure(res, r.id) });
     const wrong = (r, s) => !(s > 0) ? '先寫好停損價，這是最重要的練習' : s >= price(r) ? `停損價要低於現在的 ${n(price(r), 2)}` : s < low(r.id) ? `這檔原本的停損是 ${px(low(r.id))}，加碼也不能往下調` : '';
     const d = modal('模擬買進', `<div class="fields" style="margin-top:12px">${stockField('pi', '買哪一檔（台股或 ETF）', id, 'required')}${num('ps', '跌到多少要賣（停損價）', '', 'required')}${num('pq', '買幾股', '', 'required step="1"')}</div><div id="pn" aria-live="polite" style="margin-top:10px"></div><p style="margin-top:14px"><button class="main">下單</button></p>`, async () => {
       const r = stockOf($('#pi', d)), s = r && T(+$('#ps', d).value, r.id), q = Math.floor(+$('#pq', d).value); if (!r) return '找不到這檔股票，請從清單裡選';
@@ -81,7 +80,7 @@ export default async function (box, _, sub) {
       const q = Math.max(0, Math.floor(+$('#pq', d).value) || 0), cost = buyCost(q, order.entry, order), loss = stopLoss(q, order), bad = [];
       if (!max || q > max) bad.push(`現金不夠，含手續費最多買 ${n(max)} 股。`);
       if (['avoid', 'hot'].includes(r.act)) bad.push(`${esc(r.name)}現在是「${ACT[r.act]}」${r.title ? `：${esc(r.title)}` : ''}。`); if (r.ind !== 'ETF') { const Q = qualify(rowFund(r)); if (!Q.pass) bad.push('沒有通過你的兩大條件（獲利穩定、價格不貴）。'); }
-      if (z.ok && !z.shares) bad.push(z.limit.startsWith('大盤') ? `${esc(L.name)}時股票最多放資金的 ${L.max}%，你已經有 ${n(held / total * 100)}%，照規則這次不要買。` : `照你的規則，買 1 股就超過上限（${esc(z.limit)}）。`); else if (z.ok && q > z.shares) bad.push(`超過規則建議的 ${n(z.shares)} 股（${esc(z.limit)}）。`);
+      if (z.ok && !z.shares) bad.push(z.limit.startsWith('大盤') ? `${esc(L.name)}時股票最多放資金的 ${L.max}%，持股和待買合計已占 ${n(order.invested / total * 100)}%，照規則這次不要買。` : `照你的規則，買 1 股就超過上限（${esc(z.limit)}）。`); else if (z.ok && q > z.shares) bad.push(`超過規則建議的 ${n(z.shares)} 股（${esc(z.limit)}）。`);
       N.innerHTML = `<p>按最近收盤 ${n(order.entry, 2)} 試算。${q && !e ? `買 ${n(q)} 股含手續費約 ${n(cost)} 元，占資金 ${n(cost / total * 100, 1)}%；在停損價 ${n(s, 2)}（${pc((s / order.entry - 1) * 100)}）成交，含費稅約賠 ${n(loss, Number.isInteger(loss) ? 0 : 2)} 元，占 ${n(loss / total * 100, 2)}%。` : ''}</p>${e ? `<p class="critical" style="margin-top:6px"><b>${e}。</b></p>` : bad.length ? `<div class="alert warning"><b class="warning">先想一下</b><span>${bad.join('<br>')}<br><small>這是練習，現金夠時仍可下單。</small></span></div>` : ''}<small>${soon()}成交，實際價格以當天開盤為準。${first ? `用 ${wan(cash())}假錢開始；想換金額，先關掉這個視窗再選。` : `還有現金 ${n(left)} 元。`}</small>`;
     };
     d.addEventListener('input', e => { if (e.target.id === 'pq') hand = true; calc(); }); await bindStock($('#pi', d), { kinds: ['tw'], onPick: calc, onTake: () => matchMedia('(pointer:coarse)').matches ? $('#pi', d).blur() : $('#ps', d).focus() }); calc(); // 選好股票先看一眼停損和股數，按 Enter 不會直接下單

@@ -15,6 +15,15 @@ export const dueDay = (d, rest) => { do d = addDays(d, 1); while (isRest(d, rest
 // 一整天只有一個價格，而且是漲停或跌停：排隊也買不到、賣不掉
 const lock = ([b, pc], up) => b[2] === b[3] && (up ? b[4] >= pc * 1.095 : b[4] <= pc * 0.905);
 
+// 模擬帳戶只收台股與台灣 ETF。已持有的台幣市值與尚未成交的買單都要占用額度。
+export function buyExposure(res, id) {
+  let invested = 0, investedHere = 0;
+  const add = (code, amount) => { invested += amount; if (code === id) investedHere += amount; };
+  for (const h of res?.pos || []) add(h.id, h.v);
+  for (const o of res?.wait || []) if (o.t === 'buy' && !o.x) add(o.id, o.q * o.p);
+  return { invested, investedHere };
+}
+
 // list：全部的單；K[代號] = { bars, factor, sp }；base：0050 的 K 線；divs[代號] = [[除息日, 每股現金, 每股配股, 殖利率, 換算倍數], …]
 // 一天的順序：除權息 → 開盤成交（先賣後買）→ 盤中碰到停損 → 收盤算總資產。只用當天以前的資料，不會偷看後面
 export function run(list, K, base, { cash = START, fees = {}, divs = {} } = {}) {

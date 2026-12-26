@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { positionSize } from '../web/core/risk.js';
-import { run } from '../web/core/paper.js';
+import { run, buyExposure } from '../web/core/paper.js';
 
 const order = { capital: 10000, entry: 100, stop: 95 };
 test('用足一萬元的 1% 風險額度，11 股賠 98 元，12 股就要賠 103 元', () => {
@@ -105,4 +105,29 @@ test('加碼前先扣掉帳上同檔市值，大盤上限另扣全部持股', ()
   assert.equal(positionSize({ ...trade, investedHere: 1901, invested: 1901 }).shares, 0);
   assert.equal(positionSize({ ...trade, investedHere: 800, invested: 2900 }).shares, 1);
   assert.equal(positionSize({ ...trade, investedHere: 3000, invested: 3000 }).shares, 0);
+});
+
+test('模擬買進同檔在途 20 萬已用完單檔額度，換股只能再用大盤剩下的 10 萬', () => {
+  const d = '2026-12-24', k = { bars: [[d, 100, 100, 100, 100, 10000]], factor: [1] };
+  const pending = { i: 'p001', id: '2330', d, t: 'buy', q: 2000, p: 100, s: 99 };
+  const r = run([pending, { ...pending, i: 'p002', x: 1 }], { 2330: k }, k, { cash: 1e6 });
+  const size = id => positionSize({ id, capital: r.total, entry: 100, stop: 99, maxPct: 20, exposureMax: 30, ...buyExposure(r, id) });
+  assert.deepEqual(buyExposure(r, '2330'), { invested: 200000, investedHere: 200000 });
+  assert.equal(size('2330').shares, 0);
+  assert.equal(size('0050').shares, 1000);
+  assert.deepEqual(buyExposure(null, '2330'), { invested: 0, investedHere: 0 });
+});
+
+test('模擬單檔水位合併已持有和待買，待賣和調停損不會預先釋放額度', () => {
+  const pending = { id: '0050', t: 'buy', q: 500, p: 100 };
+  const r = { pos: [{ id: '0050', v: 120000 }, { id: '2330', v: 30000 }], wait: [pending,
+    { ...pending, id: '2317', q: 200 }, { ...pending, t: 'sell' }, { ...pending, t: 'stop' }] };
+  const own = buyExposure(r, '0050');
+  assert.deepEqual(own, { invested: 220000, investedHere: 170000 });
+  const trade = { capital: 1e6, entry: 100, stop: 99, maxPct: 20, exposureMax: 30 };
+  assert.equal(positionSize({ ...trade, id: '0050', ...own }).shares, 300);
+  assert.equal(positionSize({ ...trade, id: '2330', ...buyExposure(r, '2330') }).shares, 800);
+  // 模擬帳戶限台股。美股風控入口先把台幣現金和市值除以同一匯率，核心按美元試算。
+  const fx = 32;
+  assert.equal(positionSize({ ...trade, id: 'AAPL', capital: 320000 / fx, invested: 60800 / fx, investedHere: 60800 / fx }).shares, 1);
 });
