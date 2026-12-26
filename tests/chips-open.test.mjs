@@ -2,8 +2,11 @@
 import './dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseActiveBrokers, parseHalts, parseHoldingsByWeek } from '../lib/providers.mjs';
-import { chipsOpen, parseChipOpen } from '../lib/chips-open.mjs';
+import { marginSnapshot } from '../web/core/open.js';
+import { calendar } from '../lib/calendar.mjs';
+import { verifyOpen } from '../lib/verify-open.mjs';
+import { parseMargin, parseExDiv, parseActiveBrokers, parseHalts, parseHoldingsByWeek } from '../lib/providers.mjs';
+import { chipsOpen, parseChipOpen, marginDay, dailyMargin } from '../lib/chips-open.mjs';
 import { chipsNotes } from '../web/views/chips-open.js';
 
 const date = '2026-12-24';
@@ -109,4 +112,59 @@ test('上市停券取得失敗時，仍更新上櫃。若有舊合表，只沿�
   assert.deepEqual(calls, ['halts/tw', 'halts/otc']);
   assert.equal(await halts(async () => null, { old }), old);
   assert.deepEqual(await halts(use, { old, json: async () => [] }), []);
+});
+
+test('11387 上櫃融資採用原表交易日，沒有上市推定日仍可累積。停市、舊檔、跨市場不得猜日', () => {
+  const tw = { 股票代號: '9991', 融資今日餘額: '0', 融資限額: '200' };
+  const otc = { ...stock, MarginPurchaseBalance: '21', MarginPurchaseQuota: '100' };
+  const days = new Set(['2026-12-23', date]), prior = '2026-12-23';
+  const both = parseMargin([tw], [otc]);
+  assert.equal(marginDay(both['1815'], '上櫃', prior, days), date);
+  assert.equal(marginDay(both['1815'], '上櫃', null, days), date);
+  assert.equal(marginDay(both['9991'], '上市', prior, days), prior);
+  assert.equal(marginDay(both['1815'], '上市', prior, days), null);
+  assert.equal(marginDay({ bal: 22 }, '上櫃', prior, days), null);
+  assert.equal(marginDay({ bal: 22, asOf: '2026-12-25' }, '上櫃', prior, days), null);
+  assert.equal(marginDay({ bal: null }, '上市', prior, days), null);
+  assert.deepEqual(parseMargin([], [{ ...otc, Date: '1150231' }]), {});
+  assert.deepEqual(parseMargin([{ ...tw, 股票代號: '1815' }], [otc]), {});
+  const verify = margin => verifyOpen({ stocks: new Map([['s/1815', { market: '上櫃', margin }]]), now: Date.parse(date) });
+  assert.deepEqual(verify(both['1815']), []);
+  assert.ok(verify({ ...both['1815'], asOf: '2026-12-25' }).length);
+  assert.ok(verify(both['9991']).length);
+});
+
+test('融資序列尾端為空時顯示真正日期。當日官方表比歷史更新時，不把兩期錯接為 20 日', () => {
+  const bars = Array.from({ length: 22 }, (_, i) => ['2026-12-' + String(i + 1).padStart(2, '0')]);
+  const vs = [...Array.from({ length: 21 }, (_, i) => i + 1), null];
+  assert.deepEqual(marginSnapshot(vs, bars, {}), { date: '2026-12-21', change: 20, value: 21 });
+  assert.deepEqual(marginSnapshot(vs, bars, { bal: 0, asOf: '2026-12-22' }), { date: '2026-12-22', change: null, value: 0 });
+  assert.deepEqual(marginSnapshot([2, null], bars, { bal: 0, asOf: '2026-12-20' }), { date: '2026-12-21', value: 2, change: null });
+  assert.equal(marginSnapshot([null], bars, { bal: null }), null);
+});
+
+test('11634 保留除息日期和未公告狀態，零、缺值與不可能日期分開', () => {
+  const ex = { SecuritiesCompanyCode: '00999B', CashDividend: '尚未公告', ExRrightsExDividendDate: '1160104' };
+  const exdiv = parseExDiv([], [ex, { ...ex, CashDividend: '0', ExRrightsExDividendDate: '1160105' }, { ...ex, ExRrightsExDividendDate: '1160231' }]);
+  const rows = exdiv['00999B'];
+  assert.equal(rows.length, 2); assert.equal(rows[0].cash, null); assert.equal(rows[0].pending, true);
+  assert.equal(rows[1].cash, 0); assert.equal(rows[1].pending, undefined);
+  assert.ok(calendar({ last: date, raw: { exdiv }, name: v => v }).events.some(r => r[0] === '2027-01-04' && r[3] === '現金股利尚未公告'));
+  assert.ok(verifyOpen({ stocks: new Map([['s/00999B', { exdiv: [{ ...rows[0], cash: 0 }] }]]) }).length);
+});
+
+test('換算 20 日融資增減必須有兩端 K 線日期，不能用陣列長度猜', () => {
+  const seq = Array.from({ length: 23 }, (_, i) => i);
+  assert.deepEqual(marginSnapshot(seq, [], null), { date: null, value: 22, change: null });
+  assert.deepEqual(marginSnapshot(seq, [['2026-12-24']], null), { date: '2026-12-24', value: 22, change: null });
+});
+
+test('同日調整只採上櫃明確日期，融券漏值保留原紀錄，上市推定日不覆蓋', () => {
+  const row = { market: '上櫃', asOf: date, bal: 11, short: null }, days = new Set([date]), cached = [date, 1, 3];
+  const next = (r, was) => dailyMargin(r, r.market, date, days, was);
+  assert.deepEqual(next(row, cached), [date, 11, 3]);
+  assert.deepEqual(next({ ...row, short: 0 }, cached), [date, 11, 0]);
+  assert.equal(next({ ...row, market: '上市' }, cached), null);
+  assert.equal(next(row, [date, 11, 3]), null);
+  assert.equal(next(row, ['2026-12-25', 20, 3]), null);
 });

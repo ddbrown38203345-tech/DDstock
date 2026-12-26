@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import * as P from '../lib/providers.mjs';
 import { cached, readCache, writeCache, failures, sleep } from '../lib/http.mjs';
 import { collectOpen, guardTable } from '../lib/open-data.mjs';
+import { dailyMargin } from '../lib/chips-open.mjs';
 import { marketReports } from '../lib/company-open.mjs';
 import { compose, qualify } from '../lib/compose.mjs';
 import { tidy, withQuote, keepOld, applyEx, jumped, mergeRows, unsplit, still, carry, fixDiv, etfDiv, addSp, lately } from '../lib/series.mjs';
@@ -107,13 +108,16 @@ async function real() {
   // ── 法人與融資融券：每檔一個檔案，逐日累積 ──
   const chipDaily = async () => {
     const otc = raw.instOTC, prev = cal[cal.indexOf(otc.date) - 1];
-    // 融資資料沒附日期：用 FinMind 的台積電餘額比對出是哪一天的
+    // 上市融資表沒附日期，用既有的台積電餘額比對。上櫃另外採用櫃買中心資料日。
+    const tradingDays = new Set(cal);
     const ref = await fm(() => P.marginHist('2330', addDays(last, -14))), bal = raw.marginStock['2330']?.bal, md = ref?.findLast(r => r[1] === bal)?.[0] || null;
     for (const id of ids) {
-      const c = await readCache(`c/${id}`) || {}, r = otc.rows[id], g = raw.marginStock[id], e = c.inst?.at(-1)?.[0]; let w = false;
+      const c = await readCache(`c/${id}`) || {}, r = otc.rows[id], g = reports.marginStock[id], e = c.inst?.at(-1)?.[0]; let w = false;
       // 已有完整歷史的，中間不能有缺口（有缺口就留給 FinMind 補）；其他的有一天算一天
       if (r && otc.date && (c.full ? e === prev : !(e >= otc.date))) { c.inst = mergeRows(c.inst, [[otc.date, ...r]]); w = true; }
-      if (md && g?.bal != null && !(c.mg?.at(-1)?.[0] >= md)) { c.mg = mergeRows(c.mg, [[md, g.bal, g.short || 0]]); w = true; } if (w) await writeCache(`c/${id}`, c);
+      const row = dailyMargin(g, raw.quotes[id]?.mk || mk[id], md, tradingDays, c.mg?.at(-1));
+      if (row) { c.mg = mergeRows(c.mg, [row]); w = true; }
+      if (w) await writeCache(`c/${id}`, c);
     }
   };
   const listed = Object.fromEntries(raw.list.map(r => [r.id, r.on]));

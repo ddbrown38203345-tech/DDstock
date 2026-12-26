@@ -44,7 +44,7 @@ export function chipsNotes(s) {
     if (x.halt) lines.push(restrictions(x.halt, true));
     if (x.adjust) lines.push(restrictions(x.adjust, false));
     if (x.halt || x.adjust) lines.push('<small>表內可能有已恢復或還沒開始的紀錄，請先核對日期。</small>');
-    if (x.usage) lines.push(`<p>${esc(x.usage.asOf)} 上櫃融資融券使用率排行第 ${n(x.usage.rank)}，公布使用率 ${n(x.usage.pct, 2)}%。</p>`);
+    if (x.usage) lines.push(`<p>${esc(x.usage.asOf)} 上櫃融資融券使用率排行第 ${n(x.usage.rank)}，公布使用率 ${n(x.usage.pct, 2)}%。<small>本表按融資使用率排序。</small></p>`);
     if (x.sale) {
       const v = x.sale, amount = a => a >= 1e6 ? n(a / 1e8, 2) + ' 億元' : n(a) + ' 元';
       lines.push(`<p>${esc(v.asOf)} 融券賣出成交 ${n(v.marginLots)} 張（${amount(v.marginAmount)}），借券賣出成交 ${n(v.borrowedLots)} 張（${amount(v.borrowedAmount)}）。</p>`);

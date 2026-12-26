@@ -33,3 +33,16 @@ export function revenueGrowth(rows, company, fund) {
     return [k, v, rate, note];
   });
 }
+
+// 融資序列以最後一根 K 棒為右端，尾端空格不能當成本日。比前 20 日要求前後有值。
+export function marginSnapshot(values, bars, current) {
+  const m = values || [], i = m.findLastIndex(Number.isFinite);
+  const when = i < 0 ? null : bars[bars.length - m.length + i]?.[0] ?? null;
+  const prior = bars[bars.length - m.length + i - 20]?.[0];
+  const comparable = prior && when && prior < when && Number.isFinite(m[i - 20]);
+  if (Number.isFinite(current?.bal) && (i < 0 || current.asOf && (!when || current.asOf >= when))) {
+    const same = current.asOf && current.asOf === when && current.bal === m[i];
+    return { value: current.bal, date: current.asOf ?? null, change: same && comparable ? m[i] - m[i - 20] : null };
+  }
+  return i < 0 ? null : { value: m[i], date: when, change: comparable ? m[i] - m[i - 20] : null };
+}

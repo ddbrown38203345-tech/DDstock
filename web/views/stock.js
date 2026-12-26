@@ -17,7 +17,7 @@ import { askBox } from '../ai.js';
 import { stockNews } from './news.js';
 import { profile, card, kinTable } from './co.js';
 import { usWord, usTodo, vixWord } from './us.js';
-import { revenueGrowth } from '../core/open.js';
+import { revenueGrowth, marginSnapshot } from '../core/open.js';
 import { companyNotes, directorNotes, revenueAmount } from './company-open.js';
 import { chipsNotes, holderRows } from './chips-open.js';
 import { etfNotes } from './etf-open.js';
@@ -94,7 +94,7 @@ export default async function (box, id, sub) {
     ${companyNotes(s)}<h2>和自己的過去比，貴不貴</h2><div class="card" id="rv"></div><h2>現金流健檢</h2><div class="card" id="cf"></div>
     <h2>歷年走勢</h2><div class="card" id="fd"></div>
     <div class="pro"><h2>其他數字</h2><div class="card">${rowsTable([['殖利率', f.yield == null ? '—' : n(f.yield, 2) + '%'], ['股價淨值比', n(f.pb, 2)], ['市值', cap], ['毛利率／營益率', f.gm == null ? '—' : `${n(f.gm, 1)}%／${n(f.om, 1)}%`], ['股東權益報酬率（推算）', f.roe == null ? '—' : n(f.roe, 1) + '%']])}</div></div>
-    ${s.div?.length ? '<h2>歷年配息</h2><div class="card" id="dv"></div>' : ''}${s.exdiv.length ? `<h2>即將除權息</h2><div class="card">${rowsTable(s.exdiv.map(e => [e.date, [e.cash ? `現金 ${+e.cash.toFixed(4)} 元` : '', e.stock ? `配股 ${n((e.stock > 5 ? e.stock / 1000 : e.stock) * 10, 2)} 元` : '', e.sub ? `現金增資，每股 ${e.price ? n(e.price, 2) + ' 元' : '價格未公告'}` : ''].filter(Boolean).join('、')]))}</div>` : ''}
+    ${s.div?.length ? '<h2>歷年配息</h2><div class="card" id="dv"></div>' : ''}${s.exdiv.length ? `<h2>即將除權息</h2><div class="card">${rowsTable(s.exdiv.map(e => [e.date, [e.pending ? '現金股利尚未公告' : e.cash ? `現金 ${+e.cash.toFixed(4)} 元` : '', e.stock ? `配股 ${n((e.stock > 5 ? e.stock / 1000 : e.stock) * 10, 2)} 元` : '', e.sub ? `現金增資，每股 ${e.price ? n(e.price, 2) + ' 元' : '價格未公告'}` : ''].filter(Boolean).join('、')]))}</div>` : ''}
     <section id="ai"></section>${a ? '<h2>拿去問 AI</h2><div class="card"><p>把下面的指令複製給任何 AI 聊天工具，它會照你習慣的問法分析，並附上這一頁的最新數字。</p><p style="margin:10px 0"><button id="cp" class="main">複製 AI 分析指令</button></p><details><summary>先看看內容</summary><pre id="pt" style="white-space:pre-wrap;font:inherit"></pre></details></div>' : ''}${easyNote('殖利率、淨值比、毛利率、負債比這些數字')}`;
   box.innerHTML = `
   <div class="row between title"><div><h1>${esc(s.name)} <small>${esc(code)}</small></h1><small>${esc([...new Set([s.market, s.industry, ...s.themes.map(t => t.name)])].filter(Boolean).join('・'))}</small></div><div style="text-align:right"><span class="price num ${cls(chg)}">${dp(close)}</span><br>${delta(chg)} <small>${md(s.asOf)} 收盤</small></div></div>
@@ -169,9 +169,11 @@ export default async function (box, id, sub) {
   let asked = false, pick = 'f';
   function drawInst() { const e = $('#ib', box); if (!e) return; const N = K.bars.length, v = chip[pick], r = v ? v.map((x, i) => [K.bars[N - v.length + i]?.[0], x]).filter(x => x[0] && x[1] != null).slice(-40) : [], d = document.createElement('div'); d.id = 'ib'; e.replaceWith(d); if (r.length) bars(d, r, { unit: '張', label: '法人每日買賣超長條圖' }); else d.innerHTML = '<p class="mute">沒有資料。</p>'; }
   function drawChip(msg = '') {
-    const el = $('#cp0', box), t = chipTable(chip, K.bars), B = K.big?.at(-1), B0 = K.big?.at(-2), mg = chip.m?.filter(x => x != null) || [], g = s.margin, c = t && LAB?.chips?.[t.lv]?.d20, S = v => `<span class="num ${cls(v)}">${v > 0 ? '+' : ''}${n(v)}</span>`;
+    const el = $('#cp0', box), t = chipTable(chip, K.bars), B = K.big?.at(-1), B0 = K.big?.at(-2), g = s.margin, mg = marginSnapshot(chip.m, K.bars, g), c = t && LAB?.chips?.[t.lv]?.d20, S = v => `<span class="num ${cls(v)}">${v > 0 ? '+' : ''}${n(v)}</span>`;
     const usage = marginRate(g);
-    const rows = [...holderRows(B, B0), ...(mg.length || g?.bal != null ? [['融資餘額', `${n(mg.at(-1) ?? g.bal)} 張${mg.length > 20 ? `<br><small>近 20 天 ${mg.at(-1) >= mg.at(-21) ? '+' : ''}${n(mg.at(-1) - mg.at(-21))} 張</small>` : ''}`]] : []), ...(usage != null ? [['融資使用率', `${n(usage, 2)}%<br><small>按融資餘額與限額計算</small>`]] : [])];
+    const rows = holderRows(B, B0);
+    if (mg) rows.push(['融資餘額', `${n(mg.value)} 張${mg.date ? '<br><small>' + esc(mg.date) + '</small>' : '<br><small>沒有可核對的日期</small>'}${mg.change == null ? '' : `<br><small>近 20 日 ${mg.change >= 0 ? '+' : ''}${n(mg.change)} 張</small>`}`]);
+    if (usage != null) rows.push(['融資使用率', `${n(usage, 2)}%<br><small>按融資餘額與限額計算${g.asOf ? '，' + esc(g.asOf) : '，原表未附日期'}</small>`]);
     el.innerHTML = `<section class="card">${t ? `${say(`近 5 天外資加投信${t.net >= 0 ? '買超' : '賣超'} ${n(Math.abs(t.net))} 張${t.pct == null ? '' : `，占成交量 ${n(Math.abs(t.pct), 1)}%：<span class="${cls(t.lv)}">${CHIP[t.lv]}</span>`}`)}<table class="fit"><thead><tr><th>單位：張</th><th>最近一天</th><th>近 5 天</th><th>近 20 天</th></tr></thead><tbody>${t.rows.map(r => `<tr><td>${tm(r.name)}${Math.abs(r.run) > 1 ? `<br><small>連${r.run > 0 ? '買' : '賣'} ${Math.abs(r.run)} 天</small>` : ''}</td><td>${S(r.d1)}</td><td>${S(r.d5)}</td><td>${S(r.d20)}</td></tr>`).join('')}</tbody></table>${lag(t.d) ? `<p class="serious" style="margin-top:8px">${lag(t.d)}</p>` : ''}${how(`把近 5 天外資和投信的買賣超加起來，除以同一段時間的成交量：10% 以上是大買、3% 以上是小買，賣超也一樣分兩級。${c ? `全市場從 ${LAB.chips[t.lv].from.slice(0, 7).replace('-', '/')} 起回測，出現「${CHIP[t.lv]}」後抱一個月平均 ${pc(c[0])}，平常是 ${pc(c[1])}，${{ good: '略好一點', bad: '比較差', none: '看不出差別' }[c[5]]}。` : ''}法人買不代表會漲，只當參考。`)}` : `<p>${msg || (PACK ? '這份快照沒有收這檔的法人資料，完整版才看得到。' : '這檔沒有法人買賣資料。')}</p>`}</section>
     ${t ? `<div class="pro"><h2>每天買賣超</h2><div class="card"><div class="chips sm" id="iw" role="group" aria-label="哪一種法人">${t.rows.map(r => `<button type="button" data-k="${r.k}" aria-pressed="${r.k === pick}">${r.name}</button>`).join('')}</div><div id="ib" style="margin-top:10px"></div><small>近 40 天，單位：張。想和股價一起看，到「K 線」分頁的副圖。</small></div></div>` : ''}
     ${rows.length ? `<h2>大戶與融資</h2><div class="card">${rowsTable(rows)}${B ? `<small>大戶持股由集保每週公布，資料日 ${esc(B[0])}。超過 400 張的統計包含超過 1,000 張的股東。${K.big.length < 8 ? `本站從 ${md(K.big[0][0])} 開始累積，滿 8 週之後會在 K 線下面畫成走勢線。` : ''}</small>` : ''}</div>` : ''}${full ? directorNotes(s) : ''}${t ? easyNote('每天買賣超的圖') : ''}`; drawInst();

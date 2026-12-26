@@ -84,7 +84,7 @@ export function cautions({ flags = [], traps = [], fund = {}, exdiv = [], asOf =
     if (fund.insider?.shares) o.push(['warning', '內部人申報賣股', `${fund.insider.who.slice(0, 2).join('、') || '內部人'}申報要轉讓約 ${Math.round(fund.insider.shares / 1000).toLocaleString('en-US')} 張。`]);
   }
   if (turnover != null && turnover < THIN) o.push(['warning', '成交量太小', `近 20 日平均一天只成交 ${Math.round(turnover / 1e4).toLocaleString('en-US')} 萬元，要賣的時候可能沒有人接。`]);
-  const e = exdiv.find(x => x.date > asOf); if (e) o.push(['info', e.sub ? '即將現金增資除權' : e.stock ? '即將除權息' : '即將除息', `${md(e.date)}${e.cash ? ` 配發現金 ${+e.cash.toFixed(3)} 元` : ''}${e.sub ? ' 發行新股，股本會變大' : ''}。當天參考價會往下調，不是真的下跌。`]);
+  const e = exdiv.find(x => x.date > asOf); if (e) o.push(['info', e.sub ? '即將現金增資除權' : e.stock ? '即將除權息' : '即將除息', `${md(e.date)}${e.pending ? ' 現金股利尚未公告' : e.cash ? ` 配發現金 ${+e.cash.toFixed(3)} 元` : ''}${e.sub ? ' 發行新股，股本會變大' : ''}。當天參考價會往下調，不是真的下跌。`]);
   return o;
 }
 
