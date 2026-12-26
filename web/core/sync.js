@@ -14,9 +14,16 @@ export async function syncOnce({ store, P, uid, choice, auto = false }) {
     const cur = await P.read(), last = store.get('sync', null), linked = last?.uid === uid; if (!cur && linked) return { state: 'gone', down: [] };
     // 兩邊都先經過同一套格式檢查再比較，避免格式細節不同而一直重傳
     let cut = []; const mine = () => { const s = decode(encode(snapshot(store))); if (cut.length) s.data.tx = s.data.tx?.filter(t => !cut.includes(t.i)); return s; }, cloud = decode(cur?.text); let local = mine(); const both = !linked && size(local.data) > 0 && size(cloud.data) > 0;
+    // 舊版 wl 只留在這台。還沒存成群組時，不可讓下載的群組把原本的清單藏起來。
+    const old = store.get('wl', null);
+    if (cloud.data.wls && !local.data.wls && Array.isArray(old) && old.length) throw new Error('這台還有舊版自選，已暫停同步。請先到「自選」替原本的群組改名並存好，再試一次。');
     if (both && !choice) { const twin = twins(local.data.tx, cloud.data.tx).length; if (auto && !twin) choice = 'all'; else return { state: 'ask', down: [], here: count(local.data), there: count(cloud.data), twin }; }
     if (both && choice === 'both') { cut = twins(local.data.tx, cloud.data.tx); local = mine(); }
-    let r = merge(local, cloud, linked ? last.base : {}); if (both && choice === 'cloud') r = { out: cloud, up: false, down: [...new Set([...Object.keys(local.data), ...Object.keys(cloud.data)])] }; if (both && choice === 'here') r = { out: local, up: true, down: [] };
+    // 明選其中一份時不合併，兩份加起來超額也能依使用者的選擇完成同步。
+    let r;
+    if (both && choice === 'cloud') r = { out: cloud, up: false, down: [...new Set([...Object.keys(local.data), ...Object.keys(cloud.data)])] };
+    else if (both && choice === 'here') r = { out: local, up: true, down: [] };
+    else r = merge(local, cloud, linked ? last.base : {});
     if (!cur && P.lazy && !Object.keys(r.out.data).length) return { state: 'ok', down: [] };
     if (r.up || !cur) {
       const text = encode(r.out); if (new TextEncoder().encode(text).length > 95e4) throw new Error('資料太多，超過雲端單一帳號的上限，請刪掉一些不需要的筆記');

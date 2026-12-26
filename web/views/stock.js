@@ -151,7 +151,7 @@ export default async function (box, id, sub) {
   // ── K 線：打開分頁才載入 ──
   const refMap = ix ? new Map(ix.bars.map(b => [b[0], b[4]])) : null; let carry = null, chart = null; const ref = refMap ? K.bars.map(b => carry = refMap.get(b[0]) ?? carry) : null;
   const marks = () => { const p = mine.memo(code), h = own(); return [...(L && !p.stop ? [{ p: L.stop, color: '--crit', title: '建議停損' }] : []), ...(h ? [{ p: h.cost, color: '--c0', title: '成本' }] : []), ...(p.stop ? [{ p: p.stop, color: '--crit', title: '我的停損' }] : []), ...(p.target ? [{ p: p.target, color: '--good', title: '我的目標' }] : []), ...alarms.all().filter(x => x.id === code && ['up', 'dn'].includes(x.op)).map(x => ({ p: x.p, color: '--warn', title: '提醒' }))]; };
-  const refresh = () => { drawTop(); drawKin(); drawMy(); chart?.update({ lines: marks() }); }, addAlarm = p => { if (!(p > 0)) return toast('請填大於 0 的數字'); const x = { id: code, op: p >= close ? 'up' : 'dn', p, at: s.asOf }; toast(alarms.add(x) ? `已加入提醒：${s.name}${alarms.say(x)}` : '瀏覽器不允許儲存'); refresh(); };
+  const refresh = () => { drawTop(); drawKin(); drawMy(); chart?.update({ lines: marks() }); }, addAlarm = p => { if (!(p > 0)) return toast('請填大於 0 的數字'); const x = { id: code, op: p >= close ? 'up' : 'dn', p, at: s.asOf }; toast(alarms.add(x) || `已加入提醒：${s.name}${alarms.say(x)}`); refresh(); };
   const lag = d => { const k = d ? Math.round((Date.parse(s.asOf) - Date.parse(d)) / 864e5) : 0; return k > 10 ? `法人資料停在 ${d.replaceAll('-', '/')}，已經很久沒有更新，先不要參考。` : k > 0 ? `法人資料到 ${md(d)}，比股價慢 ${k} 天。` : ''; };
   const note = (t = '') => { $('#kn', box).innerHTML = `K 線從 ${K.bars[0][0].slice(0, 7).replace('-', '/')} 開始${usd ? '' : '，預設還原權息<span class="pro">，可以用圖上方的「還原權息」關掉</span>'}。${usd ? '' : s.off ? '股價和成交量都是官方逐日成交。' : '這檔的歷史還沒換成官方資料：近一年很接近，三年前的價格可能有誤差。'}${K.sp.length ? `${K.sp.at(-1)[0].replaceAll('-', '/')} ${K.sp.at(-1)[1] < 1 ? '分割' : '減資'}過，之前的價格已換算成現在的股數。` : ''}${esc(t)}`; };
   async function openK() {
@@ -188,8 +188,10 @@ export default async function (box, id, sub) {
   }
 
   // ── 我的：持股、計畫、提醒、筆記 ──
+  let shownAlerts;
   function drawMy() {
-    const { h, cuts: [cut] } = mine.own(code, K, s.asOf), p = mine.memo(code), N = mine.notes('note').filter(x => x.id === code), S = mine.notes('plan').find(x => x.i === p.s), X = mine.tx().filter(t => t.id === code && !t.x).sort((x, y) => x.d < y.d ? 1 : -1), v = h && value([h], { [code]: { c: close, chg } }, { fees: mine.fees() })[0], A = alarms.all().map((x, i) => [x, i]).filter(x => x[0].id === code);
+    shownAlerts = alarms.all();
+    const { h, cuts: [cut] } = mine.own(code, K, s.asOf), p = mine.memo(code), N = mine.notes('note').filter(x => x.id === code), S = mine.notes('plan').find(x => x.i === p.s), X = mine.tx().filter(t => t.id === code && !t.x).sort((x, y) => x.d < y.d ? 1 : -1), v = h && value([h], { [code]: { c: close, chg } }, { fees: mine.fees() })[0], A = shownAlerts.map((x, i) => [x, i]).filter(x => x[0].id === code);
     $('#my', box).innerHTML = `<section class="card"><h3>我的持股</h3>${h ? `${say(`${n(h.shares)} 股，現在 <span class="${cls(v.pnl)}">${pc(v.pnlPct)}</span>`)}<p class="mute">平均成本 ${px(h.cost)}，損益 ${v.pnl > 0 ? '+' : ''}${n(v.pnl)} ${usd ? '美元' : '元'}，已扣掉手續費和稅。</p>${cut ? `<p class="serious">這檔在 ${cut.d.replaceAll('-', '/')} ${cut.q > 1 ? '分割' : '減資'}過，你的紀錄還是之前的股數，這裡先照新的股數算。<a href="#hold">到我的持股補記</a></p>` : ''}` : '<p class="mute" style="margin-top:6px">還沒有紀錄。買了之後記一筆，這裡會幫你算損益，也會提醒你什麼時候該走。</p>'}${X.length ? `<ul class="evs">${X.slice(0, 5).map(t => `<li>${md(t.d)} ${TYPES[t.t]} <span class="num">${n(t.q)}${['stk', 'split'].includes(t.t) ? '' : ` 股 @ ${px(t.p)}`}</span></li>`).join('')}</ul>` : ''}<p class="row" style="margin-top:12px;gap:8px"><button data-m="rec">記一筆</button>${h ? '<a class="btn" href="#hold">看持股健檢</a>' : ''}${usd ? '' : `<a class="btn" href="#paper/${code}">用假錢試買</a>`}</p></section>
     <section class="card"><h3>我的計畫</h3>${p.stop || p.target || S || p.why ? `<p style="margin-top:6px">${[p.stop ? `停損 <b>${px(p.stop)}</b>${p.stop < close ? `，再跌 ${n((1 - p.stop / close) * 100, 1)}% 就到` : '，已跌破'}` : '還沒有停損價', p.target ? `目標 <b>${px(p.target)}</b>` : '', S ? `策略：${esc(S.t)}` : ''].filter(Boolean).join('；')}</p>${p.why ? `<p class="why">${esc(p.why)}</p>` : ''}` : '<p class="mute" style="margin-top:6px">買之前先寫好跌到多少要賣、為什麼買，跌的時候才不會慌。</p>'}<p style="margin-top:12px"><button data-m="plan">${p.stop || p.why ? '改計畫' : '寫計畫'}</button></p></section>
     <section class="card"><h3>提醒</h3>${A.length ? `<div class="chips" style="margin-top:10px">${A.map(([x, i]) => `<button type="button" data-ad="${i}" aria-label="刪除提醒 ${esc(alarms.say(x))}">${esc(alarms.say(x))} ✕</button>`).join('')}</div>` : '<p class="mute" style="margin-top:6px">到價、漲跌太多、爆量或跌破均線時提醒你。</p>'}<p style="margin-top:12px"><button data-m="bell">加提醒</button></p></section>
@@ -197,7 +199,12 @@ export default async function (box, id, sub) {
   }
 
   // ── 按鈕與分頁 ──
-  const wl = $('#wl', box), wt = () => { wl.textContent = lists.has(code) ? '★ 自選' : '☆ 自選'; wl.setAttribute('aria-pressed', lists.has(code)); wl.setAttribute('aria-label', lists.has(code) ? '已在自選，按一下移除' : '加入自選'); }; wt(); wl.onclick = () => { toast(lists.toggle(code) ? '已加入自選' : '已從自選移除'); wt(); };
+  const wl = $('#wl', box); let shown;
+  const wt = () => {
+    const W = lists.all(), on = W.g.some(g => g.ids.includes(code)); shown = W;
+    wl.textContent = on ? '★ 自選' : '☆ 自選'; wl.setAttribute('aria-pressed', on); wl.setAttribute('aria-label', on ? '已在自選，按一下移除' : '加入自選');
+  };
+  wt(); wl.onclick = () => { toast(...lists.star(code, wt, shown)); wt(); };
   const act2 = { rec: () => record({ id: code, p: close }, refresh), plan: () => planForm(code, s.name, { price: close, stop: L?.stop }, refresh), bell: () => bellForm(code, s.name, close, s.asOf, refresh), note: () => noteForm('note', { id: code }, null, refresh) };
   if (full) $('#cmp', box).onclick = async () => { const by = await all(), l = peers(by[code], Object.values(by)); location.hash = '#vs/' + [code, ...l].join(','); };
   $('#rec', box).onclick = act2.rec; $('#bell', box).onclick = act2.bell; $$('[data-n]', box).forEach(b => b.onclick = () => nav(+b.dataset.n));
@@ -206,7 +213,7 @@ export default async function (box, id, sub) {
   const show = tabs(box, start, (k, first) => { tab = k; if (first) open[k]?.(); history.replaceState(history.state, '', go(code) + (k === 'top' ? '' : '/' + k)); });
   box.addEventListener('click', e => {
     const b = e.target.closest('[data-to],[data-m],[data-ad],[data-k],#calc'); if (!b) return; const d = b.dataset;
-    if (d.to) { show(d.to); $('#tb-' + d.to, box)?.focus({ preventScroll: true }); } else if (d.m) act2[d.m](); else if (d.ad) { alarms.del(+d.ad); toast('已刪除提醒'); refresh(); } else if (d.k && b.closest('#iw')) { pick = d.k; press(b.parentNode, b); drawInst(); }
+    if (d.to) { show(d.to); $('#tb-' + d.to, box)?.focus({ preventScroll: true }); } else if (d.m) act2[d.m](); else if (d.ad) { toast(...alarms.del(shownAlerts[d.ad], () => { if (box.isConnected) refresh(); })); refresh(); } else if (d.k && b.closest('#iw')) { pick = d.k; press(b.parentNode, b); drawInst(); }
     else if (b.id === 'calc') { store.set('calc', { ...store.get('calc', {}), id: code, name: s.name, entry: +close.toFixed(2), stop: +L.stop.toFixed(2) }); location.hash = '#risk'; }
   });
   // 有填富果金鑰才載入即時區塊

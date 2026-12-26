@@ -39,11 +39,18 @@ export default function (box) {
   const text = () => JSON.stringify(makeBackup(store.keys(), k => store.get(k, null)));
   $('#dl', box).onclick = () => { saveFile(`dd-backup-${twDay()}.json`, text(), 'application/json', '已下載。沒有反應時，請改用「複製備份文字」'); };
   $('#cp', box).onclick = () => copy(text(), '已複製，貼到記事本或傳給自己保存');
-  $('#bf', box).onchange = async e => { const f = e.target.files[0]; if (!f) return; if (f.size > 2e6) return toast('檔案太大，不是本站的備份'); $('#bk', box).value = await f.text(); check(); };
+  const clearCheck = () => $('#ro', box).replaceChildren();
+  $('#bk', box).oninput = clearCheck;
+  $('#bf', box).onchange = async e => { clearCheck(); const f = e.target.files[0]; if (!f) return; if (f.size > 2e6) return toast('檔案太大，不是本站的備份'); $('#bk', box).value = await f.text(); check(); };
   const check = () => {
-    const r = readBackup($('#bk', box).value.trim()), o = $('#ro', box); if (!r.ok) { o.innerHTML = `<p class="serious">${esc(r.reason)}</p>`; return; }
+    const input = $('#bk', box).value.trim(), r = readBackup(input), o = $('#ro', box); if (!r.ok) { o.innerHTML = `<p class="serious">${esc(r.reason)}</p>`; return; }
     o.innerHTML = `<p>備份日期 ${esc(r.at.replaceAll('-', '/'))}：自選 ${r.watch} 檔、買賣與股利紀錄 ${r.pos} 筆、筆記與策略 ${r.data.notes?.filter(x => !x.x).length || 0} 則、提醒 ${r.alarms} 個。還原會蓋掉現在的內容${account.kind === 'in' ? '，雲端比較新的紀錄會再合併回來' : ''}。</p><p style="margin-top:10px"><button class="main">確定還原</button></p>`;
-    $('button', o).onclick = () => { for (const [k, v] of Object.entries(r.data)) if (!store.set(k, v)) return toast('瀏覽器不允許儲存，還原沒有完成'); applySettings(); toast('已還原'); location.hash = '#watch'; };
+    const lists = () => JSON.stringify(['wl', 'wls', 'al'].map(k => store.get(k, null))), before = lists();
+    $('button', o).onclick = () => {
+      if (input !== $('#bk', box).value.trim() || before !== lists()) { clearCheck(); return toast('備份或清單已有變動，請再檢查一次'); }
+      for (const [k, v] of Object.entries(r.data)) if (!store.set(k, v)) return toast('瀏覽器不允許儲存，還原沒有完成');
+      applySettings(); toast('已還原'); location.hash = '#watch';
+    };
   };
   $('#rs', box).onclick = check; if (LOCKED && !GUEST) $('#lk', box).onclick = async () => { if (how() === 'google') await signOut(); await forget(); location.reload(); };
   $('#cl', box).onclick = async e => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '確定清除，救不回來'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = '清除全部'; } }, 4000); return; } if (account.kind === 'in') await signOut(); if (push.isOn()) await push.turn(false).catch(() => {}); const keep = store.get('cloud', null); for (const k of store.keys()) store.del(k); if (keep) store.raw('cloud', keep); applySettings(); if (how() === 'google') { await forget(); location.reload(); return; } toast('已清除'); location.hash = '#home'; };

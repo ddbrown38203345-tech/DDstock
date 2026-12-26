@@ -6,7 +6,21 @@ const num = v => Number.isFinite(+v) && +v > 0, str = (v, n) => String(v ?? '').
 const flat = (v, depth = 0) => typeof v === 'number' ? (Number.isFinite(v) ? v : 0) : typeof v === 'boolean' ? v : typeof v === 'string' ? (/^[\w.\- ]{0,40}$/.test(v) ? v : '') : Array.isArray(v) && depth < 2 ? v.slice(0, 60).map(x => flat(x, depth + 1)) : isObj(v) && depth < 2 ? Object.fromEntries(Object.entries(v).slice(0, 40).filter(([k]) => /^[\w.]{1,20}$/.test(k)).map(([k, x]) => [k, flat(x, depth + 1)])) : null;
 const point = p => isObj(p) && day(p.d) && num(p.p) ? { d: p.d, p: +p.p } : null;
 const ink = a => Array.isArray(a) ? a.slice(0, 40).map(s => { const p = point(s?.a), q = s?.t === 'h' ? undefined : point(s?.b); return ['h', 'l', 'f'].includes(s?.t) && p && q !== null ? { id: str(s.id, 20).replace(/\W/g, '') || 'x', t: s.t, a: p, ...(q ? { b: q } : {}) } : null; }).filter(Boolean) : [];
-const ids = a => Array.isArray(a) ? [...new Set(a.map(String).filter(x => ID.test(x)))].slice(0, 300) : [];
+const ids = a => Array.isArray(a) ? [...new Set(a.map(String).filter(x => ID.test(x)))] : [];
+export const MAX_GROUPS = 12, MAX_STOCKS = 300, MAX_ALARMS = 100;
+// 新增、還原和同步要用同一個上限。舊裝置已經超額時，仍准許逐步移出、調整順序。
+export function listLimit({ wls, wl, al }, old) {
+  if (Array.isArray(al) && al.length > MAX_ALARMS) return `提醒最多 ${MAX_ALARMS} 個`;
+  const groups = Array.isArray(wls?.g) && wls.g.length ? wls.g : [{ ids: wl }];
+  if (groups.length > MAX_GROUPS && (!old || groups.length > old.g.length)) return `自選最多 ${MAX_GROUPS} 個群組`;
+  for (const g of groups) {
+    if (!Array.isArray(g?.ids) || g.ids.length <= MAX_STOCKS) continue;
+    // 舊清單改名時，原群組名稱不同，但內容和順序都還一樣。
+    const before = old?.g.find(x => x.n === g.n)?.ids || old?.g.find(x => JSON.stringify(x.ids) === JSON.stringify(g.ids))?.ids;
+    if (!before || g.ids.length > before.length || g.ids.some(id => !before.includes(id))) return `每個自選群組最多 ${MAX_STOCKS} 檔`;
+  }
+  return '';
+}
 
 const pos0 = v => Number.isFinite(+v) && +v >= 0, uid = /^[a-z0-9]{4,24}$/, stamp = v => Number.isFinite(+v) ? Math.max(0, Math.floor(+v)) : 0, dead = o => o?.x ? { x: 1 } : {}, text = (v, n) => String(v ?? '').replace(/[\u0000-\u0008\u000b-\u001f]/g, '').slice(0, n), arr = (v, max, f) => Array.isArray(v) ? v.slice(-max).map(f).filter(Boolean) : null;
 const within = (v, spec) => isObj(v) ? Object.fromEntries(Object.entries(spec).filter(([k, [a, b]]) => +v[k] >= a && +v[k] <= b).map(([k]) => [k, +v[k]])) : null;
@@ -17,9 +31,9 @@ const RULES = {
   notes: v => arr(v, 1000, o => uid.test(o?.i || '') && ['plan', 'note'].includes(o.k) && day(o.d) ? { i: o.i, k: o.k, t: text(o.t, 40), b: text(o.b, 5000), d: o.d, id: ID.test(o.id || '') ? o.id : '', u: stamp(o.u), ...dead(o) } : null),
   rules: v => within(v, { risk: [0.25, 5], one: [5, 100], group: [10, 100], stop: [2, 30], all: [1, 30], back: [20, 90] }), fee: v => within(v, { rate: [0, 1], off: [0.01, 1], min: [0, 100], us: [0, 5] }),
   skip: v => Array.isArray(v) ? v.map(String).filter(x => /^[\w.^=-]{1,12}\|\d{4}-\d{2}-\d{2}$/.test(x)).slice(-300) : null,
-  wls: v => { const g = Array.isArray(v?.g) ? v.g.slice(0, 12).map(x => ({ n: str(x?.n, 12) || '自選', ids: ids(x?.ids) })) : []; return g.length ? { cur: Math.min(Math.max(0, Math.floor(+v.cur) || 0), g.length - 1), g } : null; },
-  wl: v => ids(v), pos: v => Array.isArray(v) ? v.slice(0, 200).filter(p => ID.test(p?.id || '') && num(p.shares) && num(p.cost)).map(p => ({ id: p.id, shares: +p.shares, cost: +p.cost, stop: num(p.stop) ? +p.stop : null })) : null,
-  al: v => arr(v, 100, a => cleanAlarm(a, ID, day)), cal: v => isObj(v) ? { scope: ['mine', 'all', 'mk'].includes(v.scope) ? v.scope : 'all', off: Array.isArray(v.off) ? v.off.map(String).filter(x => /^[a-z]{2,8}$/.test(x)).slice(0, 10) : [] } : null,
+  wls: v => { const g = Array.isArray(v?.g) ? v.g.map(x => ({ n: str(x?.n, 12) || '自選', ids: ids(x?.ids) })) : []; return g.length ? { cur: Math.min(Math.max(0, Math.floor(+v.cur) || 0), g.length - 1), g } : null; },
+  wl: v => Array.isArray(v) ? ids(v) : null, pos: v => Array.isArray(v) ? v.slice(0, 200).filter(p => ID.test(p?.id || '') && num(p.shares) && num(p.cost)).map(p => ({ id: p.id, shares: +p.shares, cost: +p.cost, stop: num(p.stop) ? +p.stop : null })) : null,
+  al: v => arr(v, MAX_ALARMS, a => cleanAlarm(a, ID, day)), cal: v => isObj(v) ? { scope: ['mine', 'all', 'mk'].includes(v.scope) ? v.scope : 'all', off: Array.isArray(v.off) ? v.off.map(String).filter(x => /^[a-z]{2,8}$/.test(x)).slice(0, 10) : [] } : null,
   // 模擬帳戶：下過的單和一開始的假錢
   sim: v => arr(v, 2000, o => uid.test(o?.i || '') && ['buy', 'sell', 'stop'].includes(o.t) && /^\d\w{3,5}$/.test(o.id || '') && day(o.d) && (num(o.q) || o.t === 'stop' && num(o.s)) ? { i: o.i, t: o.t, id: o.id, q: num(o.q) ? Math.floor(+o.q) : 0, d: o.d, p: num(o.p) ? +o.p : 0, s: num(o.s) ? +o.s : 0, u: stamp(o.u), ...dead(o) } : null), simc: v => num(v) && +v <= 1e11 ? +v : null,
   // 觀念測驗：答對和答錯的題號
@@ -37,6 +51,10 @@ const twDate = t => { const v = Date.parse(t); return Number.isFinite(v) ? new D
 export function readBackup(text) {
   let o; try { o = JSON.parse(text); } catch { return { ok: false, reason: '這段文字不是完整的備份內容，請確認有全部複製到。' }; }
   if (o?.app !== 'ddstock' || !isObj(o.data)) return { ok: false, reason: '這不是本站產生的備份。' };
+  const limit = listLimit(o.data);
+  if (limit) return { ok: false, limit, reason: `${limit}。這份備份已超出上限，沒有還原。請保留原檔，先在原裝置整理清單再備份。` };
   const data = {}; for (const [k, v] of Object.entries(o.data)) { const f = rule(k), c = f ? f(v) : null; if (c != null) data[k] = c; }
-  return { ok: true, at: twDate(o.at), data, pos: data.tx?.filter(t => !t.x).length || data.pos?.length || 0, watch: data.wls ? data.wls.g.reduce((s, g) => s + g.ids.length, 0) : data.wl?.length || 0, alarms: data.al?.length || 0 };
+  // 只有舊版清單時，也要能還原到已經有新群組的裝置。兩者並存時以新版為準。
+  if (data.wl) { data.wls ??= { cur: 0, g: [{ n: '我的自選', ids: data.wl }] }; delete data.wl; }
+  return { ok: true, at: twDate(o.at), data, pos: data.tx?.filter(t => !t.x).length || data.pos?.length || 0, watch: data.wls ? data.wls.g.reduce((s, g) => s + g.ids.length, 0) : 0, alarms: data.al?.length || 0 };
 }

@@ -40,7 +40,7 @@ export default async function (box) {
   // 換一檔就帶入它的收盤價和停損；認不得就清掉，免得用到上一檔的數字
   const fill = r => { const mm = r && mine.memo(r.id).stop, s = !r ? null : mm > 0 && mm < r.c ? mm : r.stop > 0 ? r.stop : r.c * (1 - R.stop / 100); label(r?.id); $('#ent', box).value = r ? r.c : ''; $('#stp', box).value = r ? (usd(r.id) ? +s.toFixed(2) : onTick(s, /^00/.test(r.id))) : ''; calc({}); };
   $('#f', box).addEventListener('input', e => { if (e.target.id !== 'sid') calc(e); }); $('#f', box).onsubmit = e => e.preventDefault();
-  $('#res', box).addEventListener('click', e => { const k = e.target.closest('[data-do]')?.dataset.do; if (!k || !who) return; if (k === 'wl') { if (!lists.has(who.id)) lists.toggle(who.id); toast('已加入自選'); calc(); } else if (k === 'bell') bellForm(who.id, who.name, who.c, m.asOf); else if (!now) return; else if (k === 'plan') planForm(now.id, now.name, { price: by[now.id]?.c ?? now.entry, stop: now.stop, set: now.stop }, () => toast('計畫已存好，在個股頁的「我的」和持股頁都看得到')); else record({ t: 'buy', id: now.id, q: now.q, p: now.entry, stop: now.stop }); });
+  $('#res', box).addEventListener('click', e => { const k = e.target.closest('[data-do]')?.dataset.do; if (!k || !who) return; if (k === 'wl') { if (lists.has(who.id)) toast('已在自選'); else toast(...lists.star(who.id, () => { if (box.isConnected) calc(); })); calc(); } else if (k === 'bell') bellForm(who.id, who.name, who.c, m.asOf); else if (!now) return; else if (k === 'plan') planForm(now.id, now.name, { price: by[now.id]?.c ?? now.entry, stop: now.stop, set: now.stop }, () => toast('計畫已存好，在個股頁的「我的」和持股頁都看得到')); else record({ t: 'buy', id: now.id, q: now.q, p: now.entry, stop: now.stop }); });
 
   // 回放用還原權息的價格算報酬，畫面上的價格換回當天實際成交價
   const doReplay = async keep => {
