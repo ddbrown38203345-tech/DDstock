@@ -2,6 +2,7 @@
 // 用法：npm run verify（檢查 web/data）。黃色提醒不會擋發布，只記下來。
 import { appendFileSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { openFiles, verifyOpen } from '../lib/verify-open.mjs';
 import { unpack, later } from '../web/core/kbars.js';
 import { climbs, holes, oddDiv, suspect } from '../lib/series.mjs';
 import { INDEX } from '../web/core/indices.js';
@@ -15,7 +16,7 @@ import { THEMES } from '../lib/universe.mjs';
 
 export function verify(dir, { cache = null, now = Date.now() } = {}) {
   const out = [], add = (lv, name, note = '') => out.push({ lv, name, note }), must = (ok, name, note) => add(ok ? 'ok' : 'bad', name, note), hope = (ok, name, note) => add(ok ? 'ok' : 'warn', name, note);
-  const read = (f, root = dir) => { try { return JSON.parse(readFileSync(`${root}/${f}.json`, 'utf8')); } catch { return null; } }, near = (a, b, r) => a != null && b != null && Math.abs(a - b) <= Math.abs(b) * r, isNum = Number.isFinite;
+  const { read, readBig, collect } = openFiles((f, root = dir) => { try { return JSON.parse(readFileSync(`${root}/${f}.json`, 'utf8')); } catch { return null; } }), near = (a, b, r) => a != null && b != null && Math.abs(a - b) <= Math.abs(b) * r, isNum = Number.isFinite;
   const M = read('market'), S = read('stocks'), T = read('themes'), U = read('us'), C = read('check'), E = read('cal'); must(M && S && T && U && C && E, '主要檔案都讀得到'); if (!M || !S || !T || !E) return out;
   must(!M.demo, '是真實資料，不是示意資料');
 
@@ -42,7 +43,7 @@ export function verify(dir, { cache = null, now = Date.now() } = {}) {
   for (const r of pick) {
     const id = g(r, 'id'), k = read(`k/${id}`), { bars, factor } = unpack(k?.k), e = bars.at(-1); if (!e || !bars.every((x, i) => x[3] > 0 && x[2] >= Math.max(x[1], x[4]) && x[3] <= Math.min(x[1], x[4]) && x[5] >= 0 && (!i || x[0] > bars[i - 1][0]))) { bad.shape.push(id); continue; }
     if (e[0] === S.asOf && !near(e[4], g(r, 'c'), 6e-4)) bad.last.push(id); if (e[0] < S.asOf) bad.gap.push(id);
-    if (k.big?.length) { bigN++; const [, a4, a10] = k.big.at(-1); if (!(a4 >= a10 && a10 >= 0 && a4 <= 100)) bad.big.push(id); }
+    if (k.big?.length) { bigN++; const last = Array.isArray(k.big) && k.big.at(-1), [, a4, a10] = Array.isArray(last) ? last : []; if (!(a4 >= a10 && a10 >= 0 && a4 <= 100)) bad.big.push(id); }
     const from = onOf[id] ? plus(onOf[id], 12) : ''; if (/^[1-9]/.test(id) && suspect({ bars, adj: bars.map((x, i) => x[4] * factor[i]) }, from > year ? from : year)) bad.jump.push(id);
     const up = climbs({ bars, adj: bars.map((x, i) => x[4] * factor[i]) }); if (up) bad.climb.push(`${id}（${up}）`);
     const s = read(`s/${id}`), dv = s?.div || []; if (!s?.off && holes({ bars }, cal.filter(d => d < e[0]).slice(-20), '').length) bad.hole.push(id); divN += dv.length; bad.div.push(...oddDiv({ bars, adj: bars.map((x, i) => x[4] * factor[i]) }, dv).map(d => `${id} ${d}`));
@@ -50,7 +51,7 @@ export function verify(dir, { cache = null, now = Date.now() } = {}) {
     const t = cum[id], y = t?.year ? (t.year + 1911) * 10 : 0, q = y && s?.histOk ? (s.fin || []).filter(x => x[0] > y && x[0] <= y + t.q) : [], sum = i => q.reduce((a, x) => a + x[i], 0);
     if (q.length && q.length === t.q && later(k.sp, `${y / 10}-${String(t.q * 3).padStart(2, '0')}-31`) === 1) { finN++; if (t.eps != null && Math.abs(sum(5) - t.eps) > Math.max(0.15, Math.abs(t.eps) * 0.08) || t.sales != null && !near(sum(1), t.sales / 1e8, 0.02)) bad.fin.push(id); }
   }
-  const N = pick.length, list = a => a.length ? `${a.length} 檔：${a.slice(0, 8).join('、')}` : ''; must(N > 200, 'K 線抽查的檔數足夠', `${N} 檔`); must(!bad.shape.length, 'K 棒的高低與日期順序正確', list(bad.shape)); must(bad.last.length <= N * 0.01, '最後一根 K 棒和官方收盤相同', list(bad.last)); must(bad.gap.length <= N * 0.08, 'K 線都更新到最新一天', list(bad.gap)); if (M.big) { const t = read('k/2330')?.big?.at(-1); must(bigN > N * 0.8 && !bad.big.length, '集保大戶持股大多有資料', `${bigN}/${N}，${M.big} 公布${t ? `；台積電 400 張以上 ${t[1]}%、1000 張以上 ${t[2]}%` : ''}`); }
+  const N = pick.length, list = a => a.length ? `${a.length} 檔：${a.slice(0, 8).join('、')}` : ''; must(N > 200, 'K 線抽查的檔數足夠', `${N} 檔`); must(!bad.shape.length, 'K 棒的高低與日期順序正確', list(bad.shape)); must(bad.last.length <= N * 0.01, '最後一根 K 棒和官方收盤相同', list(bad.last)); must(bad.gap.length <= N * 0.08, 'K 線都更新到最新一天', list(bad.gap)); if (M.big) { const series = readBig('2330'), t = Array.isArray(series) && series.at(-1); must(bigN > N * 0.8 && !bad.big.length, '集保大戶持股大多有資料', `${bigN}/${N}，${M.big} 公布${t ? `；台積電 400 張以上 ${t[1]}%、1000 張以上 ${t[2]}%` : ''}`); }
   must(bad.jump.length <= N * 0.02, '還原後的漲跌幾乎都在漲跌停內', list(bad.jump)); hope(!bad.jump.length, '近一年沒有超過漲跌停的異常跳動', list(bad.jump));
   hope(!bad.hole.length, '近 20 個交易日中間沒有漏掉的日子', list(bad.hole));
   must(bad.climb.length <= N * 0.03, '還原係數沒有整批算錯', list(bad.climb)); hope(!bad.climb.length, '每一檔的還原係數，越早的都不會比較大', list(bad.climb));
@@ -84,11 +85,14 @@ export function verify(dir, { cache = null, now = Date.now() } = {}) {
   // ETF：分類認得、數字合理，而且和總表是同一批；槓桿和反向一律是高風險，不會叫人買
   const Q = read('etf'), inS = new Set(rows.filter(r => g(r, 'ind') === 'ETF').map(r => g(r, 'id'))), odd = (Q?.rows || []).filter(r => !Object.hasOwn(GROUPS, r.g) || r.dd > 0 || r.dd < -100 || r.r5 > 150 || r.r5 < -90 || r.yd > 60 || !inS.has(r.id)).map(r => r.id); must(Q?.asOf === M.asOf && Q.rows.length >= Math.min(200, inS.size * 0.8) && Q.groups.length >= 5 && !odd.length, 'ETF 專區的數字合理', `${Q?.rows?.length ?? 0} 檔${odd.length ? '，有問題：' + odd.slice(0, 5).join('、') : ''}`); hope(Q?.top?.length > 0, '有定期定額排行', `${Q?.top?.length ?? 0} 檔`);
   const soft = rows.filter(r => ['lev', 'inv'].includes(etfKind(g(r, 'id'))) && (g(r, 'risk') < 65 || !['avoid', null, undefined, ''].includes(g(r, 'act')))).map(r => g(r, 'id')); must(!soft.length, '槓桿和反向 ETF 都標成高風險', soft.slice(0, 5).join('、'));
+  const activity = M?.activity ? read('activity') : null;
+  const openBad = verifyOpen({ market: M, macro: X, activity, etfs: Q?.rows, ...collect(ids, U?.rows || []), now });
+  must(!openBad.length, '公開資料來源、公司、籌碼、集保、ETF、美元營收與總經的日期和數值合理', openBad.length ? `${openBad.length} 項，${openBad.slice(0, 10).join('、')}` : '');
   // 新聞：連結安全、時間合理。抓不到只提醒，不擋發布
   const W = read('news'), wl = W ? [...Object.values(W.mk).flat()] : []; must(W && wl.every(r => r.length === 4 && safe(r[3]) && r[1]) && W.co.every(r => /^\d{4}-\d{2}-\d{2}$/.test(r[0]) && r[3]), '新聞與公告的格式正確'); if (W) { hope(W.at && now - Date.parse(W.at) < 864e5, '新聞在一天內更新過', W.at || '還沒抓過'); hope(W.mk.tw.length >= 5, '有台股財經新聞', `台股 ${W.mk.tw.length}、國際 ${W.mk.intl.length}、證交所 ${W.mk.ex.length} 則`); hope(W.co.length > 0, '有公司公告', `${W.co.length} 則`); }
   // 避雷名單：種類認得、日期合理，而且和總表說的一樣。抓不到只提醒
   const Z = read('trap'), zb = (Z?.rows || []).filter(r => !r.l.length || r.l.some(x => !Object.hasOwn(TRAP, x.k) || !/^\d{4}-\d{2}-\d{2}$/.test(x.d) || x.d > new Date(now + 864e5).toISOString().slice(0, 10) && x.k !== 'biz' || !x.t)).map(r => r.id), zs = rows.filter(r => g(r, 'tr')).length; must(Z && !zb.length && zs <= Z.rows.length, '避雷名單的格式正確', zb.slice(0, 5).join('、')); hope(Z?.rows.length > 20, '有避雷名單', `${Z?.rows.length ?? 0} 家`);
-  const big = ['market', 'stocks', 'themes', 'us', 'check', 'cal', 'lab', 'news', 'etf', 'macro', 'trap'].map(f => [f, statSync(`${dir}/${f}.json`).size]).filter(([, s]) => s > 2.5e6); must(!big.length, '檔案大小正常', big.map(([f, s]) => `${f} ${(s / 1e6).toFixed(1)}MB`).join('、'));
+  const big = ['market', 'stocks', 'themes', 'us', 'check', 'cal', 'lab', 'news', 'etf', 'macro', 'trap', ...(activity ? ['activity'] : [])].map(f => [f, statSync(`${dir}/${f}.json`).size]).filter(([, s]) => s > 2.5e6); must(!big.length, '檔案大小正常', big.map(([f, s]) => `${f} ${(s / 1e6).toFixed(1)}MB`).join('、'));
   for (const f of M.failures || []) add('warn', `${f.name} 這次沒有更新`, f.stale ? `沿用 ${f.stale.slice(0, 16)}` : '相關欄位會空白'); return out;
 }
 

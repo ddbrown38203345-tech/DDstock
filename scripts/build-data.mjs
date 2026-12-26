@@ -7,6 +7,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync
 import { dirname, join } from 'node:path';
 import * as P from '../lib/providers.mjs';
 import { cached, readCache, writeCache, failures, sleep } from '../lib/http.mjs';
+import { collectOpen, guardTable } from '../lib/open-data.mjs';
+import { marketReports } from '../lib/company-open.mjs';
 import { compose, qualify } from '../lib/compose.mjs';
 import { tidy, withQuote, keepOld, applyEx, jumped, mergeRows, unsplit, still, carry, fixDiv, etfDiv, addSp, lately } from '../lib/series.mjs';
 import { makeFill, makeMeter, official, redo, toB, toK } from '../lib/fill.mjs';
@@ -17,11 +19,14 @@ import { INDEX } from '../web/core/indices.js';
 import { mergeTraps } from '../web/core/trap.js';
 
 const OUT = process.env.OUT_DIR || 'web/data', CACHE = process.env.CACHE_DIR || 'cache', args = process.argv.slice(2), has = a => args.includes(a), log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
-const MAX_CORE = Number(process.env.MAX_DEEP || 950), YAHOO_MS = Number(process.env.YAHOO_MIN || 25) * 60e3, FILL = args.find(a => /^--fill(=[\d.]+)?$/.test(a)), NEWS = has('--news'), OFFLINE = has('--no-fetch') || NEWS || !!FILL;
+const MAX_CORE = Number(process.env.MAX_DEEP || 950), YAHOO_MS = Number(process.env.YAHOO_MIN || 25) * 60e3, FILL = args.find(a => /^--fill(=[\d.]+)?$/.test(a)), NEWS = has('--news') && !has('--no-fetch'), OFFLINE = has('--no-fetch') || NEWS || !!FILL;
 // FinMind 免費額度：匿名每小時 300 次、有金鑰 600 次。留一點餘裕；用過的次數記在快取裡，一小時內重跑也不會超過
 // 只補歷史時再少用 30 次，留給緊接在後面的更新查大盤、法人總額和融資
 const LIMIT = Number(process.env.FINMIND_BUDGET || (process.env.FINMIND_TOKEN ? 560 : 280)), meter = makeMeter({ limit: has('--no-fetch') || has('--demo') ? 0 : FILL ? Math.max(0, LIMIT - 30) : LIMIT, book: await readCache('fm-used') || [], onStop: error => { log('  FinMind 額度用完，剩下的下次再補'); failures.push({ name: 'finmind', error }); } }), fm = fn => meter.call(fn);
-const use = (name, hours, fn, off = OFFLINE) => cached(name, off ? 1e9 : hours, fn), addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10), today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+// 快取還沒有內容時，離線重算也不發送請求。新聞快更只例外更新既有的新聞與公司公告。
+const use = async (name, hours, fn, off = OFFLINE) => off ? (await readCache(name))?.data ?? null : cached(name, hours, fn), addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10), today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+// 同一個網址只抓一次。檔案不完整時沿用成功版本，交給原本的失敗清單提醒。
+const report = (name, hours, fetch) => use(name, hours, async () => guardTable(name, await fetch(), (await readCache(name))?.data));
 // 自己的自選和持股：一定放進追蹤名單，歷史也最先補。執行紀錄是公開的，所以不印代號
 const FIRST = (() => { try { return JSON.parse(readFileSync(process.env.FIRST_FILE, 'utf8')); } catch { return []; } })();
 const hash = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
@@ -38,9 +43,11 @@ async function real() {
     raw.calendar = await fin('tradingDates', 24, P.tradingDates) || []; raw.splits = await fin('splits', 160, P.splits) || [];
   })();
   const all = (async () => {
-    raw.quotes = await use('quotes', 2, P.quotes) || {}; raw.list = await use('listed', 72, P.list) || []; raw.val = await use('valuation', 2, P.valuation) || {}; raw.rev = await use('revenue', 12, P.revenue) || {}; raw.eps = await use('eps', 12, P.eps) || {}; const bul = await use('bulletin2', NEWS ? 1 : 2, P.bulletin, OFFLINE && !NEWS) || {}; raw.co = bul.news || []; raw.confNew = bul.conf || [];
-    raw.flags = await use('flags', 3, P.flags) || {}; raw.exdiv = await use('exdiv', 6, P.exDiv) || {}; raw.ratios = await use('ratios', 24, P.ratios) || {}; raw.balance = await use('balance', 24, P.balance) || {}; raw.pledge = await use('pledge', 72, P.pledge) || {}; raw.insider = await use('insider', 6, P.insider) || {}; raw.traps = await use('traps', 12, P.traps) || {};
-    raw.meetings = await use('meetings', 24, P.meetings) || []; raw.halts = await use('halts', 6, P.halts) || []; raw.holidays = await use('holidays', 72, P.holidays) || []; raw.etf = await use('etf', 72, P.etf) || {}; raw.directors = await use('directors', 72, P.directors) || { rows: {} };
+    raw.quotes = await use('quotes', 2, P.quotes) || {}; raw.list = await use('listed', 72, P.list) || []; raw.val = await use('valuation', 2, P.valuation) || {}; raw.rev = await report('revenue', 12, P.revenue) || {}; raw.eps = await report('eps', 12, P.eps) || {}; const bul = await use('bulletin2', NEWS ? 1 : 2, P.bulletin, OFFLINE && !NEWS) || {}; raw.co = bul.news || []; raw.confNew = bul.conf || [];
+    raw.flags = await use('flags', 3, P.flags) || {}; raw.exdiv = await use('exdiv', 6, P.exDiv) || {}; raw.ratios = await use('ratios', 24, P.ratios) || {}; raw.balance = await report('balance', 24, P.balance) || {}; raw.pledge = await use('pledge', 72, P.pledge) || {}; raw.insider = await use('insider', 6, P.insider) || {}; raw.traps = await use('traps', 12, P.traps) || {};
+    raw.meetings = await use('meetings', 24, P.meetings) || []; raw.halts = await P.halts(use, {
+      old: (await readCache('halts'))?.data || [], market: Object.fromEntries(raw.list.map(r => [r.id, r.market])),
+    }); raw.holidays = await use('holidays', 72, P.holidays) || []; raw.etf = await report('etf', 72, P.etf) || {}; raw.directors = await report('directors', 72, P.directors) || { rows: {} };
     raw.marginStock = await use('marginStock', 3, P.marginStock) || {}; raw.instOTC = await use('instOTC', 2, P.instOTC) || { rows: {} };
   })();
   await Promise.all([world, tw, all]);
@@ -54,7 +61,8 @@ async function real() {
 
   // 追蹤名單：族群股 ＋ 成交金額前段班 ＋ 通過兩大條件且有流動性者。法人與財報歷史優先補這些
   const mk = Object.fromEntries(raw.list.map(r => [r.id, r.market])), quoted = Object.keys(raw.quotes), inTheme = [...new Set(THEMES.flatMap(t => t.stocks.map(s => s.id)))].filter(id => raw.quotes[id] || !quoted.length);
-  const pool = raw.list.filter(r => raw.quotes[r.id] && !inTheme.includes(r.id)).map(r => { const v = raw.val[r.id] || {}, e = raw.eps[r.id] || {}, s = raw.rev[r.id] || {}, q = raw.quotes[r.id]; return { id: r.id, amt: q.amt, pass: qualify({ industry: r.industry, pe: v.pe, epsTTM: v.pe > 0 ? q.c / v.pe : 0, opIncome: e.opIncome, preTax: e.preTax, netIncome: e.netIncome, rev: s.rev, revCumYoY: s.cumYoY }).pass }; }).sort((a, b) => b.amt - a.amt);
+  const reports = marketReports(raw);
+  const pool = raw.list.filter(r => raw.quotes[r.id] && !inTheme.includes(r.id)).map(r => { const v = reports.val[r.id] || {}, e = reports.eps[r.id] || {}, s = reports.rev[r.id] || {}, q = raw.quotes[r.id]; return { id: r.id, amt: q.amt, pass: qualify({ industry: r.industry, pe: v.pe, epsTTM: v.pe > 0 ? q.c / v.pe : 0, opIncome: e.opIncome, preTax: e.preTax, netIncome: e.netIncome, rev: s.rev, revCumYoY: s.cumYoY }).pass }; }).sort((a, b) => b.amt - a.amt);
   const first = FIRST.filter(id => raw.quotes[id]), core = [...new Set([...first, ...inTheme, ...pool.slice(0, 80).map(p => p.id), ...pool.filter(p => p.pass && p.amt > 3e7).map(p => p.id)])].slice(0, MAX_CORE), rest = has('--core') ? [] : quoted.filter(id => !core.includes(id)).sort((a, b) => raw.quotes[b].amt - raw.quotes[a].amt);
   raw.core = new Set(core); const ids = [...core, ...rest];
 
@@ -64,7 +72,7 @@ async function real() {
   // 除權息日期會從官方預告表消失，所以自己累積，之後判斷哪些股票要重抓還原價
   const exAll = await readCache('exAll') || {}; for (const [id, l] of Object.entries(raw.exdiv)) { const m2 = new Map((exAll[id] || []).map(e => [e.date, e])); for (const e of l) m2.set(e.date, e); exAll[id] = [...m2.values()].filter(e => e.date > addDays(last, -400)); } if (!OFFLINE) await writeCache('exAll', exAll);
   // 法說會只會在公告當天出現，所以逐日累積；董監持股每月公布一次，留下歷史才能看增減
-  const conf = new Map((await readCache('confAll') || []).concat(raw.confNew).map(c => [c[0] + c[1], c])); raw.conf = [...conf.values()].filter(c => c[1] >= addDays(last, -10)).sort((a, b) => a[1] < b[1] ? -1 : 1); const dirs = await readCache('dirHist') || {}; if (raw.directors.ym) dirs[raw.directors.ym] = Object.fromEntries(Object.entries(raw.directors.rows).map(([id, v]) => [id, v[0]])); raw.dirHist = dirs; for (const k of Object.keys(dirs).sort((a, b) => a - b).slice(0, -13)) delete dirs[k];
+  const conf = new Map((await readCache('confAll') || []).concat(raw.confNew).map(c => [c[0] + c[1], c])); raw.conf = [...conf.values()].filter(c => c[1] >= addDays(last, -10)).sort((a, b) => a[1] < b[1] ? -1 : 1); const dirs = await readCache('dirHist') || {}; for (const [id, v] of Object.entries(raw.directors.rows)) { const ym = raw.directors.months?.[id] ?? raw.directors.ym; if (/^\d{4,6}$/.test(ym)) (dirs[ym] ??= {})[id] = v[0]; } raw.dirHist = dirs; for (const k of Object.keys(dirs).sort((a, b) => a - b).slice(0, -13)) delete dirs[k];
   if (!OFFLINE || NEWS) { await writeCache('confAll', raw.conf); await writeCache('dirHist', dirs); }
   // 裁罰、經營權異動這些名單會換年度，所以自己留一年
   raw.traps = mergeTraps(await readCache('trapAll'), raw.traps, today); if (!OFFLINE) await writeCache('trapAll', raw.traps);
@@ -111,7 +119,7 @@ async function real() {
   const listed = Object.fromEntries(raw.list.map(r => [r.id, r.on]));
   const usa = async () => { raw.usBars = {}; for (const u of US) { const b = await use(`us/${u.id}`, 3, () => P.yahoo(u.id, 10)); if (b) raw.usBars[u.id] = { bars: b.bars, adj: b.adj, sp: b.sp }; } };
   // 集保大戶持股分級：每週公布一次，留存歷史
-  const big = async () => { const t = await use('tdcc/latest', 20, P.tdcc); if (t?.date) await writeCache(`tdcc/${t.date}`, t.rows); const l = (await readCache('tdcc/dates') || []).concat(t?.date || []); raw.big = {}; const ds = [...new Set(l)].sort().slice(-110); if (!OFFLINE) await writeCache('tdcc/dates', ds); for (const d of ds) { const r = await readCache(`tdcc/${d}`); if (r) raw.big[d] = r; } };
+  const big = async () => { const t = await report('tdcc/latest', 20, P.tdcc); if (t?.date && !OFFLINE) await writeCache(`tdcc/${t.date}`, t.rows); const l = (await readCache('tdcc/dates') || []).concat(t?.date || []); raw.big = {}; const ds = [...new Set(l)].sort().slice(-110); if (!OFFLINE) await writeCache('tdcc/dates', ds); for (const d of ds) { const r = await readCache(`tdcc/${d}`); if (r) raw.big[d] = r; } };
   // 歷史一檔一檔補，成交金額大的先補；法人先於其他。補的時候只用 FinMind，所以要等 Yahoo 的日 K 抓完，才換成官方的
   const amt = id => raw.quotes[id]?.amt || 0, top = [...new Set([...first, ...[...core].sort((a, b) => amt(b) - amt(a))])], F = makeFill({ first, P, read: readCache, write: writeCache, log, meter, cal, last, today, listed, splits: raw.splits, exAll });
   if (has('--no-fetch') || NEWS) { await Promise.all([usa(), big()]); if (NEWS) await writeCache('fm-used', meter.book); }
@@ -135,6 +143,7 @@ async function real() {
     const div = (/^00/.test(id) ? etfDiv : fixDiv)(c.dv, c.xr, u.bars, { from: listed[id] || '', upto: c.fm, sp: c.sp })?.map(r => { const m = later(sp, r[0]); return m === 1 ? r : [...r.slice(0, 4), m]; }) || null;
     return { bars, adj, factor: adj.map((v, i) => v / bars[i][4]), k: cut || flat || a ? toK({ bars, adj }) : c.k, div, sp, off };
   }; raw.chip = id => read(`c/${id}`) || {}; raw.finHist = id => read(`fin/${id}`) || {};
+  raw.open = await collectOpen(raw, { offline: OFFLINE, warnings: failures });
   raw.failures = failures; return raw;
 }
 

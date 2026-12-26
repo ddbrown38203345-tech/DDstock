@@ -1,17 +1,22 @@
 // 關於：這個網頁做什麼、資料來源與授權、方法出處、隱私、免責聲明
 import { esc, load, n, PACK, VERSION } from '../util.js';
+import { sourceNotes } from './economy-open.js';
 import { rowsTable } from './parts.js';
 import { DEFAULT_RULES } from '../core/stock.js';
 import { GUEST, LOCKED } from '../lock.js';
 const link = (t, h) => `<a href="${esc(h)}" target="_blank" rel="noopener">${esc(t)}</a>`;
 const SOURCES = [
-  ['臺灣證券交易所 OpenAPI', 'https://openapi.twse.com.tw/', '上市股票收盤、本益比、營收、財報、公告、注意與處置股、除權息、董監持股、股東會、個股融資、新聞稿、ETF 的追蹤指數與規模、定期定額排行', '官方開放介接，標示採用政府資料開放授權條款'],
-  ['證券櫃檯買賣中心 OpenAPI', 'https://www.tpex.org.tw/openapi/', '上櫃股票的同類資料，以及上櫃法人買賣超', '官方開放介接。要公開散布時，限已列入政府資料開放平臺的項目'],
+  ['臺灣證券交易所 OpenAPI', 'https://openapi.twse.com.tw/', '上市股票收盤、本益比、營收、財報、公告、注意與處置股、除權息、董監持股、股東會、個股融資、新聞稿、ETF 的追蹤指數與規模、定期定額排行、現股當沖名單、各類股與前 20 名外資及陸資持股比率', '官方開放介接，標示採用政府資料開放授權條款'],
+  ['證券櫃檯買賣中心 OpenAPI', 'https://www.tpex.org.tw/openapi/', '上櫃股票的同類資料，以及法人金額、券商與營業據點成交占比、熱門股券商買賣量、當沖、融資融券、借券、外資持有和交易限制', '官方開放介接。要公開散布時，限已列入政府資料開放平臺的項目'],
   ['FinMind', 'https://finmindtrade.com/', '整理好的官方歷史：個股逐日成交、除權息參考價、法人、融資、營收與財報，法人總額、外資期貨、大盤歷史；另有個股新聞', '教育與非商業用途'],
   ['Yahoo Finance', 'https://finance.yahoo.com/', '國際指數、匯率、美股；還沒換成官方資料的台股日 K', '個人使用'],
   ['Yahoo 股市新聞 RSS', 'https://tw.stock.yahoo.com/rss-index', '台股與國際的財經新聞標題，只放標題和連結，內文到原網站看', '個人、非商業使用，保留出處'],
   ['中央社 RSS', 'https://www.cna.com.tw/about/rss.aspx', '財經新聞標題，只放標題和連結，內文到原網站看', '個人、非商業使用，保留出處'],
-  ['集保結算所開放資料', 'https://www.tdcc.com.tw/', '每週大戶持股分級', '政府開放資料'],
+  ['中央銀行', 'https://data.gov.tw/dataset/6024', 'M1A、M1B、M2 月年增率', '政府資料開放授權條款第 1 版'],
+  ['行政院主計總處', 'https://data.gov.tw/dataset/6799', '台灣每季經濟成長率、名目 GDP、平均匯率', '政府資料開放授權條款第 1 版'],
+  ['證期局及投信投顧公會', 'https://data.gov.tw/dataset/43476', '基金級別規模、實際月費用率、配息。明細附來源', '政府資料開放授權條款第 1 版'],
+  ['美國證管會 SEC', 'https://www.sec.gov/edgar/sec-api-documentation', '蘋果、微軟、輝達的美元營收與申報日', 'EDGAR 公開申報，原件依申報人權利與網站規定使用'],
+  ['集保結算所開放資料', 'https://www.tdcc.com.tw/', '每週大戶持股及人數、ETF 月底保管數與戶數', '政府開放資料'],
   ['富果行情 API（選用）', 'https://developer.fugle.tw/', '盤中看盤頁的即時價、五檔與分時走勢，用你自己申請的金鑰', '依富果的使用規範，只給自己看，不能轉傳給別人'],
 ];
 const METHODS = [
@@ -49,7 +54,7 @@ export default async function (box) {
   ${m?.official?.all[1] && !m.demo ? `<h2>股價有多準</h2><div class="card"><p>每天的收盤價、最高最低和成交量，直接來自證交所與櫃買中心。十年歷史會一檔一檔換成官方逐日成交，除權息用官方參考價還原。目前換好的：</p>${rowsTable([['優先整理的股票', `${m.official.core[0].toLocaleString()}／${m.official.core[1].toLocaleString()} 檔`], ['全部有 K 線的股票與 ETF', `${m.official.all[0].toLocaleString()}／${m.official.all[1].toLocaleString()} 檔`]])}<small>還沒換的暫時用 Yahoo。隨機抽 60 檔和官方逐日比對：近一年的收盤價 99.6% 的日子相同，5 到 10 年前只有 78%；成交量近一年約四分之一的日子差 2% 以上。每檔的 K 線下方會寫是不是官方資料。現金增資那天照交易所公布的漲跌，不另外調整。剛上市櫃的股票，掛牌前在興櫃的那段沒有官方參考價，照 Yahoo 的配息還原，只適合看大方向。</small></div>` : ''}
   <h2>判斷方法是哪來的</h2><p class="lead mute">所有判斷都是固定規則，不使用 AI。方法都公開多年，不是哪位老師的明牌。把它們組合起來的權重和門檻是本站自己設定的，再用歷史資料檢驗，結果在<a href="#check">這些判斷準不準</a>。</p>
   <div class="card scroll" style="margin-top:10px"><table class="wrap"><thead><tr><th>方法</th><th>出處</th><th>本站怎麼用</th></tr></thead><tbody>${METHODS.map(([a, b, h, d]) => `<tr><td>${esc(a)}</td><td>${h ? link(b, h) : esc(b)}</td><td>${esc(d)}</td></tr>`).join('')}</tbody></table></div>
-  <h2>資料來源與授權</h2><div class="card scroll"><table class="wrap"><thead><tr><th>來源</th><th>用在哪裡</th><th>授權</th></tr></thead><tbody>${SOURCES.map(([a, h, d, l]) => `<tr><td>${link(a, h)}</td><td>${esc(d)}</td><td>${esc(l)}</td></tr>`).join('')}</tbody></table></div>
+  <h2>資料來源與授權</h2>${sourceNotes(m)}<div class="card scroll"><table class="wrap"><thead><tr><th>來源</th><th>用在哪裡</th><th>授權</th></tr></thead><tbody>${SOURCES.map(([a, h, d, l]) => `<tr><td>${link(a, h)}</td><td>${esc(d)}</td><td>${esc(l)}</td></tr>`).join('')}</tbody></table></div>
   <p class="mute" style="margin-top:8px">本站含有臺灣證券交易所、證券櫃檯買賣中心與集保結算所的開放資料，依${link('政府資料開放授權條款', 'https://data.gov.tw/license')}與各機關使用條款利用；各機關不為本站的計算結果背書。FinMind 與 Yahoo Finance 只開放個人或非商業使用，所以真實行情只給網站主人和他邀請的家人朋友看，訪客看的是示意資料。要公開上架或收費，必須先換成有授權的資料來源，並確認投資顧問的相關法規。</p>
   <h2>隱私</h2><div class="card"><ul class="brief">${GUEST ? '<li>你現在是訪客：沒有建立帳號，看到的是示意資料。你按過、記過的東西只留在這個瀏覽器，和正式的紀錄分開。</li>' : LOCKED ? '<li>這個網站上了鎖：行情資料全部加密。網站主人用密碼打開，他加進名單的家人朋友用自己的 Google 帳號打開。</li>' : ''}<li>沒有廣告、沒有追蹤程式、不使用 Cookie。</li><li>自選、持股、資金、策略、提醒和畫線預設只存在你的瀏覽器，不會上傳。</li>${globalThis.claude?.use ? '<li>這是私人快照版：上面這些紀錄會存一份到你的 Claude 帳號，只有你自己看得到，隨時可以在<a href="#acct">帳號與同步</a>刪除。按「請 Claude 分析」時，才會把那一頁的資料交給 Claude。</li>' : '<li>用 Google 登入只會取得你的信箱，用來確認你在名單上；不會讀你的信件、聯絡人、相簿或雲端硬碟。網站主人在後台看得到你的信箱和登入時間。</li><li>登入之後，紀錄還是只留在你的裝置。你自己打開「同步」，才會存一份到網站主人的 Google Firebase 資料庫，讓你在別的裝置看到。其他使用者看不到，但網站主人在後台技術上看得到。可以隨時在<a href="#acct">帳號與同步</a>停止和刪除。</li>'}<li>打開個股的籌碼、基本面、新聞，或按「查近 5 天的新聞」時，瀏覽器會把股票代號送到 FinMind。可以在<a href="#set">設定</a>關掉。</li><li>自己開啟盤中看盤時，瀏覽器會用你的金鑰直接連到富果，對方會知道你在看哪些股票。金鑰只存在這個瀏覽器，不會上傳、備份或同步。</li><li>自己開啟手機推播時，通知內容會經過 ntfy.sh 的伺服器。</li><li>點外部連結（證交所、Yahoo、Goodinfo 等）會離開本站，適用對方的隱私政策。</li></ul></div>
   <h2>免責聲明</h2><div class="card"><p>本站不是證券投資顧問，內容是依固定規則整理公開資料的結果，僅供個人研究，不構成買賣建議，也不保證獲利或避免虧損。資料可能延遲、缺漏或有誤，下單前請以證交所、櫃買中心和券商公布的為準。投資盈虧由你自己負責。</p></div>

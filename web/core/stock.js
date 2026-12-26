@@ -49,6 +49,8 @@ const sumN = (a, k, n) => a.slice(-n).reduce((s, r) => s + (r[k] || 0), 0);
 export const CHIP = { 2: '大買', 1: '小買', 0: '中立', '-1': '小賣', '-2': '大賣' };
 export const chipLevel = p => p == null || !Number.isFinite(p) ? null : p >= 10 ? 2 : p >= 3 ? 1 : p > -3 ? 0 : p > -10 ? -1 : -2;
 // 籌碼表。chip：每日買賣超（張，和 K 棒靠右對齊），bars 的成交量是股數。回傳最近 1、5、20 天合計、連買（賣）幾天，還有一句話
+// 有額度但餘額空白時保留缺值，避免誤判為零使用率。
+export const marginRate = g => Number.isFinite(g?.bal) && g.bal >= 0 && Number.isFinite(g.limit) && g.limit > 0 ? g.bal / g.limit * 100 : null;
 export function chipTable(chip, bars) {
   const K = [['f', '外資'], ['t', '投信'], ['d', '自營商']].filter(([k]) => chip?.[k]?.some(v => v != null)); if (!K.length) return null;
   const N = bars.length, at = (k, i) => chip[k][chip[k].length - N + i]; let L = N - 1; while (L > 0 && K.every(([k]) => at(k, L) == null)) L--;
@@ -122,7 +124,8 @@ export function analyze({ bars, inst = [], fund = {}, margin = null, index = nul
       ...(Math.abs(fs) >= 3 ? [[fs > 0, 0, `外資連 ${Math.abs(fs)} 日${fs > 0 ? '買' : '賣'}超`]] : []),
       ...(Math.abs(ts) >= 3 ? [[ts > 0, 0, `投信連 ${Math.abs(ts)} 日${ts > 0 ? '買' : '賣'}超`]] : []),
     ];
-    if (margin?.limit) { const use = margin.bal / margin.limit * 100; C.push([use < 30, 0, `融資使用率 ${use.toFixed(use < 10 ? 1 : 0)}%${use >= 30 ? '，散戶槓桿偏高' : ''}`]); if (use >= 30) chip = Math.max(0, chip - 10); }
+    const use = marginRate(margin);
+    if (use != null) { C.push([use < 30, 0, `融資使用率 ${use.toFixed(use < 10 ? 1 : 0)}%${use >= 30 ? '，散戶槓桿偏高' : ''}`]); if (use >= 30) chip = Math.max(0, chip - 10); }
   }
   // 基本面
   const q = qualify(fund), fin = fund.industry === '金融保險業'; let basic = null;

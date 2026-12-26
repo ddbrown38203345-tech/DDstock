@@ -10,8 +10,33 @@ const yr = v => v == null ? '' : pc(v), wan = (v, u = '元') => v >= 1e4 ? `${n(
 const COLS = [
   ['c', '現價', r => px(r.c), null, 'a'], ['chg', '漲跌', r => r.chg == null ? '' : delta(r.chg), null, 'b'], ['hot', '定期定額', r => r.hot ? wan(r.hot, '戶') : '', null, ''],
   ['r5', '5 年每年賺', r => r.r5 == null ? '' : `<b>${yr(r.r5)}</b>`, null, 'c'], ['dd', '最深跌', r => yr(r.dd), null, 'c'], ['yd', '殖利率', r => r.yd == null ? '' : `${n(r.yd, 1)}%`, null, 'c'],
-  ['r3', '3 年每年賺', r => yr(r.r3), null, 'm'], ['r1', '近一年', r => yr(r.r1), null, 'm'], ['n', '一年配', r => r.n ? `${r.n} 次` : '不配', null, 'pro m'], ['sz', '規模', r => yi(r.sz), null, 'm'], ['amt', '成交值', r => yi(r.amt), null, 'pro m'],
+  ['r3', '3 年每年賺', r => yr(r.r3), null, 'm'], ['r1', '近一年', r => yr(r.r1), null, 'm'], ['n', '一年配', r => r.n ? `${r.n} 次` : r.monthly?.dividends?.length ? '待核' : '未查得', null, 'pro m'], ['sz', '市價估算', r => yi(r.sz), null, 'm'], ['amt', '成交值', r => yi(r.amt), null, 'pro m'],
 ];
+// 每個欄位只比較同月的數字。缺資料就沿用原本的欄位和排序。
+const MONTH = [
+  ['fee', '月費用率', 'feeDay', v => n(v, 5) + '%'],
+  ['size', '公會月末規模', 'sizeDay', v => v > 0 && v < 1e6 ? n(v) + ' 元' : n(v / 1e8, 2) + ' 億'],
+  ['holders', '集保戶數', 'custodyDay', v => n(v) + ' 戶'],
+  ['changePct', '保管數月增率', 'custodyDay', v => pc(v, 2)],
+];
+function monthly(rows, asOf) {
+  const extra = [], dates = new Map();
+  for (const [key, label, day, fmt] of MONTH) {
+    const period = r => Number.isFinite(r.monthly?.[key]) && typeof r.monthly[day] === 'string' && /^\d{4}-(?:0[1-9]|1[012])-\d{2}$/.test(r.monthly[day]) ? r.monthly[day].slice(0, 7) : '';
+    const date = rows.map(period).sort().at(-1); if (!date) continue;
+    const get = r => period(r) === date ? r.monthly[key] : null;
+    if (!dates.has(date)) dates.set(date, []); dates.get(date).push(label);
+    extra.push([key, label, r => get(r) == null ? '' : fmt(get(r)), get, 'm']);
+  }
+  if (!extra.length) return { cols: COLS, note: '' };
+  // 手機優先顯示月費用率，沒有費用時改列集保戶數。
+  const fee = extra[0][0] === 'fee', next = fee ? 0 : Math.max(0, extra.findIndex(c => c[0] === 'holders'));
+  const [first] = extra.splice(next, 1); first[4] = 'c';
+  const cols = COLS.slice(); cols.splice(2, 0, first); cols.splice(7, 0, ...extra);
+  const datesText = [...dates].map(([d, labels]) => esc(d) + ' ' + labels.join('、')).join('。');
+  const price = asOf && rows.some(r => r.sz != null) ? `市價估算的行情日為 ${esc(asOf)}。` : '';
+  return { cols, note: `<p class="mute" style="margin-bottom:10px">${datesText}。${price}${fee ? '月費用率只計當月，點欄名可切換高低。' : ''}</p>` };
+}
 export const RISKY = { lev: '這一類不適合長抱。它每天重新調整成兩倍，盤整時會越抱越少，跌起來也是兩倍。', inv: '這一類不適合長抱。大盤長期往上，它就長期往下，抱越久通常賠越多。', fut: '這一類不適合長抱。期貨每個月要換約，商品價格沒漲時也可能慢慢變少。' };
 
 export default async function (box, _, sub) {
@@ -30,14 +55,16 @@ export default async function (box, _, sub) {
   <div class="head"><h2 id="ls">挑一檔</h2>${wideBtn()}</div><div class="chips" id="gs" role="group" aria-label="種類">${E.groups.map(g => `<button data-g="${g.g}" aria-pressed="false">${GROUPS[g.g][0]} <small>${rows.filter(r => r.g === g.g).length}</small></button>`).join('')}</div><div id="tb" style="margin-top:12px"></div>
   <h2>每個月存一筆，會變多少</h2><div class="card" id="dc"><form class="fields" style="align-items:end">${stockField('de', '買哪一檔', '0050')}<label for="da">每個月多少錢（元）<input id="da" type="number" inputmode="numeric" min="100" step="100" value="${store.get('dca', 5000)}"></label><label for="dy">從哪一年開始<select id="dy"></select></label></form><div id="dr" aria-live="polite" style="margin-top:14px"></div></div>
   <h2>常見的誤會</h2>${mis.map(([q, t]) => `<div class="card" style="margin-top:10px"><h3>${q}</h3><p style="margin-top:6px">${t}</p></div>`).join('')}
-  <p class="mute" style="margin-top:16px">追蹤指數、規模和定期定額戶數來自證交所${E.at ? `（${md(E.at)}）` : ''}，上櫃的債券 ETF 沒有這些資料。內扣費用請到發行公司的網站看，長期放的話，費用越低越好。</p>`;
+  <p class="mute" style="margin-top:16px">${rows.some(r => r.monthly) ? `市價估算用收盤價乘以發行單位數。追蹤指數、發行單位數和定期定額戶數來自證交所${E.at ? `（${esc(E.at)} 出表）` : ''}。公會月末規模以新台幣列出各級別，月費用率不能當成年費率。集保戶數和定期定額戶數不同，保管數的變動也不能當成資金流入。月表取自金融監督管理委員會證券期貨局，依<a href="https://data.gov.tw/license" target="_blank" rel="noopener" referrerpolicy="no-referrer">政府資料開放授權條款第 1 版</a>使用。` : `發行單位數乘以收盤價得到市價估算。追蹤指數、發行單位數和定期定額戶數來自證交所${E.at ? `（${md(E.at)}）` : ''}，上櫃的債券 ETF 沒有這些資料。內扣費用請到發行公司的網站看，長期放的話，費用越低越好。`}</p>`;
 
   function table() {
-    const g = GROUPS[st.g], V = sortRows(rows.filter(r => r.g === st.g), COLS, st), small = V.filter(r => r.sz != null && r.sz < 2); trail.set(V.map(r => r.id)); store.raw('etf', { g: st.g, sort: st.sort, dir: st.dir }); $$('#gs button', box).forEach(b => b.setAttribute('aria-pressed', b.dataset.g === st.g));
-    $('#tb', box).innerHTML = `${RISKY[st.g] ? warnBox([['critical', '不適合長抱', RISKY[st.g].replace('這一類不適合長抱。', '')]]) : `<p style="margin-bottom:10px">${g[1]}</p>`}${small.length ? `<p class="mute" style="margin-bottom:10px"><span class="serious">規模不到 2 億元：</span>${small.slice(0, 6).map(r => esc(r.name)).join('、')}${small.length > 6 ? `等 ${small.length} 檔` : ''}。太小的 ETF 可能被清算下市。</p>` : ''}${listTable({ head: 'ETF', first: r => nameCell(r, r.ix ? `<span class="wd ix"> ${esc(r.ix)}</span>` : ''), cols: COLS, rows: V.slice(0, show), st, href: r => go(r.id), easy: EASY })}${V.length > show ? `<p class="pro" style="margin-top:10px"><button data-more>再看 ${Math.min(30, V.length - show)} 檔</button></p>` : ''}<small>「5 年每年賺」含配息再投入；上市不到 5 年的沒有這一欄，「最深跌」從上市開始算。</small>${V.length > EASY ? easyNote(`第 ${EASY + 1} 檔以後的 ETF`) : ''}`;
+    const g = GROUPS[st.g], group = rows.filter(r => r.g === st.g), { cols, note } = monthly(group, E.asOf);
+    if (!cols.some(c => c[0] === st.sort)) { st.sort = group.some(r => r.hot) ? 'hot' : 'amt'; st.dir = -1; }
+    const V = sortRows(group, cols, st), small = V.filter(r => r.sz != null && r.sz < 2); trail.set(V.map(r => r.id)); store.raw('etf', { g: st.g, sort: st.sort, dir: st.dir }); $$('#gs button', box).forEach(b => b.setAttribute('aria-pressed', b.dataset.g === st.g));
+    $('#tb', box).innerHTML = `${RISKY[st.g] ? warnBox([['critical', '不適合長抱', RISKY[st.g].replace('這一類不適合長抱。', '')]]) : `<p style="margin-bottom:10px">${g[1]}</p>`}${small.length ? `<p class="mute" style="margin-bottom:10px"><span class="serious">按市價估算不到 2 億元：</span>${small.slice(0, 6).map(r => esc(r.name)).join('、')}${small.length > 6 ? `等 ${small.length} 檔` : ''}。太小的 ETF 可能被清算下市。</p>` : ''}${note}${listTable({ head: 'ETF', first: r => nameCell(r, r.ix ? `<span class="wd ix"> ${esc(r.ix)}</span>` : ''), cols, rows: V.slice(0, show), st, href: r => go(r.id), easy: EASY })}${V.length > show ? `<p class="pro" style="margin-top:10px"><button data-more>再看 ${Math.min(30, V.length - show)} 檔</button></p>` : ''}<small>「5 年每年賺」含配息再投入；上市不到 5 年的沒有這一欄，「最深跌」從上市開始算。</small>${V.length > EASY ? easyNote(`第 ${EASY + 1} 檔以後的 ETF`) : ''}`;
   }
   const pick = g => { st.g = g; show = 20; if (st.sort === 'hot' && !rows.some(r => r.g === g && r.hot)) { st.sort = 'amt'; st.dir = -1; } table(); };
-  box.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset; if (k.g) { pick(k.g); if (b.closest('.kinds')) $('#ls', box).scrollIntoView({ block: 'start' }); } else if (k.sort) { turn(st, k.sort); table(); $(`[data-sort="${k.sort}"]`, box)?.focus(); } else if ('more' in k) { show += 30; table(); } });
+  box.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset; if (k.g) { pick(k.g); if (b.closest('.kinds')) $('#ls', box).scrollIntoView({ block: 'start' }); } else if (k.sort) { turn(st, k.sort, k.sort === 'fee' ? 1 : -1); table(); $(`[data-sort="${k.sort}"]`, box)?.focus(); } else if ('more' in k) { show += 30; table(); } });
   pick(st.g);
 
   // ── 定期定額試算 ──
