@@ -318,3 +318,75 @@ test('買進和失去依據的自動分割一起刪除，不可部分寫入，�
   assert.deepEqual(mine.tx().filter(x => x.x).map(x => x.i), ['buy1', 'split1', 'sale1']);
   assert.deepEqual(mine.tx()[2], wrong);
 });
+
+test('補買或配股不能讓舊超賣排擠有效賣出，表單、整批貼上和補記都指出受影響的日期', async t => {
+  const { mine, store } = await localLedger(t);
+  const { saleConflict } = await import('../web/core/ledger.js');
+  const original = [row('buy1', 0, 'buy', 10, 120), row('warn1', 2, 'sell', 11, 90), row('sale1', 3, 'sell', 10, 140)];
+  const one = row('buy2', 1, 'buy', 1, 120), other = { ...one, id: '2317' };
+  const cash = row('cash1', 1, 'div', 10, 2), stock = row('stock1', 1, 'stk', 1, 0);
+  store.raw('tx', original);
+  const plan = { 2330: { stop: 90, u: 1 } }; store.raw('memo', plan);
+  for (const next of [one, stock]) {
+    assert.deepEqual(saleConflict(original, next), { i: 'sale1', id: '2330', d: dates[3], q: 10, have: 0 });
+    assert.equal(mine.put(next), false);
+  }
+  for (const list of [[other, one], [cash, stock]]) {
+    assert.match(mine.tryAdd(list).error, /2330.*2026-12-04.*賣出.*整批未寫入/);
+    assert.equal(mine.addBatch(list), null);
+    assert.deepEqual(mine.tx(), original);
+    assert.deepEqual(store.get('memo'), plan);
+    assert.deepEqual(mine.calc().bad.map(x => x.i), ['warn1']);
+    assert.deepEqual(mine.calc().closed.map(x => [x.i, x.pnl]), [['sale1', 200]]);
+  }
+  // 不牽涉庫存的補記可照常進行。兩筆買進要合併判斷，不能只測第一筆。
+  assert.ok(mine.add([cash, other]));
+  assert.ok(mine.add([one, { ...one, q: 10 }]));
+  assert.deepEqual(mine.calc().bad, []);
+  assert.deepEqual(mine.calc().closed.map(x => [x.i, x.pnl]), [['warn1', -330], ['sale1', 200]]);
+  assert.equal(mine.calc().divs[0].a, 20);
+});
+
+test('補記股利後又撤銷、重補，最近刪除不能把同一次現金和配股再算一次', async t => {
+  const { mine } = await localLedger(t);
+  const { missing } = await import('../web/core/ledger.js');
+  mine.put(buy);
+  const pending = () => missing(mine.tx(), { 2330: [[dates[1], 2, 0.1]] }, dates[3]).map(x => ({ ...x, n: '自動補記' }));
+  const added = mine.addBatch(pending());
+  assert.equal(mine.undoBatch(added), '');
+  const deleted = mine.tx().filter(x => x.x);
+  assert.equal(deleted.length, 2);
+  assert.ok(mine.add(pending()));
+  const before = mine.tx();
+  for (const x of deleted) assert.match(mine.changeDeleted(x.i, false, x), /2330.*2026-12-02.*相同.*沒有復原/);
+  assert.deepEqual(mine.tx(), before);
+  assert.equal(mine.calc().hold[0].shares, 11);
+  assert.deepEqual(mine.calc().divs.map(x => x.a), [20]);
+});
+
+test('同檔兩次分割，已重補的那次不再復原，另一次可正常復原', async t => {
+  const { mine, store } = await localLedger(t);
+  const first = { ...row('split1', 1, 'split', 2, 0), n: '自動補記' };
+  const second = { ...row('split2', 3, 'split', 3, 0), n: '自動補記' };
+  store.raw('tx', [buy, first, second]);
+  assert.equal(mine.drop(buy.i), true);
+  const gone = mine.tx();
+  assert.ok(gone.every(x => x.x));
+  assert.ok(mine.back(buy.i, gone[0]));
+  assert.ok(mine.add([{ ...first, n: '' }]));
+  assert.match(mine.changeDeleted(first.i, false, gone[1]), /2330.*2026-12-02.*分割/);
+  assert.ok(mine.back(second.i, gone[2]));
+  assert.equal(mine.calc().hold[0].shares, 60);
+});
+
+test('正常手動分筆交易即使同日同額，也能刪除後復原', async t => {
+  const { mine, store } = await localLedger(t);
+  const rows = [row('buy1', 0, 'buy', 10, 100), row('sale1', 1, 'sell', 4, 120), row('cash1', 2, 'div', 6, 2)];
+  for (const x of rows) {
+    const tx = [buy, x, { ...x, i: x.i + 'b' }];
+    store.raw('tx', tx);
+    assert.ok(mine.drop(x.i));
+    assert.ok(mine.back(x.i, mine.tx()[1]));
+    assert.deepEqual(mine.calc(), book(tx));
+  }
+});

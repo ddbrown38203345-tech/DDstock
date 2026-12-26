@@ -1,13 +1,18 @@
 // 使用者自己的紀錄：交易、每檔的計畫、策略、筆記與風控規則。只做紀錄，不會下單。
 // 每一筆都有編號與修改時間，兩台裝置同步時才知道哪一筆比較新；刪除只做記號，其他裝置才會跟著刪
 import { store, loadK, load, fileOf } from './util.js';
-import { book as calc, value, peak, feeOf, newId, dayGain, live, missing, withCuts, oversoldAfter, FEES } from './core/ledger.js';
+import { book as calc, value, peak, feeOf, newId, dayGain, live, missing, withCuts, saleConflict, oversoldAfter, TYPES, FEES } from './core/ledger.js';
 import { RULES } from './core/health.js';
 import { qualify, rowFund, rowCyclic } from './core/stock.js';
 
 const put = (key, list, item) => { const i = list.findIndex(x => x.i === item.i); if (i < 0) list.push(item); else list[i] = item; return store.set(key, list); };
 // 交易欄位都是純量。同步會重排欄位，要逐欄比對內容、修改時間與刪除記號。
 export const sameTx = (a, b) => !!a && !!b && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => Object.hasOwn(b, k) && a[k] === b[k]);
+export const AUTO = '自動補記';
+// 刪除後若又補過同一次分割或股利，復原舊筆會重算一次。手動分筆領息和同日多筆買賣不受影響。
+const repeated = (tx, row) => ['split', 'stk', 'div'].includes(row.t) && tx.some(t =>
+  !t.x && t.id === row.id && t.d === row.d && t.t === row.t && t.q === row.q && t.p === row.p &&
+  (row.t === 'split' || t.n === AUTO || row.n === AUTO));
 // 與備份、同步的上限一致。已刪除的交易仍要占一筆，才能讓其他裝置也刪除。
 const MAX_TX = 5000;
 const pending = '舊版持股與停損尚未轉入帳本，原始資料已保留。請確認儲存空間及筆數後重新整理。';
@@ -42,26 +47,38 @@ export const mine = {
   put(t, extra = []) {
     const tx = this.tx(), was = t.i && tx.find(x => x.i === t.i), now = Date.now();
     if (was?.x || this.addIssue(extra.length + (was ? 0 : 1), tx)) return false;
+    const next = { ...t, i: t.i || newId(now), u: now };
+    // 表單另檢查賣單本身。這裡也要保護已入帳的其他賣單，同日先後採實際寫入的編號。
+    const bad = saleConflict(tx, next, extra);
+    if (bad && bad.i !== next.i) return false;
     for (const x of extra) tx.push({ fee: 0, tax: 0, ...x, i: newId(now), u: now });
-    if (!put('tx', tx, { ...t, i: t.i || newId(), u: now })) return false;
+    if (!put('tx', tx, next)) return false;
     mine.settle(t.id); if (was && was.id !== t.id) mine.settle(was.id);
     return true;
   },
   add(list) { return !!this.addBatch(list); },
+  addBatch(list) { return this.tryAdd(list).added || null; },
   // 傳回這次實際寫入的紀錄。復原時不能把另一頁稍後新增的交易當成同一批。
-  addBatch(list) {
-    const tx = this.tx();
-    if (this.addIssue(list.length, tx)) return null;
+  tryAdd(list) {
+    const tx = this.tx(), issue = this.addIssue(list.length, tx);
+    if (issue) return { error: issue };
     const now = Date.now(), added = list.map((t, k) => ({ fee: 0, tax: 0, n: '', ...t, i: newId(now + k), u: now }));
-    if (!store.set('tx', [...tx, ...added])) return null;
-    for (const id of new Set(added.map(t => t.id))) mine.settle(id);
-    return added;
+    const ids = new Set(added.map(t => t.id));
+    if (added.some(t => t.t !== 'div')) {
+      // 同批的買進要合起來檢查，可能剛好一起補足原先缺少的股數。
+      const affected = tx.filter(t => ids.has(t.id)), bad = oversoldAfter(affected, [...affected, ...added]);
+      if (bad) return { error: `新增會讓 ${bad.id} 在 ${bad.d} 的賣出超過當時持股，整批未寫入。請先核對交易紀錄。` };
+    }
+    if (!store.set('tx', [...tx, ...added])) return { error: '瀏覽器不允許儲存，整批未寫入' };
+    for (const id of ids) mine.settle(id);
+    return { added };
   },
   undoBatch(added) {
     const tx = this.tx(), by = new Map(added.map(t => [t.i, t])), found = tx.filter(t => by.has(t.i));
     if (found.length !== added.length || found.some(t => !sameTx(t, by.get(t.i)))) return '這批補記已有變動，請到交易紀錄確認';
     const now = Date.now(), next = tx.map(t => by.has(t.i) ? { ...t, x: 1, u: now } : t);
-    if (added.some(t => t.t !== 'div') && oversoldAfter(tx, next)) return '復原會讓賣出股數超過當時持股，整批未復原。請到交易紀錄確認';
+    const bad = added.some(t => t.t !== 'div') && oversoldAfter(tx, next);
+    if (bad) return `復原會讓 ${bad.id} 在 ${bad.d} 的賣出股數超過當時持股，整批未復原。請到交易紀錄確認`;
     if (!store.set('tx', next)) return '瀏覽器不允許儲存，沒有復原';
     for (const id of new Set(added.map(t => t.id))) mine.settle(id);
     return '';
@@ -70,6 +87,7 @@ export const mine = {
   changeDeleted(i, deleted, expected) {
     const tx = this.tx(), current = tx.find(t => t.i === i);
     if (!current || !!current.x === deleted || expected && !sameTx(current, expected)) return '這筆紀錄在另一頁有變動，請關閉後重新確認';
+    if (!deleted && repeated(tx, current)) return `${current.id} 在 ${current.d} 已有相同的${TYPES[current.t]}紀錄，沒有復原。請先核對交易紀錄。`;
     const now = Date.now(), next = tx.map(t => t.id === current.id ? { ...t } : t), row = next.find(t => t.i === i);
     row.u = now;
     if (deleted) {
@@ -77,7 +95,7 @@ export const mine = {
       if (row.t === 'buy') {
         const first = live(next).find(t => t.id === row.id && t.t === 'buy');
         for (const t of next) {
-          if (t.id === row.id && !t.x && t.t === 'split' && t.n === '自動補記' && (!first || first.d >= t.d)) {
+          if (t.id === row.id && !t.x && t.t === 'split' && t.n === AUTO && (!first || first.d >= t.d)) {
             t.x = 1; t.u = now;
           }
         }

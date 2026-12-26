@@ -24,7 +24,9 @@ export default async function (box) {
     const F = await finderOf(), T = twDay(), find = t => { const x = F.pick(t); return x && ['tw', 'us'].includes(x.kind) ? by[x.id] : null; }, read = d => parsePaste($('#pp', d).value, find);
     const d = modal('一次貼上多檔', `<p class="mute" style="margin-top:8px">每行一檔：代號（或名稱）、股數、平均成本，用空白或逗號隔開。股數可以寫「3張」。</p><textarea id="pp" rows="7" placeholder="2330 1000 1850&#10;0050 3張 95.5" style="margin-top:10px" aria-label="持股清單"></textarea><label for="pd" style="margin-top:10px">大約什麼時候買的（不確定就留今天，之後可以改）<input id="pd" type="date" value="${T}" max="${T}"></label><div id="pr" aria-live="polite"></div><p style="margin-top:12px"><button class="main">加入持股</button></p>`, d => {
       const r = read(d), day = $('#pd', d).value || T; if (!r.ok.length) return '沒有看懂的持股'; if (day > T) return '日期不能是未來';
-      if (!mine.add(r.ok.map(x => ({ t: 'buy', id: x.id, d: day, q: x.q, p: x.p, n: '期初持股' })))) return mine.addIssue(r.ok.length) || '瀏覽器不允許儲存'; toast(`已加入 ${r.ok.length} 檔`); draw();
+      const { error } = mine.tryAdd(r.ok.map(x => ({ t: 'buy', id: x.id, d: day, q: x.q, p: x.p, n: '期初持股' })));
+      if (error) return error;
+      toast(`已加入 ${r.ok.length} 檔`); draw();
     });
     $('#pp', d).oninput = () => { const r = read(d); $('#pr', d).innerHTML = `<p style="margin-top:8px">看懂 ${r.ok.length} 檔${r.ok.length ? `：${r.ok.slice(0, 6).map(x => `${esc(x.name)} ${n(x.q)} 股，成本 ${px(x.p)}`).join('、')}${r.ok.length > 6 ? '…' : ''}` : ''}</p>${r.bad.map(([s, w]) => `<p class="serious">${esc(s.slice(0, 40))}：${w}</p>`).join('')}`; };
   }

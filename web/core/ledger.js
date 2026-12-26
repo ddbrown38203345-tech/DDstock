@@ -153,7 +153,8 @@ export function toCSV(tx, name = id => id) {
 // 不相關的舊錯誤仍可逐筆修正。預計一起補記的分割也要按日期排入。
 export function saleConflict(tx, next, cuts = []) {
   const old = tx.find(t => t.i === next.i);
-  if (next.t !== 'sell' && !old && !cuts.length && next.t !== 'split') return null;
+  // 補買、配股也可能讓原先超賣的舊交易恢復入帳，反而讓後面的賣出缺股。
+  if (next.t === 'div' && !old && !cuts.length) return null;
   const rows = tx.filter(t => t.id === next.id || t.id === old?.id);
   const after = withCuts([...rows.filter(t => t.i !== next.i), next], cuts);
   return oversoldAfter(rows, after, next.i);

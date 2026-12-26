@@ -2,7 +2,7 @@
 import { $, $$, esc, n, px, toast, all, load, loadK, fileOf, md, twDay, alarms, store } from '../util.js';
 import { stockField, bindStock, stockOf } from '../lookup.js';
 import { onTick } from '../core/risk.js';
-import { mine, sameTx } from '../book.js';
+import { mine, sameTx, AUTO } from '../book.js';
 import { TYPES, isUS, live, missing, offDay, newId, saleConflict } from '../core/ledger.js';
 import { isRest, lastOpen, restDays, wd } from '../core/dates.js';
 
@@ -17,7 +17,6 @@ export function modal(title, html, onSubmit) {
 export const today = () => twDay();
 const num = (id, label, v = '', extra = '') => `<label for="${id}">${label}<input id="${id}" type="number" inputmode="decimal" step="any" min="0" value="${esc(v ?? '')}" ${extra}></label>`;
 
-const AUTO = '自動補記';
 // o：要修改的紀錄或預填值 { id, t, q, p, d }；done：存好之後
 export async function txForm(o, done) {
   // 修改按鈕可能還在舊頁面，但交易已被另一頁刪除或還原備份取代。
@@ -83,8 +82,8 @@ export function bellForm(id, name, price, asOf, done) {
 export function addDivs(list, current, done, single = false) {
   const key = x => [x.id, x.t, x.d, x.q, x.p].join('|'), available = new Set(current().map(key));
   if (!list.every(x => available.delete(key(x)))) { toast('待補紀錄已有變動，請重新確認'); done(); return; }
-  const added = mine.addBatch(list.map(x => ({ t: x.t, id: x.id, d: x.d, q: x.q, p: +x.p.toFixed(3), n: single ? '' : AUTO })));
-  if (!added) return toast(mine.addIssue(list.length) || '瀏覽器不允許儲存，沒有補記');
+  const { added, error } = mine.tryAdd(list.map(x => ({ t: x.t, id: x.id, d: x.d, q: x.q, p: +x.p.toFixed(3), n: AUTO })));
+  if (error) return toast(error);
   done();
   if (single) return toast(list[0].t === 'split' ? '已記進分割，股數和成本換算好了' : '已記進股利');
   toast(`已補記 ${list.length} 筆，金額請以入帳通知為準`, ['復原', () => {
