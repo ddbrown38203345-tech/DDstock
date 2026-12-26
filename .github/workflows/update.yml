@@ -1,5 +1,5 @@
 # 每個交易日自動抓資料、計算、檢查，合格才用你的密碼上鎖、發布到 GitHub Pages。只跑固定的程式，不使用 AI。
-# 第一次使用：新增密鑰 SITE_PASSWORD（自己的密碼），Settings → Pages → Source 選「GitHub Actions」，再到 Actions 頁手動執行一次。
+# 第一次使用：新增密鑰 SITE_PASSWORD（自己的密碼，至少 12 個字、要有英文字母），Settings → Pages → Source 選「GitHub Actions」，再到 Actions 頁手動執行一次。
 name: 更新看盤資料
 on:
   workflow_dispatch:
@@ -89,7 +89,7 @@ jobs:
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
         run: |
           todo=()
-          if [ -z "$SITE_PASSWORD" ]; then todo+=("Settings → Secrets and variables → Actions，新增密鑰 **SITE_PASSWORD**，內容填打開網站要用的密碼（至少 12 個字）。"); fi
+          if [ -z "$SITE_PASSWORD" ]; then todo+=("Settings → Secrets and variables → Actions，新增密鑰 **SITE_PASSWORD**，內容填打開網站要用的密碼（至少 12 個字，要有英文字母，不能全部是數字）。"); fi
           if [ "$(gh api "repos/${{ github.repository }}/pages" --jq .build_type 2>/dev/null)" != workflow ]; then todo+=("Settings → Pages → Source 選 **GitHub Actions**。"); fi
           if [ ${#todo[@]} -eq 0 ]; then node scripts/lock.mjs; echo "on=true" >> "$GITHUB_OUTPUT"; else
             echo "::notice::資料已更新。網站還沒設定好，所以沒有發布，做法在這次執行的摘要。"

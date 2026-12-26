@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { unpack, later } from '../web/core/kbars.js';
 import { climbs, holes, oddDiv, suspect } from '../lib/series.mjs';
 import { INDEX } from '../web/core/indices.js';
-import { PATTERNS, RULES } from '../web/core/strategy.js';
+import { PATTERNS, RULES, SAYINGS } from '../web/core/strategy.js';
+import { CASES } from '../web/core/macro.js';
 import { safe } from '../web/core/news.js';
 import { GROUPS } from '../web/core/etf.js';
 import { etfKind } from '../web/core/stock.js';
@@ -73,6 +74,10 @@ export function verify(dir, { cache = null, now = Date.now() } = {}) {
   const L = read('lab'), pct = v => isNum(v) && v >= 0 && v <= 100; must(L?.rules?.length === RULES.length && L.pats?.length === PATTERNS.length && L.asOf === M.asOf, '每種策略和型態都有成績', `${L?.rules?.length ?? 0} 種策略、${L?.pats?.length ?? 0} 種型態`);
   if (L) { const odd = L.rules.filter(r => !(pct(r.win) && r.up > 0 && r.dn < 0 && r.worst <= r.p5 && r.p5 <= 0 && r.port?.mdd <= 0)).map(r => r.id); must(!odd.length && L.ways?.length >= 4 && L.long?.length, '策略成績的數字合理', odd.join('、')); hope(L.rules.every(r => r.n >= 300 && r.eg.every(Boolean)), '每種策略的次數夠多，也有真實例子', L.rules.filter(r => r.n < 300 || !r.eg.every(Boolean)).map(r => r.id).join('、'));
     const sg = col.sg, off = sg == null ? L.rules : L.rules.filter(r => { const a = new Set(r.now); return rows.some(x => (x[sg] || '').split(' ').includes(r.id) !== a.has(g(x, 'id')) && g(x, 'ind') !== 'ETF'); }); must(!off.length, '今天出現訊號的股票，總表和成績單一致', off.map(r => r.id).join('、')); }
+  must(L?.says?.length === SAYINGS.length && L.says.every(p => ['d5', 'd10', 'd20'].every(k => pct(p[k]?.[0]) && pct(p[k][1]) && Math.abs(p[k][2]) < 50 && Math.abs(p[k][3]) < 50)), '每句口訣都有成績', `${L?.says?.length ?? 0} 句`);
+  // 總經風向：國際資料抓不到只提醒；有的話數字要合理。歷史大跌一定要有
+  const X = read('macro'), mc = X?.items || []; hope(mc.length === 5, '總經風向五項都有資料', `${mc.length} 項`); must(X && mc.every(x => isNum(x.v) && [1, 0, -1].includes(x.s) && x.at <= new Date(now).toISOString().slice(0, 10)) && (!mc.length || X.score === mc.reduce((a, x) => a + x.s, 0)) && X.cases?.length === CASES.length, '總經風向的數字合理');
+  must(X?.drops?.length >= 10 && X.drops.every(d => d.fall < -10 && d.fall > -90 && d.top[0] < d.low[0] && (!d.back || d.back[0] > d.low[0]) && (d.rule == null || d.rule > -90 && d.rule < 20)) && X.breaks?.n > X.breaks?.big, '歷史大跌的數字合理', `${X?.drops?.length ?? 0} 次`);
   // 排行的歷史成績：每個榜都有、樣本夠多、機率合理
   const rk = Object.entries(L?.ranks || {}); must(rk.length >= 8 && rk.every(([, r]) => ['d1', 'd5', 'd20'].every(k => r[k]?.length === 6 && pct(r[k][2]) && pct(r[k][3])) && r.n > 1000), '排行的歷史成績合理', `${rk.length} 個榜`);
   // ETF：分類認得、數字合理，而且和總表是同一批；槓桿和反向一律是高風險，不會叫人買
@@ -80,7 +85,7 @@ export function verify(dir, { cache = null, now = Date.now() } = {}) {
   const soft = rows.filter(r => ['lev', 'inv'].includes(etfKind(g(r, 'id'))) && (g(r, 'risk') < 65 || !['avoid', null, undefined, ''].includes(g(r, 'act')))).map(r => g(r, 'id')); must(!soft.length, '槓桿和反向 ETF 都標成高風險', soft.slice(0, 5).join('、'));
   // 新聞：連結安全、時間合理。抓不到只提醒，不擋發布
   const W = read('news'), wl = W ? [...Object.values(W.mk).flat()] : []; must(W && wl.every(r => r.length === 4 && safe(r[3]) && r[1]) && W.co.every(r => /^\d{4}-\d{2}-\d{2}$/.test(r[0]) && r[3]), '新聞與公告的格式正確'); if (W) { hope(W.at && now - Date.parse(W.at) < 864e5, '新聞在一天內更新過', W.at || '還沒抓過'); hope(W.mk.tw.length >= 5, '有台股財經新聞', `台股 ${W.mk.tw.length}、國際 ${W.mk.intl.length}、證交所 ${W.mk.ex.length} 則`); hope(W.co.length > 0, '有公司公告', `${W.co.length} 則`); }
-  const big = ['market', 'stocks', 'themes', 'us', 'check', 'cal', 'lab', 'news', 'etf'].map(f => [f, statSync(`${dir}/${f}.json`).size]).filter(([, s]) => s > 2.5e6); must(!big.length, '檔案大小正常', big.map(([f, s]) => `${f} ${(s / 1e6).toFixed(1)}MB`).join('、'));
+  const big = ['market', 'stocks', 'themes', 'us', 'check', 'cal', 'lab', 'news', 'etf', 'macro'].map(f => [f, statSync(`${dir}/${f}.json`).size]).filter(([, s]) => s > 2.5e6); must(!big.length, '檔案大小正常', big.map(([f, s]) => `${f} ${(s / 1e6).toFixed(1)}MB`).join('、'));
   for (const f of M.failures || []) add('warn', `${f.name} 這次沒有更新`, f.stale ? `沿用 ${f.stale.slice(0, 16)}` : '相關欄位會空白'); return out;
 }
 

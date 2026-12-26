@@ -1,6 +1,6 @@
 // 把網頁和資料打包成上鎖的網站（site/）：資料全部加密，只有知道密碼的人打得開。
 // 用法：SITE_PASSWORD='至少 12 個字' node scripts/lock.mjs。程式本身是公開的，不加密
-import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { appendFile, cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,5 +20,5 @@ export async function lock({ from = 'web', to = 'site', password = '', repo = 'd
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try { const r = await lock({ password: process.env.SITE_PASSWORD, repo: process.env.GITHUB_REPOSITORY }); console.log(`已上鎖：${r.files} 個資料檔，共 ${(r.size / 1e6).toFixed(1)} MB，在 site/`); }
-  catch (e) { console.log(`${process.env.GITHUB_ACTIONS ? '::error::' : ''}${e.message}`); process.exit(1); }
+  catch (e) { console.log(`${process.env.GITHUB_ACTIONS ? '::error::' : ''}${e.message}`); if (process.env.GITHUB_STEP_SUMMARY && /^SITE_PASSWORD/.test(e.message)) await appendFile(process.env.GITHUB_STEP_SUMMARY, `### 資料已更新，但網站沒有發布\n\n${e.message}。\n\n到 Settings → Secrets and variables → Actions，把 **SITE_PASSWORD** 換成至少 12 個字、而且有英文字母的密碼，再重新執行一次。\n`); process.exit(1); }
 }
