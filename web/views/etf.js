@@ -10,7 +10,7 @@ const yr = v => v == null ? '' : pc(v), wan = (v, u = '元') => v >= 1e4 ? `${n(
 const COLS = [
   ['c', '現價', r => px(r.c), null, 'a'], ['chg', '漲跌', r => r.chg == null ? '' : delta(r.chg), null, 'b'], ['hot', '定期定額', r => r.hot ? wan(r.hot, '戶') : '', null, ''],
   ['r5', '5 年每年賺', r => r.r5 == null ? '' : `<b>${yr(r.r5)}</b>`, null, 'c'], ['dd', '最深跌', r => yr(r.dd), null, 'c'], ['yd', '殖利率', r => r.yd == null ? '' : `${n(r.yd, 1)}%`, null, 'c'],
-  ['r3', '3 年每年賺', r => yr(r.r3), null, ''], ['r1', '近一年', r => yr(r.r1), null, ''], ['n', '一年配', r => r.n ? `${r.n} 次` : '不配', null, 'pro'], ['sz', '規模', r => yi(r.sz), null, ''], ['amt', '成交值', r => yi(r.amt), null, 'pro'],
+  ['r3', '3 年每年賺', r => yr(r.r3), null, 'm'], ['r1', '近一年', r => yr(r.r1), null, 'm'], ['n', '一年配', r => r.n ? `${r.n} 次` : '不配', null, 'pro m'], ['sz', '規模', r => yi(r.sz), null, 'm'], ['amt', '成交值', r => yi(r.amt), null, 'pro m'],
 ];
 export const RISKY = { lev: '這一類不適合長抱。它每天重新調整成兩倍，盤整時會越抱越少，跌起來也是兩倍。', inv: '這一類不適合長抱。大盤長期往上，它就長期往下，抱越久通常賠越多。', fut: '這一類不適合長抱。期貨每個月要換約，商品價格沒漲時也可能慢慢變少。' };
 

@@ -1,5 +1,5 @@
 // 績效：我賺賠多少，同樣的錢同樣的時間改買 0050 會怎樣；哪幾檔幫忙、哪幾檔拖累；每個月賺賠；未來一年大概領多少股利
-import { $, $$, esc, all, load, loadK, n, pc, px, cls, go, md, fileOf, store, toast } from '../util.js';
+import { $, $$, esc, all, load, loadK, n, pc, px, cls, go, md, fileOf, store } from '../util.js';
 import { mine } from '../book.js';
 import { live, isUS, offDay, missing, TYPES } from '../core/ledger.js';
 import { versus, monthly, income, NHI, WIRE } from '../core/perf.js';

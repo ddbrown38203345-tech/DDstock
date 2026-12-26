@@ -1,6 +1,6 @@
 // 新聞：RSS 解析、標題整理、去重、公告關鍵字、逐日累積
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { KINDS, dedupe, kind, merge, parseRss, parseStockNews, plain, risk, safe, taipei, tidyTitle } from '../web/core/news.js';
+import { KINDS, dedupe, kind, mention, merge, parseRss, parseStockNews, plain, risk, safe, taipei, tidyTitle } from '../web/core/news.js';
 import { FEEDS, collect, parseExchange } from '../lib/news.mjs';
 import { parseNews } from '../lib/providers.mjs';
 import { failures } from '../lib/http.mjs';
@@ -26,6 +26,11 @@ test('要留意的公告：真的標題要標對，例行公事不標', () => {
 });
 test('公告分類：每一類都有名字，沒有把握就不分', () => { assert.deepEqual(['公告本公司召開線上法人說明會', '公告本公司董事會決議股利分派', '公告本公司115年11月營收', '本公司訂購機器設備公告', '公告本公司現金增資發行新股'].map(kind), ['conf', 'div', 'fin', '', 'risk']); const K = new Set(KINDS.map(k => k[0])); assert.ok(['conf', 'div', 'fin', '', 'risk'].every(k => K.has(k))); });
 test('公司重大訊息：時間補零，中文字中間的空白拿掉', () => { const r = parseNews([{ 發言日期: '1151224', 發言時間: '5500', 公司代號: '6645', '主旨 ': '公告本公司 功能性委員會\r\n委員異動' }, { 發言日期: '1151224', 發言時間: '170534', SecuritiesCompanyCode: '6474', 主旨: 'ABC Corp. 更名' }, { 發言日期: '', 公司代號: '1101', 主旨: 'x' }, { 發言日期: '1151224', 公司代號: '020001', 主旨: 'x' }]); assert.deepEqual(r, [['2026-12-24', '00:55', '6645', '公告本公司功能性委員會委員異動'], ['2026-12-24', '17:05', '6474', 'ABC Corp. 更名']]); });
+test('標題提到我的股票：名字被更長的公司名稱包住的不算', () => {
+  const by = Object.fromEntries([['2603', '長榮'], ['2618', '長榮航'], ['1303', '南亞'], ['2408', '南亞科'], ['2330', '台積電']].map(([id, name]) => [id, { id, name }])), my = ['2603', '1303', '2330'].map(id => by[id]), hit = t => mention(t, my, by).map(r => r.id);
+  assert.deepEqual(hit('外資回補【2618 長榮航】'), []); assert.deepEqual(hit('長榮航、長榮同步走高'), ['2603']); assert.deepEqual(hit('南亞科毛利率創高'), []); assert.deepEqual(hit('東南亞出口回溫'), []); assert.deepEqual(hit('南亞與台積電法說會'), ['1303', '2330']); assert.deepEqual(hit('2330 目標價上調'), ['2330']); assert.deepEqual(hit('大漲12330點'), []);
+});
+test('以前存下來的社群貼文，下次更新時也會清掉', async () => { const o = await collect({ old: { st: { 2330: [['2026-12-24 11:12', '女股神加碼台積電', 'Facebook', 'https://www.facebook.com/x/1'], ['2026-12-24 12:00', '台積電法說會倒數', 'udn', 'https://d.tw/1']], 2317: [['2026-12-24 11:12', '鴻海', 'PTT', 'https://www.ptt.cc/x']] } }, today: '2026-12-25', live: false }); assert.deepEqual(o.st, { 2330: [['2026-12-24 12:00', '台積電法說會倒數', 'udn', 'https://d.tw/1']] }); });
 test('證交所新聞稿：民國日期、只收安全連結', () => { assert.deepEqual(parseExchange([{ Title: '本週加權指數', Url: 'https://www.twse.com.tw/a', Date: '1151224' }, { Title: 'x', Url: 'http://x', Date: '1151224' }]), [['2026-12-24', '本週加權指數', '證交所', 'https://www.twse.com.tw/a']]); assert.deepEqual(parseExchange(null), []); });
 test('證交所新聞稿：競賽、春聯、講座這類活動不收', () => { const r = t => ({ Title: t, Url: 'https://www.twse.com.tw/a', Date: '1151224' }); assert.deepEqual(parseExchange(['2026校園證券投資智慧王競賽活動圓滿閉幕', '限量紅包袋及春聯開放領取', '永續投資論壇下週登場', '處置新制下週一上路', '外資本週買超前十名'].map(r)).map(x => x[1]), ['處置新制下週一上路', '外資本週買超前十名']); });
 test('以前存下來的活動花絮，下次更新時也會清掉', async () => { const o = await collect({ old: { mk: { tw: [['2026-12-24 09:00', '頒獎典禮帶動概念股', 'Yahoo股市', 'https://a.tw/1']], ex: [['2026-12-24', '證券知識競賽圓滿落幕', '證交所', 'https://www.twse.com.tw/1'], ['2026-12-23', '處置新制上路', '證交所', 'https://www.twse.com.tw/2']] } }, today: '2026-12-24', live: false }); assert.deepEqual(o.mk.ex.map(r => r[1]), ['處置新制上路']); assert.equal(o.mk.tw.length, 1, '只管證交所新聞稿'); });

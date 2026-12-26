@@ -1,6 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { pack, unpack, adjust, exDays, resample, roll, padLeft, byDate, carry, indexOf, slotOf, periodKey, dayNo, dayStr, later, asNow, epsNow, moves, alignChip } from '../web/core/kbars.js';
-import { boll, bias, williams, obv, dmi, drawdown, sma, ema, macd } from '../web/core/indicators.js';
+import { boll, bias, williams, obv, dmi, drawdown } from '../web/core/indicators.js';
 import { walk, rng, weekdaysBack } from '../lib/demo.mjs';
 const tick = b => b.map(r => [r[0], ...r.slice(1, 5).map(v => Math.round(v * 100) / 100), Math.round(r[5] / 1000) * 1000]);
 const bars = tick(walk(rng(3), weekdaysBack('2026-12-24', 900), 100, 0.02));

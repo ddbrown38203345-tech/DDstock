@@ -1,5 +1,5 @@
 // K 線型態圖鑑：教科書怎麼說、實際準不準、今天哪些股票出現
-import { $, esc, load, n, pc, go, press, trail } from '../util.js';
+import { $, esc, load, n, pc, go, press, trail, onDay } from '../util.js';
 import { PATTERNS } from '../core/strategy.js';
 import { subnav } from './parts.js';
 import { patTag, sketch } from './lab.js';
@@ -14,7 +14,7 @@ export default async function (box) {
     $('#out', box).innerHTML = PATTERNS.filter(p => !side || p.side === side).map(p => {
       const r = P[p.id], [u, u0, a, a0] = r.d10, now = r.now.filter(id => by[id]), d = a - a0; return `<section class="card"><div class="row between"><h3>${esc(p.name)}</h3>${patTag(r.grade)}</div><div class="row" style="flex-wrap:nowrap;gap:14px;align-items:flex-start;margin-top:8px"><div class="sk">${sketch(p.draw)}<small>${p.side > 0 ? '教科書：看漲' : '教科書：看跌'}</small></div><p>${esc(p.book)}</p></div>
       <table class="fit" style="margin-top:8px"><thead><tr><th>10 天後</th><th>出現後</th><th>平常</th></tr></thead><tbody><tr><td>上漲的機會</td><td class="num"><b>${n(u, 0)}%</b></td><td class="num">${n(u0, 0)}%</td></tr><tr><td>平均漲跌</td><td class="num"><b>${pc(a, 1)}</b></td><td class="num">${pc(a0, 1)}</td></tr></tbody></table>
-      ${now.length ? `<details><summary><b>今天出現在 ${now.length} 檔</b></summary><div class="chips" data-now="${p.id}">${now.slice(0, 30).map(id => `<a class="btn" href="${go(id)}">${esc(by[id].name)}</a>`).join('')}</div></details>` : '<small>今天沒有股票出現</small>'}<br><small>過去出現 ${n(r.n)} 次${Math.abs(d) < 0.15 || r.grade === 'none' ? '，差距小到看不出意義' : ''}</small></section>`;
+      ${now.length ? `<details><summary><b>${onDay(L.asOf)}出現在 ${now.length} 檔</b></summary><div class="chips" data-now="${p.id}">${now.slice(0, 30).map(id => `<a class="btn" href="${go(id)}">${esc(by[id].name)}</a>`).join('')}</div></details>` : `<small>${onDay(L.asOf)}沒有股票出現</small>`}<br><small>過去出現 ${n(r.n)} 次${Math.abs(d) < 0.15 || r.grade === 'none' ? '，差距小到看不出意義' : ''}</small></section>`;
     }).join('');
   };
   $('#sd', box).onclick = e => { const b = e.target.closest('button'); if (b) { side = +b.dataset.s; press(b.parentNode, b); draw(); } }; $('#out', box).addEventListener('click', e => { const d = e.target.closest('[data-now]')?.dataset.now; if (d) trail.set(P[d].now); }); draw();

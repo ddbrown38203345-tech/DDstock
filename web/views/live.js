@@ -6,6 +6,7 @@ import { mine } from '../book.js';
 import { hasKey, join, tryKey, reset, status, liveIndex, watchPrice, tick, session, DOCS } from '../live.js';
 import { keyOk, sweep, clock, dayOf, LIMIT } from '../core/live.js';
 import { subnav, showTab, listTable, nameCell, wideBtn } from './parts.js';
+import { cutText } from './lab.js';
 
 const EVERY = 30e3, wait = () => '—';
 export default async function (box) {
@@ -22,14 +23,14 @@ export default async function (box) {
   }
 
   async function show() {
-    const [m, by, C, T, O] = await Promise.all([load('market'), all(), load('cal').catch(() => null), loadK('IX_TWII').catch(() => null), loadK('IX_TPEX').catch(() => null)]); if (dead) return;
+    const [m, by, C, T, O, LB] = await Promise.all([load('market'), all(), load('cal').catch(() => null), loadK('IX_TWII').catch(() => null), loadK('IX_TPEX').catch(() => null), load('lab').catch(() => null)]); if (dead) return;
     // 休市日：行事曆列的，加上最後交易日到下一個交易日之間
     const rest = [...restDays(C?.events)], ses = () => { const d = dayOf(Date.now()); return m.nextOpen && d > m.asOf && d < m.nextOpen ? 'shut' : session(Date.now(), rest); };
     const hold = mine.calc().hold.filter(h => /^\d/.test(h.id)), ids = [...new Set([...hold.map(h => h.id), ...lists.ids().filter(i => /^\d/.test(i))])].slice(0, 60), H = Object.fromEntries(hold.map(h => [h.id, h])), Q = {}; trail.set(ids);
     box.innerHTML = `${head}<p class="row between" style="margin-top:6px"><span id="st" role="status"></span><span class="row" style="gap:8px"><button id="nt" hidden>允許跳出通知</button><button id="re" hidden>重新連線</button></span></p>
     <div class="card row lvi" id="ix" style="margin-top:10px"></div><div id="sum"></div>
     ${ids.length ? `<div class="head"><h2>持股和自選</h2>${wideBtn()}</div><div id="ql">${listTable({ first: r => nameCell(r, H[r.id] ? ' <span class="tag">持有</span>' : ''), cols: [['p', '現價', wait, null, 'a x'], ['chg', '今天', wait, null, 'b x'], ['room', '離停損', wait, null, 'c x'], ['pnl', '損益', r => H[r.id] ? '—' : '', null, 'c x'], ['at', '時間', wait, null, 'c x']], rows: ids.map(id => ({ id, name: by[id]?.name || id, w: by[id]?.w || '' })), href: r => go(r.id) })}</div>` : `<div class="card" style="margin-top:12px"><p>還沒有持股或自選股。先到<a href="#hold">我的持股</a>記一筆，或在個股頁按「加入自選」。</p></div>`}
-    <div class="card" style="margin-top:12px"><h2 style="margin-top:0">盤中碰到停損怎麼辦</h2><p>先不要慌，也不要攤平。規則看的是收盤價：收盤還在停損價以下，就照計畫賣出。如果只是盤中刺一下又拉回來，不用動作。</p><small>股票一秒會跳好幾次，一直盯著看容易做錯決定。開盤和收盤前各看一次就夠了。</small></div>
+    <div class="card" style="margin-top:12px"><h2 style="margin-top:0">碰到停損怎麼辦</h2><p>照計畫賣，不要攤平，也不要把停損價往下改。沒空看盤的話，很多券商 App 有「智慧單」（觸價單、停損單），先設好，到價會自動送出。沒有設的話，收盤後看到跌破，隔天一開盤就賣。</p><p style="margin-top:8px"><small>${cutText(LB)}股票一秒會跳好幾次，一直盯著看容易做錯決定，開盤後和收盤前各看一次就夠了。</small></p></div>
     <details><summary>金鑰與連線</summary><div class="card"><p>行情來自富果，用你自己的金鑰連線，只在這個瀏覽器顯示。${ids.length > LIMIT - 2 ? `免費方案一次只能看 ${LIMIT} 個項目，所以名單每 30 秒輪流更新一次。` : ''}均線和爆量的提醒要等收盤資料才會檢查。下單前以券商報價為準。</p><p style="margin-top:10px"><button id="rm">移除金鑰</button></p></div></details>`;
     showTab(box); const st = $('#st', box), J = join(f => { st.innerHTML = `${status(f)}${f.state === 'on' && ses() === 'shut' ? '，現在不是交易時間，顯示最後一次的價格' : ''}`; $('#re', box).hidden = !['gone', 'busy'].includes(f.state); if (f.state === 'on') run(); }), stopIx = liveIndex($('#ix', box), { TWII: T?.bars, TPEX: O?.bars });
     let busy = false, last = 0, timer = 0, keep = null;

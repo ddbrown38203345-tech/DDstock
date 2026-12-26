@@ -13,15 +13,20 @@ export function parseRss(xml, source = '') {
 }
 // 論壇貼文不是新聞；標題後面常重複一次出處，拿掉比較好讀
 const FORUM = /爆料同學會|cmoney\.tw\/forum|討論區|\bPTT\b|dcard|mobile01|facebook|instagram|threads\.net|youtube/i;
+export const post = r => FORUM.test(r.join(' '));
 export const tidyTitle = (t, s = '') => { let v = plain(t); for (let i = 0; i < 2; i++) { const m = /^(.{6,}?)\s*[-–—|｜]\s*([^-–—|｜]{2,24})$/.exec(v); if (m && (s && (m[2].includes(s) || s.includes(m[2])) || /新聞|財經|日報|時報|投資網誌|鉅亨|yahoo|udn|cmoney|ettoday|證券$/i.test(m[2]))) v = m[1].trim(); else break; } return v.slice(0, 140); };
 // FinMind 的個股新聞，時間是世界標準時間，要加 8 小時
-export const parseStockNews = rows => dedupe((rows || []).filter(r => r.title && safe(r.link) && !FORUM.test(`${r.title} ${r.source} ${r.link}`)).map(r => [taipei(String(r.date).trim().replace(' ', 'T') + 'Z'), tidyTitle(r.title, r.source), String(r.source || '').slice(0, 30), r.link]).filter(r => r[0] && r[1]));
+export const parseStockNews = rows => dedupe((rows || []).filter(r => r.title && safe(r.link) && !post([r.title, r.source, r.link])).map(r => [taipei(String(r.date).trim().replace(' ', 'T') + 'Z'), tidyTitle(r.title, r.source), String(r.source || '').slice(0, 30), r.link]).filter(r => r[0] && r[1]));
 
 // 同一則新聞常被很多網站轉載：標題去掉標點後一樣的只留最早那則
 export const same = t => t.normalize('NFKC').replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase().slice(0, 28);
 export function dedupe(rows) { const m = new Map(); for (const r of [...rows].sort((a, b) => a[0] < b[0] ? -1 : 1)) { const k = same(r[1]); if (k && !m.has(k)) m.set(k, r); } return [...m.values()].reverse(); }
 // 把這次抓到的併進之前存的，只留最近幾天、最多幾則
 export const merge = (old, add, { from, max = 200 }) => dedupe([...(old || []), ...(add || [])]).filter(r => r[0] >= from).slice(0, max);
+
+// 新聞標題裡有沒有提到我的股票。名字短的要避開「東南亞」和「長榮航」這類剛好包含的字：先把更長的公司名稱拿掉再找
+const longer = new WeakMap(), others = (by, r) => { let m = longer.get(by); if (!m) longer.set(by, m = {}); return m[r.id] ??= Object.values(by).map(o => o.name).filter(s => s.length > r.name.length && s.includes(r.name)).sort((a, b) => b.length - a.length); };
+export const mention = (title, mineRows, by = Object.fromEntries(mineRows.map(r => [r.id, r]))) => mineRows.filter(r => new RegExp(`(^|[^0-9A-Z])${r.id}([^0-9A-Z]|$)`).test(title) || ['東南亞', ...others(by, r)].reduce((t, s) => t.replaceAll(s, ''), title).includes(r.name));
 
 // ── 公司公告 ──
 // 看到就要停下來想一下的字眼。只看標題的關鍵字，會有漏掉或多標的

@@ -1,5 +1,5 @@
 // 看圖練習：隨機一檔股票、過去的某一天，先決定買不買，再看後來 20 天怎麼走
-import { $, esc, load, loadK, n, pc, go, cls, store, toast, act, md } from '../util.js';
+import { $, esc, load, loadK, n, pc, go, cls, store, toast, act } from '../util.js';
 import { HOLD, room, play, pickDay, tally, report } from '../core/quiz.js';
 import { analyze } from '../core/stock.js';
 import { adjust } from '../core/kbars.js';

@@ -1,7 +1,7 @@
 // K 線圖元件：日／週／月線、縮放拖曳、十字線數值、均線與布林、1～4 個可換的副圖、畫線、除權息標記、全螢幕。
 // 計算都在 core/（kbars、panels、ink），這個檔只負責畫面與操作。
 import { createChart, createSeriesMarkers, CandlestickSeries, HistogramSeries, LineSeries, LineStyle, PriceScaleMode } from './vendor/lightweight-charts.mjs';
-import { $, $$, esc, n, cls, store, css, short } from './util.js';
+import { $, $$, esc, n, cls, store, css, short, onDay } from './util.js';
 import { adjust, exDays, resample, roll, slotOf, indexOf } from './core/kbars.js';
 import { sma, boll } from './core/indicators.js';
 import { PANEL, available, MA, UNIT, maName } from './core/panels.js';
@@ -57,7 +57,7 @@ export function kchart(host, opt) {
     if (r) {
       const x = pts(), T = trades(x, r, cost), q = recap(T, x, cost), s = stateOf(T, x), g = opt.grades?.[r.id];
       for (const t of T) { if (!t.wait) out.push([x.d[t.i], 1, '買']); if (!t.wait && !t.open) out.push([x.d[t.x], 0, `賣 ${t.r > 0 ? '+' : ''}${(t.r * 100).toFixed(0)}%`]); }
-      const pc = v => `<b class="num ${cls(v)}">${v > 0 ? '+' : ''}${n(v * 100, Math.abs(v) < 1 ? 1 : 0)}%</b>`, now = { buy: '<b class="good">今天出現買進訊號</b>，隔天開盤才買', sell: `<b class="serious">今天出現賣出訊號</b>，這次 ${pc(s.r || 0)}`, hold: `照規則還抱著，${day(s.d || '')} 買進到現在 ${pc(s.r || 0)}`, none: s.d ? `現在空手，上次 ${day(s.d)} 賣出 ${pc(s.r)}` : '現在空手' }[s.k];
+      const pc = v => `<b class="num ${cls(v)}">${v > 0 ? '+' : ''}${n(v * 100, Math.abs(v) < 1 ? 1 : 0)}%</b>`, now = { buy: `<b class="good">${onDay(bars.at(-1)[0])}出現買進訊號</b>，隔天開盤才買`, sell: `<b class="serious">${onDay(bars.at(-1)[0])}出現賣出訊號</b>，這次 ${pc(s.r || 0)}`, hold: `照規則還抱著，${day(s.d || '')} 買進到現在 ${pc(s.r || 0)}`, none: s.d ? `現在空手，上次 ${day(s.d)} 賣出 ${pc(s.r)}` : '現在空手' }[s.k];
       say2.innerHTML = `<div><a href="#r-${r.id}"><b>${esc(r.name)}</b></a>${g ? ` <span class="tag ${{ good: 'buy', small: 'watch', none: '', bad: 'avoid' }[g]}">全市場${GRADES[g][0]}</span>` : ''}　${q.from && q.n + (s.k === 'hold') ? `${day(q.from).slice(0, 7)} 到現在做了 ${q.n} 次、贏 ${q.win} 次。連續照做 ${pc(q.sum)}，一直抱著 ${pc(q.hold)}。${now}。` : q.from ? `這檔還沒有出現過完整的一次買賣。${now}。` : '這檔掛牌不到一年，還不能試算。'}</div><button data-do="norule" aria-label="不畫策略">✕</button>`;
     }
     const m = out.map(([d, buy, text]) => ({ i: slotOf(D.b, d), buy, text })), p = !st.pat || st.unit !== 'D' ? [] : spot(pts(), 250).map(([i, l]) => ({ i, l }));

@@ -1,21 +1,19 @@
 // 新聞：大盤財經標題、我的股票、公司公告。只列標題，點下去到原網站看
 import { $, $$, esc, load, all, n, md, delta, go, store, settings, lists, newsLive, press, PACK } from '../util.js';
-import { KINDS, dedupe, kind, risk } from '../core/news.js';
+import { KINDS, dedupe, kind, mention, risk } from '../core/news.js';
 import { mine } from '../book.js';
 import { subnav } from './parts.js';
 
-const MK = { tw: '台股', intl: '國際', ex: '證交所' }, WD = '日一二三四五六', dayName = d => `${md(d)}（${WD[new Date(d.slice(0, 10) + 'T00:00:00Z').getUTCDay()]}）`;
+const MK = { tw: '台股', intl: '國際', hot: '熱門股', ex: '證交所' }, NONE = { ex: '最近沒有證交所的新聞稿。', hot: '這次沒有查到熱門股的新聞。' }, WD = '日一二三四五六', dayName = d => `${md(d)}（${WD[new Date(d.slice(0, 10) + 'T00:00:00Z').getUTCDay()]}）`;
 const warn = t => t ? `<span class="tag warn">${esc(t)}</span> ` : '';
 // 一則新聞；一則公告
 export const item = ([d, t, s, h], extra = '', byDay = false) => `<li><a href="${esc(h)}" target="_blank" rel="noopener">${esc(t)}</a><small>${extra}${esc([byDay ? '' : dayName(d), d.slice(11)].filter(Boolean).join(' '))}${byDay && d.length < 11 ? '' : '　'}${esc(s)}</small></li>`;
 export const notice = ([d, t, title, r]) => `<li>${warn(r)}${esc(title)}<small>${dayName(d)}${t ? ' ' + esc(t) : ''}　公司公告</small></li>`;
 const byDay = (rows, f) => { const m = {}; for (const r of rows) (m[r[0].slice(0, 10)] ??= []).push(r); return Object.entries(m).map(([d, l]) => `<h3 class="nd">${dayName(d)}</h3><ul class="news">${l.map(f).join('')}</ul>`).join(''); };
-// 新聞標題裡有沒有提到我的股票。名字短的要避開「東南亞」這類剛好包含的字
-export const mention = (title, mineRows) => mineRows.filter(r => title.includes(r.id) || title.replaceAll('東南亞', '').includes(r.name) && !mineRows.some(o => o !== r && o.name.length > r.name.length && o.name.includes(r.name) && title.includes(o.name)));
 
 // 速報頁的新聞卡：先列和你的股票有關的公告，再列大盤標題
 export function homeNews(N, by, ids) {
-  if (!N) return ''; const own = new Set(ids), co = N.co.filter(r => own.has(r[2])).slice(0, 4), mk = [...N.mk.tw, ...N.mk.intl].sort((a, b) => a[0] < b[0] ? 1 : -1).slice(0, 6 - Math.min(3, co.length)), l = mk.length ? mk : N.mk.ex.slice(0, 3);
+  if (!N) return ''; const own = new Set(ids), co = N.co.filter(r => own.has(r[2])).slice(0, 4), mk = [...N.mk.tw, ...N.mk.intl], l = (mk.length ? mk : [...N.mk.hot || [], ...N.mk.ex]).sort((a, b) => a[0] < b[0] ? 1 : -1).slice(0, 6 - Math.min(3, co.length));
   return !co.length && !l.length ? '' : `<div class="head"><h2>新聞</h2><a href="#news">看全部</a></div><div class="card"><ul class="news">${co.map(([d, t, id, title]) => `<li>${warn(risk(title))}<a href="${go(id)}">${esc(by[id]?.name || id)}</a>：${esc(title)}<small>${dayName(d)}${t ? ' ' + esc(t) : ''}　你的股票的公告</small></li>`).join('')}${l.map(r => item(r)).join('')}</ul></div>`;
 }
 // 個股頁的新聞：公告和預先抓好的先顯示；網站版捲到這裡才查最新的
@@ -35,12 +33,13 @@ export default async function (box) {
   <div class="row" style="margin-top:12px"><span class="seg" id="tb" role="group" aria-label="看哪一種新聞">${[['mk', '大盤'], ['my', `我的股票${ids.length ? ` ${ids.length}` : ''}`], ['co', '公司公告']].map(([k, t]) => `<button data-t="${k}" aria-pressed="${st.tab === k}">${t}</button>`).join('')}</span></div><div id="out" style="margin-top:12px" aria-live="polite"></div>`;
   const keep = () => store.set('news', st), out = $('#out', box);
   function market() {
-    const l = N.mk[st.g] || []; out.innerHTML = `<div class="chips" role="group" aria-label="範圍">${Object.entries(MK).map(([k, t]) => `<button data-g="${k}" aria-pressed="${st.g === k}">${t}</button>`).join('')}</div><div class="card" style="margin-top:12px">${l.length ? byDay(l, r => item(r, mention(r[1], M).map(s => `<a class="tag" href="${go(s.id)}">${esc(s.name)}</a> `).join(''), true)) : `<p>${st.g === 'ex' ? '最近沒有證交所的新聞稿。' : '這次沒有抓到新聞標題，下次更新會再試。'}</p>`}</div>`;
+    // 選的那一類沒有內容時，先看有內容的那一類
+    const has = k => N.mk[k]?.length, g = has(st.g) ? st.g : Object.keys(MK).find(has) || st.g, l = N.mk[g] || []; out.innerHTML = `<div class="chips" role="group" aria-label="範圍">${Object.entries(MK).map(([k, t]) => `<button data-g="${k}" aria-pressed="${g === k}" ${has(k) ? '' : 'disabled'}>${t}</button>`).join('')}</div>${g === 'hot' ? '<p class="mute" style="margin-top:10px">成交最熱的幾十檔股票，最近幾天的新聞。</p>' : ''}<div class="card" style="margin-top:12px">${l.length ? byDay(l, r => item(r, mention(r[1], M, by).map(s => `<a class="tag" href="${go(s.id)}">${esc(s.name)}</a> `).join(''), true)) : `<p>${NONE[g] || '這次沒有抓到新聞標題，下次更新會再試。'}</p>`}</div>`;
   }
   function my() {
     if (!ids.length) { out.innerHTML = '<div class="card"><p>還沒有自選或持股。加入之後，這裡會列出它們的公告和新聞。</p><p style="margin-top:10px"><a class="btn" href="#watch">去加自選</a></p></div>'; return; }
-    const co = Object.groupBy ? Object.groupBy(N.co.filter(r => own.has(r[2])), r => r[2]) : N.co.filter(r => own.has(r[2])).reduce((m, r) => ((m[r[2]] ??= []).push(r), m), {});
-    out.innerHTML = `<div class="grid">${ids.slice(0, 40).map(id => `<section class="card" data-id="${esc(id)}"><div class="row between"><h3><a href="${go(id)}">${esc(by[id].name)}</a> <small>${esc(id)}</small></h3>${delta(by[id].chg)}</div><ul class="news">${(co[id] || []).slice(0, 5).map(([d, t, , title]) => notice([d, t, title, risk(title)])).join('')}${N.mk.tw.filter(r => mention(r[1], [by[id]]).length).slice(0, 3).map(r => item(r)).join('')}</ul><div data-live><small>${PACK || !settings().fm ? `<a href="https://tw.stock.yahoo.com/quote/${esc(id)}/news" target="_blank" rel="noopener">到 Yahoo 股市看這檔的新聞</a>` : '讀取新聞中…'}</small></div></section>`).join('')}</div>${ids.length > 40 ? '<small>只列前 40 檔。</small>' : ''}<small>標了顏色的是公告裡有要留意的字眼，用關鍵字判斷，可能會漏掉或多標，內容以公告原文為準。</small>`;
+    const near = dedupe([...N.mk.tw, ...N.mk.hot || []]), co = Object.groupBy ? Object.groupBy(N.co.filter(r => own.has(r[2])), r => r[2]) : N.co.filter(r => own.has(r[2])).reduce((m, r) => ((m[r[2]] ??= []).push(r), m), {});
+    out.innerHTML = `<div class="grid">${ids.slice(0, 40).map(id => `<section class="card" data-id="${esc(id)}"><div class="row between"><h3><a href="${go(id)}">${esc(by[id].name)}</a> <small>${esc(id)}</small></h3>${delta(by[id].chg)}</div><ul class="news">${(co[id] || []).slice(0, 5).map(([d, t, , title]) => notice([d, t, title, risk(title)])).join('')}${near.filter(r => mention(r[1], [by[id]], by).length).slice(0, 3).map(r => item(r)).join('')}</ul><div data-live><small>${PACK || !settings().fm ? `<a href="https://tw.stock.yahoo.com/quote/${esc(id)}/news" target="_blank" rel="noopener">到 Yahoo 股市看這檔的新聞</a>` : '讀取新聞中…'}</small></div></section>`).join('')}</div>${ids.length > 40 ? '<small>只列前 40 檔。</small>' : ''}<small>標了顏色的是公告裡有要留意的字眼，用關鍵字判斷，可能會漏掉或多標，內容以公告原文為準。</small>`;
     if (PACK || !settings().fm) return;
     // 捲到哪一檔才查哪一檔，免費次數才夠用
     io = new IntersectionObserver(es => es.filter(e => e.isIntersecting).forEach(async e => { io.unobserve(e.target); const el = $('[data-live]', e.target); try { const l = await newsLive(e.target.dataset.id); if (gone || !el.isConnected) return; el.innerHTML = l?.length ? `<ul class="news">${l.slice(0, 5).map(r => item(r)).join('')}</ul>` : '<small>近幾天沒有新聞</small>'; } catch { if (!gone) el.innerHTML = '<small>這次查不到新聞，可能是免費次數用完了，一小時後再試。</small>'; } }), { rootMargin: '200px' }); $$('[data-id]', out).forEach(x => io.observe(x));

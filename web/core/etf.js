@@ -30,6 +30,8 @@ export function track(bars) {
 }
 // 最近一年配了幾次、合計占現在股價幾 %。div：[[除息日, 每股現金, 配股, 殖利率, 換算成現在每股的倍數], …]
 export function yieldOf(div, price, asOf) { const l = (div || []).filter(d => d[0] > back(asOf, 1) && d[0] <= asOf && d[1] > 0); return { n: l.length, yd: l.length && price > 0 ? r1(l.reduce((s, d) => s + d[1] * (d[4] || 1), 0) / price * 100) : null }; }
+// 個股的現金殖利率。官方數字把股票股利也當成現金（每股配 1 元股票就算 1 元），近一年有配股的會虛高，改用實際配的現金算
+export const cashYield = (official, div, price, asOf) => (div || []).some(d => d[0] > back(asOf, 1) && d[0] <= asOf && d[2] > 0) && price > 0 ? yieldOf(div, price, asOf).yd ?? 0 : official ?? null;
 export const median = a => { const s = a.filter(v => v != null).sort((x, y) => x - y), n = s.length; return n ? r1(n % 2 ? s[n >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2) : null; };
 // 每一類的中位數。滿 5 年的不到 3 檔就不下結論
 export const summary = rows => Object.keys(GROUPS).map(g => { const a = rows.filter(r => r.g === g), b = a.filter(r => r.r5 != null); return { g, n: a.length, n5: b.length, r5: b.length >= 3 ? median(b.map(r => r.r5)) : null, dd: b.length >= 3 ? median(b.map(r => r.dd)) : null, r1: median(a.map(r => r.r1)), r3: median(a.map(r => r.r3)), yd: median(a.map(r => r.yd)) }; }).filter(x => x.n);

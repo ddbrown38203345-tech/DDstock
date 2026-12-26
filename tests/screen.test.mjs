@@ -21,3 +21,8 @@ test('策略訊號可以當選股條件：每一種策略都有，總表的代�
   const l = FIELDS.策略訊號, g = widen({ ind: '半導體業', sg: 'kd brk60', w: '', th: '' }), z = widen({ ind: '半導體業', w: '', th: '' }); assert.equal(l.length, RULES.length); assert.deepEqual(l.map(x => x[0]), RULES.map(r => 'g_' + r.id)); assert.deepEqual([g.g_kd, g.g_brk60, g.g_rsi, z.g_kd], [1, 1, 0, 0]);
   assert.deepEqual(run([{ id: 'a', ...g }, { id: 'b', ...z }], [make('g_kd')]).rows.map(r => r.id), ['a']); assert.match(say(make('g_kd')), /KD/); assert.deepEqual(cleanConds([make('g_kd'), { f: 'g_nope', op: '=', v: 1 }]).length, 1);
 });
+
+test('備份與還原：選股的產業範圍、推播開關、看圖成績都在；亂填的範圍退回全市場', () => {
+  const d = { scr: [{ i: 'aaaaaaaa1', n: '半導體', c: [{ f: 'pass' }], th: 'i:半導體業', u: 1 }, { i: 'aaaaaaaa2', n: '怪', c: [], th: 'i:<b>', u: 1 }, { i: 'aaaaaaaa3', n: '族群', c: [], th: 'foundry', u: 1 }], push: 5, quiz: { n: 2 } }, r = readBackup(JSON.stringify({ app: 'ddstock', v: 1, data: d })).data; assert.deepEqual(r.scr.map(s => s.th), ['i:半導體業', 'mkt', 'foundry']); assert.equal(r.push, 1); assert.equal(r.quiz.n, 2);
+});
+test('總表展開：燈號說「避開」的不算可以看，只有「可分批」才算可以買', () => { const w = act => widen({ id: '1101', act, w: '' }); assert.deepEqual(['buy', 'hold', 'watch', 'hot', 'avoid', undefined].map(a => [w(a).ok, w(a).go]), [[1, 1], [1, 0], [1, 0], [1, 0], [0, 0], [0, 0]]); });

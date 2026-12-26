@@ -23,7 +23,7 @@ export function decide({ market: m, rows, al = [], st = [], sent = {} }) {
   if (fresh) { const risks = m.signals.filter(s => s.side === 'risk' && s.on); out.push({ pri: L.since === 1 || L.level === 0 && L.since <= 1 ? 4 : 3, text: `${L.since === 1 ? '燈號改變，現在是' : ''}${L.name}（${n(L.score)} 分）：股票最多放資金的 ${L.max}%\n${md(m.asOf)} 加權 ${n(m.index.close, 2)}（${m.index.chg > 0 ? '+' : ''}${n(m.index.chg, 2)}%）\n${risks.length ? `亮了 ${risks.length} 個下跌徵兆：${risks.slice(0, 5).map(s => s.name).join('、')}` : '沒有下跌徵兆'}` }); }
   // 價位與均線：剛發生才送；漲跌幅和爆量：每天算一次；停損：還沒處理就每天提醒
   const once = a => ['up', 'dn', 'ma'].includes(a.op), hits = on.filter(a => once(a) ? !(sent.on || []).includes(key(a)) : fresh); if (hits.length) out.push({ pri: 4, text: `你的提醒\n${hits.slice(0, 12).map(a => `${by[a.id].name}：${now(a, by[a.id])}，達到「${say(a)}」`).join('\n')}${hits.length > 12 ? `\n還有 ${hits.length - 12} 個，請打開網頁看` : ''}` });
-  const cut = fresh ? st.filter(s => by[s.id]?.c != null && by[s.id].c <= s.p) : []; if (cut.length) out.push({ pri: 5, text: `跌破停損，照計畫出場\n${cut.slice(0, 12).map(s => `${by[s.id].name}：收盤 ${n(by[s.id].c, 2)}，你設的停損是 ${n(s.p, 2)}`).join('\n')}` });
+  const cut = fresh ? st.filter(s => by[s.id]?.c != null && by[s.id].c <= s.p) : []; if (cut.length) out.push({ pri: 5, text: `跌破停損，下次開盤就照計畫賣出\n${cut.slice(0, 12).map(s => `${by[s.id].name}：收盤 ${n(by[s.id].c, 2)}，你設的停損是 ${n(s.p, 2)}`).join('\n')}` });
   return { out, sent: { day: m.asOf, on: on.filter(once).map(key) } };
 }
 

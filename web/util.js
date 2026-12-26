@@ -25,6 +25,8 @@ export const short = v => { if (v == null || !Number.isFinite(v)) return '—'; 
 // 台灣日期：早上 8 點以前，世界時還是前一天
 export const twDay = (t = Date.now()) => new Date(t + 288e5).toISOString().slice(0, 10);
 export const md = d => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
+// 資料那一天的說法：真的是今天才寫「今天」；週末、休市、還沒更新時寫日期，才不會把上一個交易日的數字當成今天的
+export const onDay = d => d && d !== twDay() ? ` ${md(d)} ` : '今天';
 // 燈號：給還沒買的人看的說法。已經買的在持股頁，只用「續抱、減碼、出場」
 export const ACT = { buy: '可分批', hold: '等回檔', watch: '觀察', hot: '別追', avoid: '避開' };
 export const ACT_TIP = { buy: '條件不錯，可以分批買', hold: '趨勢向上，但離月線有段距離：想買等回檔，已經持有的續抱', watch: '還看不出方向，或有條件沒通過，先觀察', hot: '漲太急，不要追；已經持有的用移動停利保護', avoid: '趨勢向下或風險高，先不要買' };

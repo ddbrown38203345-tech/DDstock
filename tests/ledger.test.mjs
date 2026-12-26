@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { book, dayGain, value, peak, stats, missing, offDay, parsePaste, toCSV, feeOf, taxRate, live, newId } from '../web/core/ledger.js';
-import { health, alike } from '../web/core/health.js';
+import { health, alike, stance } from '../web/core/health.js';
 
 let k = 0; const T = (t, id, d, q, p, o = {}) => ({ i: String(++k).padStart(6, '0'), t, id, d, q, p, ...o }), near = (a, b, e = 0.01) => assert.ok(Math.abs(a - b) <= e, `${a} ≠ ${b}`);
 
@@ -50,3 +50,18 @@ test('健檢：每一條規則都抓得到', () => {
   const c = health({ rows: [row()], capital: 1e6, crash: -2e5, like: { avg: 0.8, eff: 1.2 } }); assert.ok(bad(c, 'crash') && bad(c, 'like')); assert.equal(health({ rows: [row({ price: 94, w: 'punish', stop: 95 })], capital: 1e6 }).list[0].lv, 'critical');
 });
 test('走勢相似度：完全同向等於一檔，互不相關等於兩檔', () => { const a = [1, -1, 1, -1, 1, -1, 1, -1], b = [1, 1, -1, -1, 1, 1, -1, -1]; near(alike([a, a], [1, 1]).eff, 1); near(alike([a, b], [1, 1]).eff, 2); assert.equal(alike([a], [1]), null); });
+
+// ── 1.3 起的規則 ──
+test('今日損益：前一天就有的算收盤減昨收，今天買的算收盤減買價，今天賣的算賣價減昨收；資料日之後的先不算', () => {
+  const P = { 2330: { c: 110, pv: 100 } }, day = '2026-12-24', g = a => dayGain(a, P, day)[2330]; assert.equal(g([T('buy', '2330', '2026-12-01', 1000, 90)]), 10000); assert.equal(g([T('buy', '2330', day, 1000, 104)]), 6000); assert.equal(g([T('buy', '2330', '2026-12-01', 1000, 90), T('sell', '2330', day, 400, 108)]), 9200); assert.equal(g([T('buy', '2330', '2026-12-25', 1000, 104)]), undefined);
+  assert.equal(g([T('buy', '2330', '2026-12-01', 250, 400), T('split', '2330', day, 4, 0)]), 10000, '分割那天用換算後的股數'); assert.deepEqual(dayGain([T('buy', '1234', '2026-12-01', 1, 1)], P, day), {}, '沒有報價的不算'); assert.equal(dayGain([T('buy', '2330', '2026-12-23', 10, 90)], { 2330: { c: 110, pv: 100, asOf: '2026-12-23' } }, day)[2330], 200, '各檔照自己的資料日');
+});
+test('手續費：小數誤差不會少一元；美股用自己填的費率', () => { assert.equal(feeOf({ t: 'buy', id: '2330', q: 1000, p: 200, d: '2026-01-02' }).fee, 285); assert.equal(feeOf({ t: 'sell', id: '2330', q: 1000, p: 200, d: '2026-01-02' }).tax, 600); assert.deepEqual(feeOf({ t: 'buy', id: 'NVDA', q: 10, p: 100, d: '2026-01-02' }, { us: 0.1 }), { fee: 1, tax: 0 }); assert.deepEqual(feeOf({ t: 'div', id: '2330', q: 1000, p: 5 }), { fee: 0, tax: 0 }); });
+test('分割之後不足一股的捨去；1 拆 4 用參考價回推有一點誤差時，提醒記的倍數是整數', () => { assert.equal(book([T('buy', '2330', '2026-01-02', 1001, 100), T('split', '2330', '2026-02-02', 0.3, 0)]).hold[0].shares, 300); const K = { 2330: { bars: [['2026-01-02', 0, 0, 0, 25]], sp: [['2026-02-02', 0.249987]] } }; assert.equal(missing([T('buy', '2330', '2026-01-02', 1000, 100)], {}, '2026-12-24', [], K)[0].q, 4); });
+test('一次貼上：用逗號分開、數字裡又有千分位逗號也看得懂', () => { const find = s => ({ 2330: { id: '2330', name: '台積電' }, 台積電: { id: '2330', name: '台積電' } })[s], one = s => parsePaste(s, find).ok[0]; for (const s of ['2330,1,000,1,850', '2330 1,000 1,850', '2330,1000,1850', '台積電\t1張\t1,850', '2330 台積電 1,000 1,850']) assert.deepEqual([one(s)?.q, one(s)?.p], [1000, 1850], s); });
+test('成交價和那天的股價差太多會提醒；分割前的原價也接受；沒有那天附近的資料就不判斷', () => { const K = { bars: [['2026-01-05', 100, 105, 95, 100], ['2026-02-02', 50, 52, 49, 50]], sp: [['2026-02-02', 0.5]] }; assert.equal(offDay(K, '2026-01-05', 101), null); assert.equal(offDay(K, '2026-01-05', 200), null, '分割前的原價'); assert.deepEqual(offDay(K, '2026-01-05', 150), { d: '2026-01-05', lo: 190, hi: 210 }); assert.equal(offDay(K, '2026-02-02', 60).hi, 52); assert.equal(offDay(K, '2020-01-01', 1), null); assert.equal(offDay(null, '2026-01-05', 1), null); });
+test('健檢：沒填總資金時，占比類的規則不算通過也不算違規；其他照常檢查', () => { const r = health({ rows: [row({ value: 9e5, stop: null })], capital: 0, light: { name: '紅燈', max: 10 } }), at = k => r.list.find(c => c.k === k); for (const k of ['one', 'group', 'level', 'all']) { assert.equal(at(k).ok, null, k); assert.match(at(k).why, /總資金/); } assert.equal(at('stop').ok, false); assert.equal(at('hit').ok, true); });
+test('持股只有三種說法：碰到停損出場最優先；沒設停損又賠超過自己上限的先減碼；其餘續抱', () => {
+  const k = o => stance({ price: 100, ...o }); assert.equal(k({ stop: 100 }).k, 'out'); assert.equal(k({ stop: 120, w: 'punish' }).k, 'out', '跌破停損比什麼都優先'); assert.equal(k({ stop: 90, w: 'punish' }).k, 'cut'); assert.equal(k({ stop: 90, trail: 105, peak: { pct: 30 } }).k, 'cut'); assert.equal(k({ stop: 90, trail: 105, peak: { pct: 10 } }).k, 'keep', '賺不多時不用移動停利'); assert.equal(k({ kind: 'lev' }).k, 'cut'); assert.equal(k({ kind: 'lev', etf: true, stop: 90 }).k, 'keep');
+  assert.equal(k({ pnlPct: -9 }).k, 'cut'); assert.match(k({ pnlPct: -9 }).why, /賠 9\.0%，超過你最多容忍的 8%/); assert.equal(k({ pnlPct: -9, limit: 10 }).k, 'keep'); assert.equal(k({ pnlPct: -30, etf: true }).k, 'keep', 'ETF 看大盤燈號'); assert.equal(k({ act: 'avoid' }).k, 'cut'); assert.equal(k({ act: 'avoid', stop: 90 }).k, 'keep'); assert.match(k({ stop: 90 }).why, /再跌 10\.0% 就到停損 90/); assert.match(k({}).why, /還沒有停損價/);
+});

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { THEMES, GROUPS } from '../lib/universe.mjs';
 import { composeThemes, collector } from '../lib/themes.mjs';
-import { themeSeries, themeBars, themeScore, themeBacktest } from '../web/core/themes.js';
+import { QUAD, settle, todo, themeSeries, themeBars, themeScore, themeBacktest } from '../web/core/themes.js';
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 
 test('族群名單：代號格式、不重複、說明齊全、連動的族群都存在', () => {
@@ -34,4 +34,9 @@ test('詳細檔：中位數、營收合計年增、法人與寬度都算得對',
   const files = {}, out = composeThemes({ al, dates, idxW, totW, C, rows, us: [], drift: 0.0002, last: dates.at(-1) }, (k, v) => { files[k] = v; }), L = out.list.find(x => x.id === t.id), D = files[`s/T_${t.id}`], K = files[`k/T_${t.id}`], n = t.stocks.length;
   assert.equal(L.n, n); assert.equal(L.members[0].id, t.stocks.at(-1).id, '成分股照成交金額排'); near(L.pe, 10 + (n - 1) / 2, 0.051); assert.equal(L.pass, 1); near(D.revSum, 10 * n); near(D.revYoY, 25, 0.051); near(L.f5, 2 * n); near(L.t5, -n); assert.equal(D.loss, 1); assert.equal(D.warn, 1); assert.equal(D.cap, 100 * n); assert.equal(D.above, Math.round(Math.ceil(n / 2) / n * 100)); assert.equal(D.asOf, dates.at(-1)); assert.ok(D.fc.length >= 4);
   assert.ok(K.f.length === W && K.f.every(v => v > 0) && K.t.every(v => v < 0)); assert.ok(K.wt.every(v => v > 0 && v < 100)); assert.equal(K.theme, true); assert.ok(L.spark.length === 61 && L.spark[0] === 100);
+});
+
+test('領先只給強度前 10 名而且近 20 天有漲的，其餘贏大盤的叫偏強；大盤紅燈時一律先觀察', () => {
+  const l = Array.from({ length: 14 }, (_, i) => ({ raw: 100 - i, quad: '領先', r20: i === 3 ? -1 : 5 })), s = settle([...l, { raw: 200, quad: '落後', r20: -9 }, null]); assert.equal(s.filter(x => x?.quad === '領先').length, 8); assert.equal(l[3].quad, '偏強'); assert.equal(l[9].quad, '偏強', '落後的族群也占名次'); assert.equal(s.at(-2).quad, '落後');
+  for (const k of Object.keys(QUAD)) { assert.ok(QUAD[k].tip && QUAD[k].todo); assert.equal(todo(k, { level: 2 }), QUAD[k].todo); } for (const k of ['領先', '偏強', '轉強']) assert.match(todo(k, { level: 0 }), /不要新買進/); assert.equal(todo('落後', { level: 0 }), QUAD.落後.todo);
 });

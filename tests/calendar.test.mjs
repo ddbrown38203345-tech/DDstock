@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { settleDays, dueDays, calendar, KINDS } from '../lib/calendar.mjs';
-import { addDays, alive, byDay, isRest, restDays, toICS, weeks, when } from '../web/core/dates.js';
+import { addDays, alive, byDay, isRest, lastOpen, restDays, toICS, weeks, when } from '../web/core/dates.js';
 
 test('台指期每月第三個星期三結算；遇到休市順延到下一個交易日', () => {
   assert.deepEqual(settleDays('2026-12-24', new Set(), 3), ['2027-01-20', '2027-02-17', '2027-03-17']); assert.deepEqual(settleDays('2026-12-16', new Set(), 1), ['2026-12-16'], '結算當天還要看得到'); assert.deepEqual(settleDays('2026-12-17', new Set(), 1), ['2027-01-20']);
@@ -35,6 +35,7 @@ test('法說會公告只留時間和主辦的券商，不照抄整句', () => {
 test('休市日把連假中間的日子也算進去；週末不用另外列', () => {
   const r = restDays([['2027-02-05', 'hol', null, '春節', '2027-02-09'], ['2027-01-01', 'hol', null, '元旦'], ['2027-01-04', 'due', null, '營收']]); assert.deepEqual([...r].sort(), ['2027-01-01', '2027-02-05', '2027-02-06', '2027-02-07', '2027-02-08', '2027-02-09']);
   assert.ok(isRest('2027-02-08', r)); assert.ok(isRest('2027-01-02', r), '星期六'); assert.ok(!isRest('2027-01-04', r)); assert.equal(restDays(undefined).size, 0);
+  assert.equal(lastOpen('2027-01-03', r), '2026-12-31', '週日往前跳過週末和元旦'); assert.equal(lastOpen('2027-01-04', r), '2027-01-04', '有開市就是當天'); assert.equal(lastOpen('2027-02-09', r), '2027-02-04', '春節連假');
 });
 test('事件離今天多久：已經開始、還沒結束的寫進行中，最後一天要講', () => {
   const h = ['2026-12-24', 'halt', '6488', '12/24～12/28 停止融券', '2026-12-28']; assert.equal(when(h, '2026-12-26').when, '進行中，到 12/28'); assert.equal(when(h, '2026-12-28').when, '今天是最後一天'); assert.equal(when(h, '2026-12-23').when, '明天'); assert.ok(alive(h, '2026-12-28')); assert.ok(!alive(h, '2026-12-29'));

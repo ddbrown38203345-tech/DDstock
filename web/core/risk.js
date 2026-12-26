@@ -23,23 +23,23 @@ export const recover = lossPct => lossPct >= 100 ? Infinity : (1 / (1 - lossPct 
 
 export const EXITS = [
   { id: 'hold', name: '什麼都不做（抱到現在）' },
-  { id: 'stop8', name: '固定停損 8%，沒有停利' },
+  { id: 'stop8', name: '跌 8% 就停損，沒有停利' },
   { id: 'trail15', name: '從最高收盤回落 15% 就賣' },
   { id: 'atr3', name: '移動停利（22 日高點 − 3 倍 ATR）' },
   { id: 'ma20', name: '連兩天收在月線下就賣' },
   { id: 'ma60', name: '跌破季線就賣' },
 ];
-// 回放：同一筆買進，換不同出場規則結果差多少。以收盤價判斷、隔日開盤價成交，不偷看未來。
+// 回放：同一筆買進，換不同出場規則結果差多少。固定停損碰到就賣（跳空跌破用開盤價，跌停鎖死就等打開）；其他以收盤價判斷、隔日開盤價成交，不偷看未來。
 export function replay(bars, buyDate, entry) {
   const s = bars.findIndex(b => b[0] >= buyDate); if (s < 0 || s >= bars.length - 1) return null;
   const px = entry > 0 ? entry : bars[s][4], C = bars.map(b => b[4]), H = bars.map(b => b[2]), A = atr(H, bars.map(b => b[3]), C), m20 = sma(C, 20), m60 = sma(C, 60);
   let top = px, topI = s; for (let i = s; i < bars.length; i++) if (C[i] > top) { top = C[i]; topI = i; }
   const run = id => {
+    if (id === 'stop8') { const p = px * 0.92, i = bars.findIndex((b, j) => j > s && b[3] <= p && !(b[2] === b[3] && C[j] <= C[j - 1] * 0.905)); if (i > 0) return { exit: bars[i][0], price: Math.min(bars[i][1] || p, p), held: false }; }
     let hi = px;
     for (let i = s; i < bars.length - 1; i++) {
       hi = Math.max(hi, C[i]); let out = false;
-      if (id === 'stop8') out = C[i] <= px * 0.92;
-      else if (id === 'trail15') out = C[i] <= hi * 0.85;
+      if (id === 'trail15') out = C[i] <= hi * 0.85;
       else if (id === 'atr3' && A[i]) { let h = px; for (let j = Math.max(s, i - 21); j <= i; j++) h = Math.max(h, H[j]); out = C[i] <= h - 3 * A[i]; }
       else if (id === 'ma20' && i > s && m20[i]) out = C[i] < m20[i] && C[i - 1] < m20[i - 1];
       else if (id === 'ma60' && m60[i]) out = C[i] < m60[i];

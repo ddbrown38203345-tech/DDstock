@@ -4,7 +4,7 @@ import { stockField, bindStock, stockOf } from '../lookup.js';
 import { onTick } from '../core/risk.js';
 import { mine } from '../book.js';
 import { TYPES, isUS, offDay } from '../core/ledger.js';
-import { isRest, restDays, wd } from '../core/dates.js';
+import { isRest, lastOpen, restDays, wd } from '../core/dates.js';
 
 export function modal(title, html, onSubmit) {
   const d = document.createElement('dialog'); d.innerHTML = `<form method="dialog"><div class="row between"><h2 style="margin:0">${esc(title)}</h2><button type="button" data-close aria-label="關閉">關閉</button></div>${html}</form>`; document.body.append(d);
@@ -21,7 +21,7 @@ export async function txForm(o = {}, done) {
   const odd = t => ['buy', 'sell'].includes(kind) && K && kid === stockOf($('#ti', d))?.id ? offDay(K, t.d, t.p) : null, range = x => `${md(x.d)} 的股價在 ${px(x.lo)} 到 ${px(x.hi)} 之間`;
   // 手續費和稅：原本就是自動算的，改了股數或價格要跟著重算；自己填過的才保留
   const calc = mine.feeOf({ t: kind, id: o.id, q: o.q, p: o.p, d: o.d }); let auto = !edit || (+o.fee || 0) === calc.fee && (+o.tax || 0) === calc.tax;
-  const d = modal(edit ? '修改紀錄' : '記一筆', `<div class="chips" id="tk" style="margin:12px 0">${Object.entries(TYPES).map(([k, v]) => `<button type="button" data-t="${k}" aria-pressed="${k === kind}">${v}</button>`).join('')}</div><div class="fields">${stockField('ti', '股票代號或名稱', o.id || '', 'required')}<label for="td">日期<input id="td" type="date" required value="${esc(o.d || today())}" max="${today()}"></label>${num('tq', '<span id="tql">股數</span>', o.q)}<span id="tpw">${num('tp', '<span id="tpl">每股價格</span>', o.p)}</span></div><p class="mute" id="tn" style="margin-top:8px"></p><details ${o.fee || o.tax || o.n ? 'open' : ''}><summary>手續費、交易稅與備註</summary><div class="fields">${num('tf', '手續費（元）', o.fee)}${num('tx', '交易稅（元）', o.tax)}<label for="tm" style="grid-column:1/-1">備註<input id="tm" maxlength="100" value="${esc(o.n || '')}"></label></div></details><p style="margin-top:14px"><button class="main">存起來</button>${edit ? ' <button value="drop" class="text">刪除這筆</button>' : ''}</p>`, (d, btn) => {
+  const d = modal(edit ? '修改紀錄' : '記一筆', `<div class="chips" id="tk" style="margin:12px 0">${Object.entries(TYPES).map(([k, v]) => `<button type="button" data-t="${k}" aria-pressed="${k === kind}">${v}</button>`).join('')}</div><div class="fields">${stockField('ti', '股票代號或名稱', o.id || '', 'required')}<label for="td">日期<input id="td" type="date" required value="${esc(o.d || lastOpen(today(), o.id && isUS(o.id) ? new Set() : rest))}" max="${today()}"></label>${num('tq', '<span id="tql">股數</span>', o.q)}<span id="tpw">${num('tp', '<span id="tpl">每股價格</span>', o.p)}</span></div><p class="mute" id="tn" style="margin-top:8px"></p><details ${o.fee || o.tax || o.n ? 'open' : ''}><summary>手續費、交易稅與備註</summary><div class="fields">${num('tf', '手續費（元）', o.fee)}${num('tx', '交易稅（元）', o.tax)}<label for="tm" style="grid-column:1/-1">備註<input id="tm" maxlength="100" value="${esc(o.n || '')}"></label></div></details><p style="margin-top:14px"><button class="main">存起來</button>${edit ? ' <button value="drop" class="text">刪除這筆</button>' : ''}</p>`, (d, btn) => {
     if (btn?.value === 'drop') { mine.drop(o.i); toast('已刪除，可以在交易紀錄復原'); done?.(); return; }
     const r = stockOf($('#ti', d)), t = read(d); if (!r) { toast('找不到這檔股票，請從清單裡選'); return false; } if (!(t.q > 0) || (['buy', 'sell', 'div'].includes(kind) && !(t.p > 0))) { toast('請把數字填完整'); return false; }
     if (t.d > today()) { toast('日期不能是未來'); return false; }
@@ -64,7 +64,7 @@ export async function planForm(id, name, hint = {}, done) {
 
 // 範本裡的比例用使用者自己的風控規則
 const tpl = R => [
-  ['順勢波段', `買：大盤黃燈或綠燈；股價在季線上；拉回月線附近、出現止跌紅 K 才買。\n賣：收盤跌破停損價就賣；賺超過 20% 後改用移動停利，跌破就賣。\n部位：一筆最多賠總資金 ${R.risk}%，同一族群不超過 ${R.group}%。\n不做：不追離月線超過 10% 的股票，跌破停損不攤平。`],
+  ['順勢波段', `買：大盤黃燈或綠燈；股價在季線上；拉回月線附近、出現止跌紅 K 才買。\n賣：跌到停損價就賣；賺超過 20% 後改用移動停利，跌破就賣。\n部位：一筆最多賠總資金 ${R.risk}%，同一族群不超過 ${R.group}%。\n不做：不追離月線超過 10% 的股票，跌破停損不攤平。`],
   ['穩定配息', `買：連續 5 年以上有配息、殖利率 4% 以上、負債比 60% 以下；分三次買，每次間隔一個月。\n賣：配息中斷，或今年累計營收連續三個月衰退就檢討；跌破年線先減一半。\n部位：單一個股不超過 ${Math.min(15, R.one)}%。\n不做：不因為除息前上漲才買。`],
   ['指數定期定額', `買：每月固定一天買進市值型 ETF，紅燈時照常扣款但不加碼。\n賣：不因為短期下跌賣出；需要用錢前一年開始分批贖回。\n部位：至少留 6 個月生活費不投入。\n不做：不用槓桿型 ETF 長期持有。`],
 ];

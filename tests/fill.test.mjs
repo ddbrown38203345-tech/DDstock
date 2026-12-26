@@ -83,3 +83,8 @@ test('換算過分割的低價存四位小數，一般股價維持兩位', () =>
   const low = [['2026-01-05', 1.1136, 1.1223, 1.1091, 1.1182, 1e6], ['2026-01-06', 1.1182, 1.13, 1.11, 1.1273, 1e6]], u = unpack(toK({ bars: low, adj: low.map(r => r[4]) })); assert.equal(scaleOf(low), 1e4); assert.ok(Math.abs(u.bars[0][4] - 1.1182) < 1e-9);
   assert.equal(scaleOf(bars(17.85)), 100); assert.equal(scaleOf([['2026-01-05', 17.85, 17.9, 17.8, 17.850000381469727, 1]]), 100); assert.equal(pack(low).s, 100); assert.deepEqual(toB(toK({ bars: bars(50), adj: bars(50).map(r => r[4]) })).bars, bars(50));
 });
+
+test('自己的自選和持股最先補；紀錄裡只寫「其中一檔」，不會把代號寫進公開的執行紀錄', async () => {
+  const ok = { k: kOf(bars(30)), dv: [], sp: [] }, said = [], S = setup({ 'k/1111': ok, 'k/3333': ok }, { ctx: { first: ['3333'], log: s => said.push(s) }, fail: (k, id) => id === '3333' && k === 'price' ? 'x：HTTP 500' : '' }), H = await S.F.history(['1111'], ['3333']); assert.deepEqual(H.top.slice(0, 2), [['bars', '3333'], ['fin', '3333']]); assert.deepEqual(H.rest, []);
+  assert.deepEqual((await S.F.chips(['1111', '3333'], LAST)).map(t => t[1]), ['3333', '1111']); S.mem['k/3333'].k = { bad: 1 }; await S.F.run([['bars', '3333']]); assert.doesNotMatch(said.join('\n'), /3333/);
+});

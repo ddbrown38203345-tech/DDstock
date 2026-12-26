@@ -1,6 +1,6 @@
 // ETF 分類與長期成績、每個月存一筆、個股比較
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { GROUPS, AVOID, groupOf, track, yieldOf, median, summary, dca, irr } from '../web/core/etf.js';
+import { GROUPS, AVOID, cashYield, groupOf, track, yieldOf, median, summary, dca, irr } from '../web/core/etf.js';
 import { align, best, daily, parseIds, peers } from '../web/core/vs.js';
 import { analyze, etfKind, BROAD } from '../web/core/stock.js';
 import { parseEtf } from '../lib/providers.mjs';
@@ -20,6 +20,7 @@ test('長期成績：每年平均用複利算，最深跌從高點算起；不�
   const y = i => (Date.parse(D[i]) - Date.parse(D[0])) / 864e5 / 365.25, up = track(at(i => 100 * 1.1 ** y(i))); near(up.r1, 10); near(up.r3, 10); near(up.r5, 10); assert.equal(up.dd, 0); assert.equal(up.full, true);
   const dip = track(at((i, d) => d >= '2026-06-01' && d < '2026-07-01' ? 60 : 100)); assert.equal(dip.dd, -40); const young = track(at(() => 100).slice(-300)); assert.deepEqual([young.r1, young.r3, young.r5, young.full], [0, null, null, false]);
 });
+test('個股殖利率：官方把股票股利也算進去，近一年有配股的改用實際配的現金', () => { const T = '2026-12-24', d = (day, c, k, x) => [day, c, k, 0, ...(x ? [x] : [])]; assert.equal(cashYield(165.98, [d('2026-08-14', 0, 3.157), d('2026-09-21', 0.0485, 0)], 19.05, T), 0.3); assert.equal(cashYield(9.5, [d('2026-08-14', 0, 0.1)], 50, T), 0, '只配股不配現金就是 0'); assert.equal(cashYield(4.2, [d('2026-07-16', 2.5, 0)], 60, T), 4.2, '沒有配股用官方的'); assert.equal(cashYield(4.2, [d('2024-08-14', 1, 0.5)], 60, T), 4.2, '很久以前的配股不算'); assert.equal(cashYield(undefined, [], 60, T), null); });
 test('殖利率：只算最近一年，分割前的配息要換算；沒配過就是空的', () => { const v = yieldOf([['2026-12-01', 1, 0, 0], ['2026-01-05', 4, 0, 0, 0.25], ['2025-12-01', 9, 0, 0], ['2027-01-05', 9, 0, 0]], 50, '2026-12-24'); assert.deepEqual(v, { n: 2, yd: 4 }); assert.deepEqual(yieldOf([], 50, '2026-12-24'), { n: 0, yd: null }); assert.equal(yieldOf([['2026-12-01', 1]], 0, '2026-12-24').yd, null); });
 test('各類的中間值：滿五年的不到三檔就不下結論', () => { assert.equal(median([3, null, 1, 2]), 2); assert.equal(median([1, 2, 3, 4]), 2.5); assert.equal(median([]), null); const r = (g, r5) => ({ g, r5, dd: -10, r1: 1, r3: 2, yd: 3 }), s = summary([r('div', 5), r('div', 9), r('div', 7), r('lev', 1), r('lev', null)]); assert.deepEqual(s.map(x => [x.g, x.n, x.n5, x.r5]), [['div', 3, 3, 7], ['lev', 2, 1, null]]); });
 test('每個月存一筆：股價不動時只賠手續費和稅，一路漲時賺的比單筆少；最慘的時候有記下來', () => {

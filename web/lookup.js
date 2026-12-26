@@ -29,7 +29,7 @@ export const hitRow = (x, tag = 'a') => `<li>${tag === 'a' ? `<a href="${x.href}
 export const stockField = (id, label, v = '', more = '') => `<div class="sf"><label for="${id}">${label}<input id="${id}" value="${esc(v)}" placeholder="代號或名稱" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="${id}-l" ${more}></label><ul id="${id}-l" class="drop" role="listbox" hidden></ul></div>`;
 // 目前填的是哪一檔：回傳總表的一列，或 null
 export const stockOf = input => input.stock?.() ?? null;
-// onPick(r)：選定或打對了；onPick(null)：內容改成認不得的；onTake(r)：在清單上點了某一檔
+// onPick(r)：選定或打對了；onPick(null)：內容改成認不得的；onTake(r)：在清單上點了某一檔，或打對了按 Enter
 export async function bindStock(input, { kinds = ['tw', 'us'], onPick = null, onTake = null } = {}) {
   const f = await finderOf(), ul = document.getElementById(input.id + '-l'), show = id => { const r = f.by[id]; return r ? `${r.name} ${r.id}` : ''; }; let cur = null, on = -1;
   const ok = x => x && kinds.includes(x.kind) ? f.by[x.id] : null, set = r => { const was = cur?.id; cur = r; if (was !== r?.id) onPick?.(r); }, close = () => { ul.hidden = true; on = -1; input.setAttribute('aria-expanded', 'false'); };
@@ -44,7 +44,7 @@ export async function bindStock(input, { kinds = ['tw', 'us'], onPick = null, on
   input.setStock = id => { input.value = show(id); set(f.by[id] || null); close(); };
   input.addEventListener('input', () => { if (cur && norm(input.value) !== norm(show(cur.id))) set(null); list(); });
   input.addEventListener('focus', () => { input.select(); if (!cur) list(); });
-  input.addEventListener('keydown', e => { const B = $$('button', ul); if (ul.hidden || !B.length) return; if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); on = (on + (e.key === 'ArrowDown' ? 1 : -1) + B.length) % B.length; B.forEach((b, i) => b.classList.toggle('on', i === on)); } else if (e.key === 'Enter') { const b = B[on]; if (b || !ok(f.pick(input.value))) { e.preventDefault(); if (b) take(b.dataset.id); } } else if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); } });
+  input.addEventListener('keydown', e => { const B = $$('button', ul); if (ul.hidden || !B.length) return; if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); on = (on + (e.key === 'ArrowDown' ? 1 : -1) + B.length) % B.length; B.forEach((b, i) => b.classList.toggle('on', i === on)); } else if (e.key === 'Enter') { const b = B[on], r = b ? null : ok(f.pick(input.value)); if (b || !r || onTake) e.preventDefault(); if (b) take(b.dataset.id); else if (r && onTake) take(r.id); } else if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); } });
   ul.addEventListener('pointerdown', e => e.preventDefault()); ul.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) { e.preventDefault(); take(b.dataset.id); } });
   input.addEventListener('blur', () => { if (!settle() && !input.value.trim()) close(); }); return input;
 }

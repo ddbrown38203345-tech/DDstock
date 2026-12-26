@@ -68,15 +68,15 @@ export const stopAt = (c, atr, how = 'app') => how === 'app' ? clamp(c - 2.5 * (
 const locked = (x, j, cap) => cap > 0 && j > 0 && x.h[j] === x.l[j] && x.c[j] <= x.c[j - 1] * (1 - cap);
 
 // 照規則逐筆試算。收盤出現訊號，隔天開盤成交；買進後盤中碰到停損價先出場（跳空開低就用開盤價）
-// 漲停開出買不到就放棄；跌停鎖死賣不掉就等到打開。cap：漲跌幅限制（美股給 0）。sig：事先算好的 [買進日清單, 賣出旗標]
-export function trades(x, r, { from = START, stop = 'app', cap = 0.095, buy = BUY, sell = SELL, ok = null, sig = null } = {}) {
+// 漲停開出買不到就放棄；跌停鎖死賣不掉就等到打開。cap：漲跌幅限制（美股給 0）。late：改成收盤跌破停損才算，隔天開盤賣（拿來比較用）
+export function trades(x, r, { from = START, stop = 'app', cap = 0.095, buy = BUY, sell = SELL, ok = null, late = false } = {}) {
   const out = [], net = (a, b) => b * (1 - sell) / (a * (1 + buy)) - 1; let t = null;
   const done = (j, p, why) => { out.push({ ...t, x: j, p1: p, r: net(t.p0, p), why }); t = null; };
   for (let i = Math.max(from, START); i < x.n; i++) {
     if (t) {
-      if (t.stop && x.l[i] <= t.stop && !locked(x, i, cap)) { done(i, Math.min(x.o[i], t.stop), '停損'); continue; }
-      if (!r.out(x, i)) continue; let j = i + 1; while (j < x.n && locked(x, j, cap)) j++;
-      if (j >= x.n) { t.leave = true; break; } done(j, x.o[j], '賣出訊號'); i = j - 1; continue;
+      if (!late && t.stop && x.l[i] <= t.stop && !locked(x, i, cap)) { done(i, Math.min(x.o[i], t.stop), '停損'); continue; }
+      const cut = late && t.stop && x.c[i] <= t.stop; if (!cut && !r.out(x, i)) continue; let j = i + 1; while (j < x.n && locked(x, j, cap)) j++;
+      if (j >= x.n) { t.leave = true; break; } done(j, x.o[j], cut ? '停損' : '賣出訊號'); i = j - 1; continue;
     }
     if (!r.in(x, i) || ok && !ok(i)) continue; const j = i + 1;
     if (j >= x.n) { out.push({ sig: i, wait: true, k: stopAt(x.c[i], x.atr[i], stop) }); break; } // 今天才出現的訊號，還沒成交

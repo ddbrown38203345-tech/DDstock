@@ -58,7 +58,6 @@ export function streak(inst, k) { let n = 0; for (let i = inst.length - 1; i >= 
 
 // 交易所公告的風險狀態。avoid：直接避開；cap：最多只給「觀察」
 const FLAG = { stop: { avoid: true, name: '停止交易' }, alter: { avoid: true, name: '變更交易（全額交割）' }, punish: { avoid: true, name: '處置股票' }, near: { name: '快被列為處置股' }, notice: { name: '注意股票' }, tv: { name: '投資節目異常推介' }, fresh: { name: '剛掛牌不久' } };
-export const flagName = k => FLAG[k]?.name || k;
 const active = (flags, date) => (flags || []).filter(f => FLAG[f.k] && !(f.k === 'punish' && f.to && date && f.to <= date));
 
 const THIN = 1e7; // 近 20 日平均一天成交不到 1,000 萬元，算成交太少

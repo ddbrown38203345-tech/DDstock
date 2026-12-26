@@ -1,6 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { qualify, analyze, streak, isCyclic } from '../web/core/stock.js';
-import { positionSize, recover, replay, beta, cost } from '../web/core/risk.js';
+import { CHIP, chipLevel, chipTable, qualify, analyze, streak, isCyclic } from '../web/core/stock.js';
+import { positionSize, recover, replay, beta } from '../web/core/risk.js';
 import { rng, walk, weekdaysBack } from '../lib/demo.mjs';
 const good = { industry: '半導體業', pe: 18, epsTTM: 5, opIncome: 9e8, preTax: 1e9, netIncome: 8e8, rev: 5e8, revCumYoY: 12 };
 const fail = q => q.list.filter(c => c.ok !== true).map(c => c.id);
@@ -26,6 +26,16 @@ test('出場回放：漲 50% 再跌 60%，移動停利保住獲利、抱著不�
   const D = weekdaysBack('2026-12-24', 200), px = i => i < 100 ? 100 : i < 130 ? 100 + (i - 100) * 1.7 : Math.max(40, 150 - (i - 130) * 1.9), b = D.map((d, i) => [d, px(i), px(i) * 1.005, px(i) * 0.995, px(i), 1000]), r = replay(b, D[100], null), get = id => r.results.find(x => x.id === id);
   assert.ok(r.peak.pct > 49); assert.ok(get('hold').pct < -55); assert.ok(get('trail15').pct > 20); assert.ok(get('trail15').exit > r.peak.date); assert.ok(get('stop8').pct < 0 && get('stop8').pct > -15); assert.equal(replay(b, '2030-01-01'), null);
 });
+test('出場回放的固定停損：盤中碰到就賣，跳空跌破用開盤價，跌停鎖死等打開', () => { const D = weekdaysBack('2026-12-24', 60), run = fix => { const r = replay(D.map((d, i) => [d, ...(fix[i] || [100, 101, 99, 100]), 1000]), D[20], 100).results.find(x => x.id === 'stop8'); return [r.held, r.exit, Math.round(r.price * 100) / 100]; }; assert.deepEqual(run({ 30: [98, 99, 90, 97] }), [false, D[30], 92]); assert.deepEqual(run({ 30: [88, 90, 87, 89] }), [false, D[30], 88]); assert.deepEqual(run({ 30: [90, 90, 90, 90], 31: [82, 85, 81, 84] }), [false, D[31], 82]); assert.equal(run({})[0], true); });
 test('連動程度：漲跌是大盤兩倍時約等於 2，資料太短不估', () => { const d = Array.from({ length: 120 }, (_, i) => `2026-${String(1 + Math.floor(i / 28)).padStart(2, '0')}-${String(1 + i % 28).padStart(2, '0')}`), r = d.map((_, i) => ((i * 7) % 11 - 5) / 500); let a = 100, b = 100; const A = [], B = []; d.forEach((x, i) => { a *= Math.exp(2 * r[i]); b *= Math.exp(r[i]); A.push([x, a, a, a, a, 1]); B.push([x, b, b, b, b, 1]); }); assert.ok(Math.abs(beta(A, B) - 2) < 1e-6); assert.equal(beta(A.slice(0, 40), B), null); });
 test('循環股提醒：看族群、產業，或營收翻倍但本益比極低', () => { assert.ok(isCyclic({ themes: ['mem'] })); assert.ok(isCyclic({ industry: '航運業' })); assert.ok(!isCyclic({ themes: ['robot'], industry: '航運業' })); assert.ok(isCyclic({ themes: ['icd'], pe: 4.6, revYoY: 301 })); assert.ok(!isCyclic({ themes: ['icd'], pe: 13, revYoY: 10 })); assert.ok(!isCyclic({ themes: ['server'], pe: null, revYoY: 200 })); });
 test('再穩的股票也不會顯示零風險', () => { const b = walk(rng(3), weekdaysBack('2026-12-24', 400), 50, 0.0005); assert.equal(Math.round(analyze({ bars: b, level: 3 }).risk), 5); assert.equal(analyze({ bars: b, level: 3, turnover: 5e6 }).risk, 40, '一天成交 500 萬元，賣不掉也是風險'); assert.equal(Math.round(analyze({ bars: b, level: 3, turnover: 2e7 }).risk), 5); });
+
+test('籌碼一句話：近 5 天外資加投信占成交量，分成五級', () => {
+  assert.deepEqual([10, 9.9, 3, 2.9, -2.9, -3, -9.9, -10, null, NaN].map(chipLevel), [2, 1, 1, 0, 0, -1, -1, -2, null, null]); for (const v of [2, 1, 0, -1, -2]) assert.ok(CHIP[v]);
+  // 每天成交 1,000 張；外資前 20 天各賣 100 張、最近 5 天各買 100 張，投信每天買 20 張
+  const days = Array.from({ length: 25 }, (_, i) => new Date(Date.UTC(2026, 10, 2) + i * 864e5).toISOString().slice(0, 10)), bars = days.map(d => [d, 10, 11, 9, 10, 1e6]), chip = { f: days.map((_, i) => i < 20 ? -100 : 100), t: days.map(() => 20), d: days.map(() => 0) }, r = chipTable(chip, bars), by = k => r.rows.find(x => x.k === k);
+  assert.deepEqual([r.d, r.net, r.pct, r.lv], [days.at(-1), 600, 12, 2]); assert.deepEqual([by('f').d1, by('f').d5, by('f').d20, by('f').run], [100, 500, -1000, 5]); assert.equal(by('t').run, 25); assert.equal(by('d').run, 0);
+  // 法人比股價晚一天出來：用有資料的那一天，不會多算一天的成交量；沒有法人資料就沒有表
+  const late = chipTable({ ...chip, f: [...chip.f.slice(0, 24), null], t: [...chip.t.slice(0, 24), null], d: [...chip.d.slice(0, 24), null] }, bars); assert.equal(late.d, days[23]); assert.equal(+late.pct.toFixed(6), (100 * 4 - 100 + 20 * 5) / 5000 * 100); assert.equal(chipTable({}, bars), null); assert.equal(chipTable(null, bars), null);
+});

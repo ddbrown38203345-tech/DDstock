@@ -1,5 +1,5 @@
 // 幾個頁面共用的區塊
-import { $, $$, esc, n, pc, act, go, flags, store } from '../util.js';
+import { $, $$, esc, pc, act, go, flags, store } from '../util.js';
 import { LABEL } from '../core/terms.js';
 
 // ── 文字 ──
@@ -51,17 +51,20 @@ export function tabs(box, now, onShow = null) {
 
 // ── 同一個分頁底下的子頁：每頁有自己的網址，按上一頁才回得去 ──
 export const SUBS = { home: [['home', '今日速報'], ['news', '新聞'], ['cal', '行事曆'], ['us', '美股']], pick: [['pick', '選股'], ['rank', '排行'], ['etf', 'ETF'], ['vs', '比較'], ['learn', '策略教室'], ['shape', 'K 線型態'], ['quiz', '看圖練習']], flow: [['flow', '族群輪動'], ['inst', '三大法人'], ['map', '資金地圖']], hold: [['hold', '我的持股'], ['log', '交易紀錄'], ['perf', '績效'], ['plan', '策略筆記'], ['risk', '風控工具'], ['live', '盤中看盤']] };
-export const showTab = box => { const s = box.querySelector('nav.sub'), a = s?.querySelector('[aria-current]'); if (a) { const r = a.getBoundingClientRect(), q = s.getBoundingClientRect(); s.scrollLeft += r.left - q.left - (q.width - r.width) / 2; } };
+const mid = (s, a) => { const r = a.getBoundingClientRect(), q = s.getBoundingClientRect(); s.scrollLeft += r.left - q.left - (q.width - r.width) / 2; };
+// 可以左右滑的一排按鈕：目前選的那一個如果被切到，捲到中間
+export const strips = box => box.querySelectorAll('.slide,.lst:not(.wide) thead tr').forEach(s => { const a = s.scrollWidth > s.clientWidth + 1 && s.querySelector('[aria-pressed=true],[aria-current],[aria-sort] button'); if (!a) return; const r = a.getBoundingClientRect(), q = s.getBoundingClientRect(); if (r.left < q.left || r.right > q.right - 30) mid(s, a); });
+export const showTab = box => { const s = box.querySelector('nav.sub'), a = s?.querySelector('[aria-current]'); if (a) mid(s, a); strips(box); };
 export const subnav = (group, now) => `<nav class="sub" aria-label="分頁">${SUBS[group].map(([k, t]) => `<a href="#${k}" ${k === now ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`;
 
 // ── 清單 ──
 // 寬螢幕是表格；手機第一行放名稱、價格、漲跌，第二行放兩三個重點，按「全部欄位」才變成可以左右滑的表格
-// cols：[[鍵, 欄名, 顯示(r), 排序值(r) 或 null, 樣式], …]。樣式：a 價格、b 漲跌、c 第二行、pro 只有專業版、x 不能排序
+// cols：[[鍵, 欄名, 顯示(r), 排序值(r) 或 null, 樣式], …]。樣式：a 價格、b 漲跌、c 第二行、pro 只有專業版、x 不能排序、m 平板先收起來、l 筆電也先收起來（正在用來排序的那一欄不收）
 export const nameCell = (r, extra = '') => `<a class="nm" href="${go(r.id)}"><b>${esc(r.name)}</b> ${flags(r.w)} <small>${esc(r.id)}${r.ind ? ` <i class="ind">${esc(r.ind)}</i>` : ''}${extra}</small></a>`;
 export const isWide = () => !!store.get('wide', 0), wideBtn = () => `<button type="button" class="fullbtn" data-wide aria-pressed="${isWide()}">全部欄位</button>`;
 export function listTable({ head = '股票', first = r => nameCell(r), cols, rows, st = {}, end = null, href = null }) {
-  const has = (c, k) => c.split(' ').includes(k), tone = ([k, , , , c = '']) => c + (st.sort === k && !['a', 'b', 'c'].some(x => has(c, x)) ? ' c' : '');
-  const th = ([k, t, , , c = '']) => has(c, 'x') ? `<th class="${c}">${t}</th>` : `<th class="s ${c}" ${st.sort === k ? `aria-sort="${st.dir < 0 ? 'descending' : 'ascending'}"` : ''}><button type="button" data-sort="${k}">${t}${st.sort === k ? (st.dir < 0 ? ' ↓' : ' ↑') : ''}</button></th>`;
+  const has = (c, k) => c.split(' ').includes(k), wd = (k, c) => st.sort === k ? c.split(' ').filter(x => x !== 'm' && x !== 'l').join(' ') : c, tone = ([k, , , , c = '']) => wd(k, c) + (st.sort === k && !['a', 'b', 'c'].some(x => has(c, x)) ? ' c' : '');
+  const th = ([k, t, , , c = '']) => has(c, 'x') ? `<th class="${c}">${t}</th>` : `<th class="s ${wd(k, c)}" ${st.sort === k ? `aria-sort="${st.dir < 0 ? 'descending' : 'ascending'}"` : ''}><button type="button" data-sort="${k}">${t}${st.sort === k ? (st.dir < 0 ? ' ↓' : ' ↑') : ''}</button></th>`;
   return `<div class="card scroll lst${isWide() ? ' wide' : ''}"><table><thead><tr><th>${head}</th>${cols.map(th).join('')}${end ? '<th><span class="sr">操作</span></th>' : ''}</tr></thead><tbody>${rows.map((r, i) => `<tr${href ? ` data-go="${href(r)}"` : ''}><td>${first(r, i)}</td>${cols.map(c => { const v = c[2](r); return `<td class="num ${tone(c)}${v ? '' : ' nil'}" data-l="${c[1]}">${v || '—'}</td>`; }).join('')}${end ? `<td class="z">${end(r, i)}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
 }
 export function sortRows(rows, cols, st) { const c = cols.find(x => x[0] === st.sort); if (!c) return rows; const f = c[3] || (r => r[c[0]]), v = r => { const x = f(r); return x == null || x === '' ? null : x; }; return [...rows].sort((a, b) => { const x = v(a), y = v(b); return x == null ? (y == null ? 0 : 1) : y == null ? -1 : (x < y ? -1 : x > y ? 1 : 0) * st.dir; }); }

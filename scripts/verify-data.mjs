@@ -7,6 +7,8 @@ import { climbs, holes, oddDiv, suspect } from '../lib/series.mjs';
 import { INDEX } from '../web/core/indices.js';
 import { PATTERNS, RULES } from '../web/core/strategy.js';
 import { safe } from '../web/core/news.js';
+import { GROUPS } from '../web/core/etf.js';
+import { etfKind } from '../web/core/stock.js';
 
 export function verify(dir, { cache = null, now = Date.now() } = {}) {
   const out = [], add = (lv, name, note = '') => out.push({ lv, name, note }), must = (ok, name, note) => add(ok ? 'ok' : 'bad', name, note), hope = (ok, name, note) => add(ok ? 'ok' : 'warn', name, note);
@@ -67,9 +69,14 @@ export function verify(dir, { cache = null, now = Date.now() } = {}) {
   const L = read('lab'), pct = v => isNum(v) && v >= 0 && v <= 100; must(L?.rules?.length === RULES.length && L.pats?.length === PATTERNS.length && L.asOf === M.asOf, '每種策略和型態都有成績', `${L?.rules?.length ?? 0} 種策略、${L?.pats?.length ?? 0} 種型態`);
   if (L) { const odd = L.rules.filter(r => !(pct(r.win) && r.up > 0 && r.dn < 0 && r.worst <= r.p5 && r.p5 <= 0 && r.port?.mdd <= 0)).map(r => r.id); must(!odd.length && L.ways?.length >= 4 && L.long?.length, '策略成績的數字合理', odd.join('、')); hope(L.rules.every(r => r.n >= 300 && r.eg.every(Boolean)), '每種策略的次數夠多，也有真實例子', L.rules.filter(r => r.n < 300 || !r.eg.every(Boolean)).map(r => r.id).join('、'));
     const sg = col.sg, off = sg == null ? L.rules : L.rules.filter(r => { const a = new Set(r.now); return rows.some(x => (x[sg] || '').split(' ').includes(r.id) !== a.has(g(x, 'id')) && g(x, 'ind') !== 'ETF'); }); must(!off.length, '今天出現訊號的股票，總表和成績單一致', off.map(r => r.id).join('、')); }
+  // 排行的歷史成績：每個榜都有、樣本夠多、機率合理
+  const rk = Object.entries(L?.ranks || {}); must(rk.length >= 8 && rk.every(([, r]) => ['d1', 'd5', 'd20'].every(k => r[k]?.length === 6 && pct(r[k][2]) && pct(r[k][3])) && r.n > 1000), '排行的歷史成績合理', `${rk.length} 個榜`);
+  // ETF：分類認得、數字合理，而且和總表是同一批；槓桿和反向一律是高風險，不會叫人買
+  const Q = read('etf'), inS = new Set(rows.filter(r => g(r, 'ind') === 'ETF').map(r => g(r, 'id'))), odd = (Q?.rows || []).filter(r => !Object.hasOwn(GROUPS, r.g) || r.dd > 0 || r.dd < -100 || r.r5 > 150 || r.r5 < -90 || r.yd > 60 || !inS.has(r.id)).map(r => r.id); must(Q?.asOf === M.asOf && Q.rows.length >= Math.min(200, inS.size * 0.8) && Q.groups.length >= 5 && !odd.length, 'ETF 專區的數字合理', `${Q?.rows?.length ?? 0} 檔${odd.length ? '，有問題：' + odd.slice(0, 5).join('、') : ''}`); hope(Q?.top?.length > 0, '有定期定額排行', `${Q?.top?.length ?? 0} 檔`);
+  const soft = rows.filter(r => ['lev', 'inv'].includes(etfKind(g(r, 'id'))) && (g(r, 'risk') < 65 || !['avoid', null, undefined, ''].includes(g(r, 'act')))).map(r => g(r, 'id')); must(!soft.length, '槓桿和反向 ETF 都標成高風險', soft.slice(0, 5).join('、'));
   // 新聞：連結安全、時間合理。抓不到只提醒，不擋發布
   const W = read('news'), wl = W ? [...Object.values(W.mk).flat()] : []; must(W && wl.every(r => r.length === 4 && safe(r[3]) && r[1]) && W.co.every(r => /^\d{4}-\d{2}-\d{2}$/.test(r[0]) && r[3]), '新聞與公告的格式正確'); if (W) { hope(W.at && now - Date.parse(W.at) < 864e5, '新聞在一天內更新過', W.at || '還沒抓過'); hope(W.mk.tw.length >= 5, '有台股財經新聞', `台股 ${W.mk.tw.length}、國際 ${W.mk.intl.length}、證交所 ${W.mk.ex.length} 則`); hope(W.co.length > 0, '有公司公告', `${W.co.length} 則`); }
-  const big = ['market', 'stocks', 'themes', 'us', 'check', 'cal', 'lab', 'news'].map(f => [f, statSync(`${dir}/${f}.json`).size]).filter(([, s]) => s > 2.5e6); must(!big.length, '檔案大小正常', big.map(([f, s]) => `${f} ${(s / 1e6).toFixed(1)}MB`).join('、'));
+  const big = ['market', 'stocks', 'themes', 'us', 'check', 'cal', 'lab', 'news', 'etf'].map(f => [f, statSync(`${dir}/${f}.json`).size]).filter(([, s]) => s > 2.5e6); must(!big.length, '檔案大小正常', big.map(([f, s]) => `${f} ${(s / 1e6).toFixed(1)}MB`).join('、'));
   for (const f of M.failures || []) add('warn', `${f.name} 這次沒有更新`, f.stale ? `沿用 ${f.stale.slice(0, 16)}` : '相關欄位會空白'); return out;
 }
 

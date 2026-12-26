@@ -8,6 +8,8 @@ export const dayName = d => `${md(d)}（${WD[wd(d)]}）`;
 // 休市的每一天。連假在資料裡只有第一天和最後一天，中間的日子要展開
 export const restDays = events => { const s = new Set(); for (const [d, k, , , to] of events || []) if (k === 'hol') for (let t = ms(d); t <= ms(to || d); t += DAY) s.add(iso(t)); return s; };
 export const isRest = (d, rest) => [0, 6].includes(wd(d)) || rest.has(d);
+// 這一天，或之前最近一個有開市的日子
+export const lastOpen = (d, rest) => { while (isRest(d, rest)) d = addDays(d, -1); return d; };
 
 // 還沒結束的事件；事件離今天多久。跨好幾天而且已經開始的寫「進行中」
 export const alive = (e, today) => (e[4] || e[0]) >= today;

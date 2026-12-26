@@ -5,7 +5,7 @@ import { QUAD, todo } from '../core/themes.js';
 import { subnav, sortRows, listTable, wideBtn, turn, say, how } from './parts.js';
 
 export const quad = x => x.quad ? `<span class="tag q${Object.keys(QUAD).indexOf(x.quad)}" title="${esc(QUAD[x.quad].tip)}">${esc(x.quad)}</span>${x.hot ? ' <span class="tag warn" title="離季線超過 20%">漲過頭</span>' : ''}` : '';
-const COLS = [['chg', '今日', x => delta(x.chg), null, 'b'], ['r5', '5 日', x => delta(x.r5, 1), null, 'c'], ['r20', '20 日', x => delta(x.r20, 1), null, 'c'], ['spark', '60 日走勢', x => spark(x.spark), x => x.r60], ['score', '強度', x => n(x.score)], ['heat', '資金熱度', x => pc(x.heat, 0)], ['f5', '外資 5 日', x => money(x.f5, 1)], ['t5', '投信 5 日', x => money(x.t5, 1)], ['pe', '本益比', x => n(x.pe, 1), null, 'pro'], ['rc', '營收年增', x => pc(x.rc), null, 'pro'], ['pass', '通過條件', x => x.pass == null ? '' : `${x.pass}／${x.n}`, x => x.pass == null ? null : x.pass / x.n, 'pro']];
+const COLS = [['chg', '當天', x => delta(x.chg), null, 'b'], ['r5', '5 日', x => delta(x.r5, 1), null, 'c'], ['r20', '20 日', x => delta(x.r20, 1), null, 'c'], ['spark', '60 日走勢', x => spark(x.spark), x => x.r60], ['score', '強度', x => n(x.score)], ['heat', '資金熱度', x => pc(x.heat, 0), null, 'm'], ['f5', '外資 5 日', x => money(x.f5, 1), null, 'm'], ['t5', '投信 5 日', x => money(x.t5, 1), null, 'm'], ['pe', '本益比', x => n(x.pe, 1), null, 'pro m'], ['rc', '營收年增', x => pc(x.rc), null, 'pro m'], ['pass', '通過條件', x => x.pass == null ? '' : `${x.pass}／${x.n}`, x => x.pass == null ? null : x.pass / x.n, 'pro m']];
 const VIEWS = [['list', '清單'], ['heat', '近 10 日'], ['quad', '五種狀態']];
 
 export default async function (box) {
