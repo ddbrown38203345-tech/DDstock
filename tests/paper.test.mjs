@@ -64,3 +64,6 @@ test('取消的單、壞掉的單不影響；同一檔加碼用比較高的停�
   const k = K([[100, 101, 99, 100], [100, 101, 99, 100], [105, 106, 104, 105]]), r = run([buy(), buy({ i: 'a002', d: D[1], s: 99 }), buy({ i: 'a003', x: 1 }), { i: 'zz', t: 'what', id: '1', d: D[0] }], { 2330: k }, flat, { fees: free });
   assert.equal(r.pos[0].q, 2000); assert.equal(r.pos[0].s, 99); assert.equal(run([buy(), buy({ i: 'a002', d: D[1], s: 90 })], { 2330: k }, flat, { fees: free }).pos[0].s, 95); near(r.pos[0].cost, 102.5); assert.equal(run([], {}, flat).total, 1e6); assert.equal(run([buy()], {}, flat).wait.length, 1);
 });
+test('停牌的日子不成交：買單和停損都等到恢復交易', () => {
+  const k = K([[100, 101, 99, 100], [100, 100, 100, 100], [104, 105, 103, 104], [104, 104, 104, 104], [80, 82, 79, 81]]); k.bars[1][5] = 0; k.bars[3][5] = 0; const r = run([buy({ s: 95 })], { 2330: k }, flat); assert.equal(r.fills[0].d, D[2], '買單等到有交易的那天'); assert.equal(r.fills[0].p, 104); assert.equal(r.closed[0].d, D[4]); assert.equal(r.closed[0].p, 80, '跳空跌破，用恢復交易的開盤價');
+});

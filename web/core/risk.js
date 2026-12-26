@@ -1,5 +1,6 @@
 // 風控：該買多少、何時出場、部位有沒有過度集中。金額單位：元。
 import { atr, sma } from './indicators.js';
+import { traded } from './kbars.js';
 
 export const FEE = 0.001425, TAX = 0.003;
 // 掛單的跳動單位：股票越貴跳越大，ETF 50 元以下 0.01、以上 0.05
@@ -35,7 +36,7 @@ export function replay(bars, buyDate, entry) {
   const px = entry > 0 ? entry : bars[s][4], C = bars.map(b => b[4]), H = bars.map(b => b[2]), A = atr(H, bars.map(b => b[3]), C), m20 = sma(C, 20), m60 = sma(C, 60);
   let top = px, topI = s; for (let i = s; i < bars.length; i++) if (C[i] > top) { top = C[i]; topI = i; }
   const run = id => {
-    if (id === 'stop8') { const p = px * 0.92, i = bars.findIndex((b, j) => j > s && b[3] <= p && !(b[2] === b[3] && C[j] <= C[j - 1] * 0.905)); if (i > 0) return { exit: bars[i][0], price: Math.min(bars[i][1] || p, p), held: false }; }
+    if (id === 'stop8') { const p = px * 0.92, i = bars.findIndex((b, j) => j > s && b[3] <= p && traded(b) && !(b[2] === b[3] && C[j] <= C[j - 1] * 0.905)); if (i > 0) return { exit: bars[i][0], price: Math.min(bars[i][1] || p, p), held: false }; }
     let hi = px;
     for (let i = s; i < bars.length - 1; i++) {
       hi = Math.max(hi, C[i]); let out = false;
@@ -43,7 +44,7 @@ export function replay(bars, buyDate, entry) {
       else if (id === 'atr3' && A[i]) { let h = px; for (let j = Math.max(s, i - 21); j <= i; j++) h = Math.max(h, H[j]); out = C[i] <= h - 3 * A[i]; }
       else if (id === 'ma20' && i > s && m20[i]) out = C[i] < m20[i] && C[i - 1] < m20[i - 1];
       else if (id === 'ma60' && m60[i]) out = C[i] < m60[i];
-      if (out) return { exit: bars[i + 1][0], price: bars[i + 1][1] || C[i + 1], held: false };
+      if (out) { const j = bars.findIndex((b, k) => k > i && traded(b)); if (j < 0) break; return { exit: bars[j][0], price: bars[j][1] || C[j], held: false }; }
     }
     return { exit: bars.at(-1)[0], price: C.at(-1), held: true };
   };

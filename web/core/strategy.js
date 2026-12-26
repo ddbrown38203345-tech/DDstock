@@ -11,7 +11,7 @@ export const START = 245; // 前一年只用來算均線，不交易
 
 // bars：還原權息後的日線。e：enrich(bars) 的結果，已經算過就傳進來。其餘指標用到才算
 export function prep(bars, e = enrich(bars)) {
-  const x = { n: bars.length, d: e.date, o: e.open, h: e.high, l: e.low, c: e.close, v: e.volume, m5: e.ma5, m20: e.ma20, m60: e.ma60, m240: e.ma240, va: e.vma20, kd: e.kd, macd: e.macd, r14: e.rsi, atr: e.atr, hh60: e.hh60, ll20: e.ll20 };
+  const x = { n: bars.length, d: e.date, o: e.open, h: e.high, l: e.low, c: e.close, v: e.volume, m5: e.ma5, m20: e.ma20, m60: e.ma60, m240: e.ma240, va: e.vma20, kd: e.kd, macd: e.macd, r14: e.rsi, atr: e.atr, hh60: e.hh60, ll20: e.ll20, vol: e.volume.some(v => v > 0) };
   const lazy = (k, f) => Object.defineProperty(x, k, { configurable: true, get() { const v = f(); Object.defineProperty(x, k, { value: v }); return v; } });
   lazy('hh55', () => highest(x.h, 55)); lazy('hh20', () => highest(x.h, 20)); lazy('r2', () => rsi(x.c, 2)); lazy('bb', () => boll(x.c)); lazy('ll60', () => lowest(x.l, 60)); lazy('vh120', () => highest(x.v, 120)); lazy('sw', () => swings(x.h, x.l)); lazy('fv', () => gaps(x)); lazy('ob', () => blocks(x)); lazy('zz', () => zigzag(x)); return x;
 }
@@ -126,20 +126,23 @@ export const stopAt = (c, atr, how = 'app') => how === 'app' ? clamp(c - 2.5 * (
 // 跌停鎖死：整天只有一個價、而且跌停，想賣也賣不掉
 const locked = (x, j, cap) => cap > 0 && j > 0 && x.h[j] === x.l[j] && x.c[j] <= x.c[j - 1] * (1 - cap);
 
+// 停牌或沒人成交：沒有量、整天只有一個價（沿用前一天的）。那天買不到也賣不掉。整檔都沒有量的（指數）不看這一項
+export const shut = (x, j) => x.vol && !(x.v[j] > 0) && x.h[j] === x.l[j];
+
 // 照規則逐筆試算。收盤出現訊號，隔天開盤成交；買進後盤中碰到停損價先出場（跳空開低就用開盤價）
-// 漲停開出買不到就放棄；跌停鎖死賣不掉就等到打開。cap：漲跌幅限制（美股給 0）。late：改成收盤跌破停損才算，隔天開盤賣（拿來比較用）
+// 漲停開出或隔天停牌，買不到就放棄；跌停鎖死或停牌，賣不掉就等到能賣的那天。cap：漲跌幅限制（美股給 0）。late：改成收盤跌破停損才算，隔天開盤賣（拿來比較用）
 export function trades(x, r, { from = START, stop = 'app', cap = 0.095, buy = BUY, sell = SELL, ok = null, late = false } = {}) {
   const out = [], net = (a, b) => b * (1 - sell) / (a * (1 + buy)) - 1; let t = null;
   const done = (j, p, why) => { out.push({ ...t, x: j, p1: p, r: net(t.p0, p), why }); t = null; };
   for (let i = Math.max(from, START); i < x.n; i++) {
     if (t) {
-      if (!late && t.stop && x.l[i] <= t.stop && !locked(x, i, cap)) { done(i, Math.min(x.o[i], t.stop), '停損'); continue; }
-      const cut = late && t.stop && x.c[i] <= t.stop, hit = t.goal && x.c[i] >= t.goal || t.bad && x.c[i] < t.bad; if (!cut && !hit && !r.out(x, i)) continue; let j = i + 1; while (j < x.n && locked(x, j, cap)) j++;
+      if (!late && t.stop && x.l[i] <= t.stop && !locked(x, i, cap) && !shut(x, i)) { done(i, Math.min(x.o[i], t.stop), '停損'); continue; }
+      const cut = late && t.stop && x.c[i] <= t.stop, hit = t.goal && x.c[i] >= t.goal || t.bad && x.c[i] < t.bad; if (!cut && !hit && !r.out(x, i)) continue; let j = i + 1; while (j < x.n && (locked(x, j, cap) || shut(x, j))) j++;
       if (j >= x.n) { t.leave = true; break; } done(j, x.o[j], cut ? '停損' : '賣出訊號'); i = j - 1; continue;
     }
     if (!r.in(x, i) || ok && !ok(i)) continue; const j = i + 1;
     if (j >= x.n) { out.push({ sig: i, wait: true, k: stopAt(x.c[i], x.atr[i], stop) }); break; } // 今天才出現的訊號，還沒成交
-    if (cap > 0 && x.o[j] >= x.c[i] * (1 + cap)) continue; const k = stopAt(x.c[i], x.atr[i], stop), [goal = 0, bad = 0] = r.plan?.(x, i) || []; t = { sig: i, i: j, p0: x.o[j], stop: k ? x.o[j] * k : 0, ...(goal && { goal }), ...(bad && { bad }) };
+    if (shut(x, j) || cap > 0 && x.o[j] >= x.c[i] * (1 + cap)) continue; const k = stopAt(x.c[i], x.atr[i], stop), [goal = 0, bad = 0] = r.plan?.(x, i) || []; t = { sig: i, i: j, p0: x.o[j], stop: k ? x.o[j] * k : 0, ...(goal && { goal }), ...(bad && { bad }) };
   }
   if (t) out.push({ ...t, x: x.n - 1, p1: x.c[x.n - 1], r: net(t.p0, x.c[x.n - 1]), why: '還抱著', open: true }); return out;
 }

@@ -2,7 +2,7 @@
 // 一張單：{ i 編號, t 種類, id 代號, q 股數, d 下單前最後一個已經開盤的日子, p 下單時的收盤價（之後遇到分割時換算用）, s 停損價, u 修改時間, x 已取消 }
 // 帳戶的每一個數字都從這些單重新算出來，不另外存結果，所以換裝置、補資料都不會對不起來
 import { feeOf, isETF, FEES } from './ledger.js';
-import { asNow, indexOf } from './kbars.js';
+import { asNow, indexOf, traded } from './kbars.js';
 import { onTick } from './risk.js';
 import { addDays, isRest } from './dates.js';
 
@@ -22,7 +22,7 @@ export function run(list, K, base, { cash = START, fees = {}, divs = {} } = {}) 
   const out = { cash, money: cash, total: cash, gain: 0, gain0: 0, dd: 0, dd0: 0, from: null, to: null, pos: [], wait: L, fills: [], fail: [], closed: [], days: [] }; if (!L.length) return out;
   const first = L[0].d, dates = [...new Set([B, ...[...new Set(L.map(o => o.id))].map(id => K[id]?.bars || [])].flatMap(b => b.slice(indexOf(b, first) + 1).map(x => x[0])))].sort(), j0 = indexOf(B, first) + 1, units = B[j0] ? cash / (B[j0][1] * base.factor[j0] * (1 + rate)) : 0;
   let money = cash, wait = L, was = first, top = cash, top0 = cash;
-  const at = (id, d) => { const b = K[id]?.bars, j = b ? indexOf(b, d) : -1; return j >= 0 && b[j][0] === d && b[j][1] > 0 ? [b[j], b[j - 1]?.[4] ?? b[j][1]] : null; }, no = (o, d, why) => out.fail.push({ ...o, on: d, why });
+  const at = (id, d) => { const b = K[id]?.bars, j = b ? indexOf(b, d) : -1; return j >= 0 && b[j][0] === d && b[j][1] > 0 && traded(b[j]) ? [b[j], b[j - 1]?.[4] ?? b[j][1]] : null; }, no = (o, d, why) => out.fail.push({ ...o, on: d, why });
   const sell = (h, q, p, d, how, i) => {
     const e = feeOf({ t: 'sell', id: h.id, q, p, d }, f), part = h.amt * q / h.q, got = q * p - e.fee - e.tax, pnl = got - part, k = K[h.id], j = indexOf(k.bars, d); money += got;
     // after：賣掉之後到現在，股價（含息）又漲跌多少。停損之後常會想「早知道就不賣」，用數字回答

@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import * as P from '../lib/providers.mjs';
 import { cached, readCache, writeCache, failures, sleep } from '../lib/http.mjs';
 import { compose, qualify } from '../lib/compose.mjs';
-import { tidy, withQuote, keepOld, applyEx, jumped, mergeRows, unsplit, still, carry, fixDiv, etfDiv, addSp, lately } from '../lib/series.mjs';
+import { tidy, withQuote, keepOld, applyEx, jumped, mergeRows, unsplit, still, carry, fixDiv, etfDiv, addSp, lately, ghosts } from '../lib/series.mjs';
 import { makeFill, makeMeter, official, redo, toB, toK } from '../lib/fill.mjs';
 import { collect } from '../lib/news.mjs';
 import { unpack, later } from '../web/core/kbars.js';
@@ -73,11 +73,12 @@ async function real() {
   const dayRows = {}; const dayOf = async d => dayRows[d] ??= await readCache(`day/${d}`) || {};
 
   // ── 日 K：第一次抓 10 年，之後每天只接上官方收盤；遇到除權息、分割、漏跑或超過一個月才重抓 ──
+  const solid = b => { const keep = ghosts(b.bars, cal); return keep ? { bars: b.bars.filter((_, i) => keep[i]), adj: b.adj.filter((_, i) => keep[i]) } : b; };
   const price = async () => {
     log(`日 K：${ids.length} 檔（追蹤名單 ${core.length}）`); const t0 = Date.now(); let k = 0, got = 0, skip = 0, bad = 0, anew = 0;
     for (const id of ids) {
       if (++k % 500 === 0) log(`  日 K ${k}/${ids.length}，重抓 ${got}`);
-      const q = raw.quotes[id], f = `k/${id}`, c = await readCache(f), ev = (exAll[id] || []).filter(e => e.date <= last), done = b => applyEx(withQuote(b, q), ev); let b = c?.k ? toB(c.k) : null, why = b ? '' : 'new', lost = false;
+      const q = raw.quotes[id], f = `k/${id}`, c = await readCache(f), ev = (exAll[id] || []).filter(e => e.date <= last), done = b => applyEx(withQuote(b, q), ev); let b = c?.k ? solid(toB(c.k)) : null, why = b ? '' : 'new', lost = false;
       if (b) {
         // 漏跑的日子先用留存的官方行情補；那天整份都沒有才需要重抓
         for (const d of cal.filter(d => d > b.bars.at(-1)[0] && d < (q?.date || last))) { const day = await dayOf(d), r = day[id]; if (r) b = { bars: [...b.bars, [d, ...r]], adj: [...b.adj, r[3]] }; else if (!Object.keys(day).length) { why = 'gap'; lost = official(id, c); } }
@@ -130,10 +131,10 @@ async function real() {
   // 計算時才逐檔讀進來，避免一次把全市場十年資料放進記憶體
   const read = f => { try { return JSON.parse(readFileSync(join(CACHE, f + '.json'), 'utf8')); } catch { return null; } };
   raw.ids = ids; raw.exAll = exAll; raw.bar = id => {
-    const c = read(`k/${id}`); if (!c?.k?.d0) return null; const off = official(id, c), all = unpack(c.k), a = lately(all.bars), u = a ? { bars: all.bars.slice(a), factor: all.factor.slice(a) } : all, own = u.bars.map((r, i) => r[4] * u.factor[i]), flat = off ? null : still(u.bars, own), cut = off ? null : unsplit(u.bars, flat || own, listed[id] || ''), /* 官方資料已經照官方的分割與減資換算過，不再猜 */ bars = cut?.bars || u.bars, adj = cut?.adj || flat || own, sp = addSp(c.sp, cut?.sp).map(s => [raw.splits.find(o => o[1] === id && Math.abs(Date.parse(o[0]) - Date.parse(s[0])) < 15 * 864e5)?.[0] || s[0], s[1]]); // 日期以官方的恢復交易日為準
+    const c = read(`k/${id}`); if (!c?.k?.d0) return null; const off = official(id, c), raw0 = unpack(c.k), keep = ghosts(raw0.bars, cal), all = keep ? { bars: raw0.bars.filter((_, i) => keep[i]), factor: raw0.factor.filter((_, i) => keep[i]) } : raw0, a = lately(all.bars), u = a ? { bars: all.bars.slice(a), factor: all.factor.slice(a) } : all, own = u.bars.map((r, i) => r[4] * u.factor[i]), flat = off ? null : still(u.bars, own), cut = off ? null : unsplit(u.bars, flat || own, listed[id] || ''), /* 官方資料已經照官方的分割與減資換算過，不再猜 */ bars = cut?.bars || u.bars, adj = cut?.adj || flat || own, sp = addSp(c.sp, cut?.sp).map(s => [raw.splits.find(o => o[1] === id && Math.abs(Date.parse(o[0]) - Date.parse(s[0])) < 15 * 864e5)?.[0] || s[0], s[1]]); // 日期以官方的恢復交易日為準
     // 配息的第五欄：分割過的股票，乘上它就是現在每股的金額
     const div = (/^00/.test(id) ? etfDiv : fixDiv)(c.dv, c.xr, u.bars, { from: listed[id] || '', upto: c.fm, sp: c.sp })?.map(r => { const m = later(sp, r[0]); return m === 1 ? r : [...r.slice(0, 4), m]; }) || null;
-    return { bars, adj, factor: adj.map((v, i) => v / bars[i][4]), k: cut || flat || a ? toK({ bars, adj }) : c.k, div, sp, off };
+    return { bars, adj, factor: adj.map((v, i) => v / bars[i][4]), k: cut || flat || a || keep ? toK({ bars, adj }) : c.k, div, sp, off };
   }; raw.chip = id => read(`c/${id}`) || {}; raw.finHist = id => read(`fin/${id}`) || {};
   raw.failures = failures; return raw;
 }

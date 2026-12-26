@@ -1,5 +1,6 @@
 // 看圖練習：給一張停在過去某一天的 K 線，決定隔天要不要買；買了就設停損，最多抱 20 個交易日。純函式，瀏覽器與測試共用。
 import { FEE, TAX } from './risk.js';
+import { traded } from './kbars.js';
 
 export const HOLD = 20, BACK = 130, STOP = [0.04, 0.12];
 // 停損距離：2.5 倍日常震幅，限制在 4% 到 12%，和個股頁的算法一樣
@@ -7,7 +8,7 @@ export const room = (close, atr) => Math.min(STOP[1], Math.max(STOP[0], 2.5 * at
 // bars：還原後日 K；i：決定的那一天；dist：停損距離。隔天開盤買，跌到停損價就賣（跳空跌破就用開盤價），否則第 20 天收盤賣
 // pct 是這樣做扣掉手續費和稅之後的報酬；held 是不設停損、抱到最後的報酬
 export function play(bars, i, dist, days = HOLD) {
-  const a = bars[i + 1], end = i + days; if (!a || !(a[1] > 0) || end >= bars.length) return null;
+  const a = bars[i + 1], end = i + days; if (!a || !(a[1] > 0) || !traded(a) || end >= bars.length) return null;
   const e = a[1], stop = e * (1 - dist), cost = (FEE * 2 + TAX) * 100, pct = p => (p / e - 1) * 100 - cost; let x = null, hi = a[2], lo = a[3];
   for (let k = i + 1; k <= end; k++) { const b = bars[k]; if (!x && b[3] <= stop) x = { exit: b[0], price: Math.min(b[1], stop), how: 'stop', n: k - i }; hi = Math.max(hi, b[2]); lo = Math.min(lo, b[3]); }
   x ??= { exit: bars[end][0], price: bars[end][4], how: 'time', n: days };

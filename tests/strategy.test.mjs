@@ -66,3 +66,8 @@ test('單一檔的成績：連續照做的報酬是每一筆乘起來，和從�
   assert.deepEqual([q.n, q.win], [2, 1]); near(q.sum, (1 + T[0].r) * (1 + T[1].r) - 1, 1e-9); near(q.hold, 100 * (1 - SELL) / (x.o[START + 1] * (1 + BUY)) - 1, 1e-9); assert.equal(q.from, x.d[START + 1]); assert.equal(recap([], x).n, 0); assert.equal(recap([], x).sum, 0);
 });
 test('各種標的用自己的成本：ETF 的證交稅是千分之一，美股沒有漲跌停，指數不算成本', () => { near(costOf('etf').sell, 0.001425 + 0.001); assert.equal(costOf('us').cap, 0); assert.deepEqual([costOf('index').buy, costOf('index').sell, costOf('index').cap], [0, 0, 0]); assert.deepEqual(costOf('stock'), {}); });
+test('停牌或沒人成交的日子，買不到也賣不掉；整檔沒有量的指數不受影響', () => {
+  const N = START + 20, i = START + 5, halt = (b, ...at) => { for (const j of at) b[j] = [b[j][0], b[j - 1][4], b[j - 1][4], b[j - 1][4], b[j - 1][4], 0]; return b; }, go = (b, r) => trades(prep(b), r, { from: START, stop: 0 });
+  assert.equal(go(flat(N), once(i)).length, 1); assert.equal(go(halt(flat(N), i + 1), once(i)).length, 0, '隔天停牌，買不到'); const [t] = go(halt(flat(N, { [i + 7]: [90, 91, 89, 90] }), i + 5, i + 6), once(i, i + 4)); assert.equal(t.x, i + 7, '等到恢復交易那天才賣得掉'); assert.equal(t.p1, 90, '賠多少照恢復交易的價格算');
+  const ix = flat(N).map(b => [b[0], 100, 100, 100, 100, 0]); assert.equal(go(ix, once(i)).length, 1, '指數沒有量，照常算');
+});
