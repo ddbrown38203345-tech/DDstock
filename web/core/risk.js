@@ -1,4 +1,5 @@
 // 風控：該買多少、何時出場、部位有沒有過度集中。金額單位：元。
+import { feeOf } from './ledger.js';
 import { atr, sma } from './indicators.js';
 
 export const FEE = 0.001425, TAX = 0.003;
@@ -7,15 +8,49 @@ export const tick = (p, etf = false) => etf ? (p < 50 ? 0.01 : 0.05) : p < 10 ? 
 export const onTick = (p, etf = false) => { if (!(p > 0)) return p; const t = tick(p, etf); return Math.round(Math.round(p / t) * t * 100) / 100; };
 export const cost = (buy, sell, shares) => Math.round(buy * shares * FEE) + Math.round(sell * shares * (FEE + TAX));
 
-// 先決定「賠了最多賠多少」，再反推能買幾股
-// fee、tax：費率，美股用自己券商的；金額單位要一致（美股先把資金換成美元）
-export function positionSize({ capital, riskPct = 1, entry, stop, maxPct = 20, exposureMax = 100, invested = 0, fee = FEE, tax = TAX }) {
-  if (!(capital > 0) || !(entry > 0) || !(stop > 0)) return { ok: false, reason: '請填入資金、買進價與停損價（選了股票會自動帶入）' };
+// 試算與模擬下單都用帳本的每筆費稅。沒選代號時按一般台股算，不能把空字串當成美股。
+const cents = v => Math.round(v * 100);
+// 按分報價的股票用整數分算總額，避免 1.01 元 × 6 股加 20 元比 26.06 元多一點。
+const amount = (q, price, fee = 0) => cents(price) / 100 === price ? (q * cents(price) + cents(fee)) / 100 : q * price + fee;
+const buyFee = (q, entry, { id, d, fees }) => feeOf({ t: 'buy', id: id || '0', q, p: entry, d }, fees).fee;
+export const buyCost = (q, entry, trade) => amount(q, entry, buyFee(q, entry, trade));
+export function stopLoss(q, trade) {
+  const { entry, stop, id, d, fees } = trade, sell = feeOf({ t: 'sell', id: id || '0', q, p: stop, d }, fees);
+  // 一般報價用整數分算價差，避免 9.71 − 9.70 比一分多一點，剛好碰到上限少買一股。手填更細的價位保留原值。
+  const a = cents(entry), b = cents(stop), charges = buyFee(q, entry, trade) + sell.fee + sell.tax;
+  return a / 100 === entry && b / 100 === stop ? ((a - b) * q + cents(charges)) / 100 : (entry - stop) * q + charges;
+}
+
+// 多買一股，付款或停損損失只會增加。二分搜尋能處理最低費、折扣和整元捨去，不用猜每股費用。
+function most(high, fits) {
+  let low = 0; high = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, high));
+  while (low < high) {
+    const q = low + Math.ceil((high - low) / 2);
+    if (fits(q)) low = q; else high = q - 1;
+  }
+  return low;
+}
+export function affordable(cash, entry, trade, want = Number.MAX_SAFE_INTEGER) {
+  if (!(cash > 0 && entry > 0 && want > 0)) return 0;
+  const high = Math.min(Math.floor(want), Math.ceil(cash / entry)), fits = q => buyCost(q, entry, trade) <= cash;
+  return fits(high) ? high : most(high, fits);
+}
+
+// 單檔與大盤水位按市值；風險額度按一買一賣的價差與費稅。美股先把資金與持股換成美元。
+export function positionSize(trade) {
+  const { capital, riskPct = 1, entry, stop, maxPct = 20, exposureMax = 100, invested = 0 } = trade;
+  if (![capital, entry, stop].every(v => Number.isFinite(v) && v > 0)) return { ok: false, reason: '請填入資金、買進價與停損價（選了股票會自動帶入）' };
   if (stop >= entry) return { ok: false, reason: '停損價要低於買進價' };
-  const perShare = entry - stop + entry * fee + stop * (fee + tax), budget = capital * riskPct / 100;
-  const byRisk = Math.floor(budget / perShare), byCap = Math.floor(capital * maxPct / 100 / entry), byLight = Math.max(0, Math.floor((capital * exposureMax / 100 - invested) / entry));
-  const shares = Math.min(byRisk, byCap, byLight), limit = shares === byLight ? '大盤燈號的水位上限' : shares === byCap && byCap < byRisk ? `單一個股不超過 ${maxPct}%` : `每筆最多賠 ${riskPct}%`;
-  return { ok: true, shares, lots: Math.floor(shares / 1000), odd: shares % 1000, amount: shares * entry, pct: shares * entry / capital * 100, loss: shares * perShare, lossPct: shares * perShare / capital * 100, stopPct: (stop / entry - 1) * 100, limit };
+  // 只有明訂純比例費率的舊呼叫沿用該假設。畫面傳入代號、日期和帳本設定，逐筆計費。
+  const { fee = FEE, tax = TAX } = trade;
+  const ratesOnly = trade.id == null && trade.fees == null && (trade.fee != null || trade.tax != null);
+  const lossOf = ratesOnly ? q => q * (entry - stop + entry * fee + stop * (fee + tax)) : q => stopLoss(q, trade);
+  const budget = capital * riskPct / 100, fits = q => lossOf(q) <= budget;
+  const byValue = room => { const q = Math.max(0, Math.floor(room / entry)); return amount(q + 1, entry) <= room ? q + 1 : q; };
+  const byCap = byValue(capital * maxPct / 100), byLight = byValue(capital * exposureMax / 100 - invested);
+  const shares = most(Math.min(byCap, byLight), fits), loss = lossOf(shares), value = amount(shares, entry);
+  const limit = shares === byLight ? '大盤燈號的水位上限' : shares === byCap && fits(shares + 1) ? `單一個股不超過 ${maxPct}%` : `每筆最多賠 ${riskPct}%`;
+  return { ok: true, shares, lots: Math.floor(shares / 1000), odd: shares % 1000, amount: value, pct: value / capital * 100, loss, lossPct: loss / capital * 100, stopPct: (stop / entry - 1) * 100, limit };
 }
 
 // 賠掉 x% 之後，要漲多少才能回本
