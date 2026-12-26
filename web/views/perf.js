@@ -11,14 +11,16 @@ const D = d => d.replaceAll('-', '/'), sign = v => `<span class="num ${cls(Math.
 const COLS = [['gain', '賺賠', r => `<b>${sign(r.gain)}</b>`, null, 'a'], ['diff', '比 0050', r => sign(r.diff), null, 'c'], ['gain0', '改買 0050', r => sign(r.gain0), null, 'c'], ['pct', '報酬率', r => pc(r.pct), null, ''], ['pct0', '0050 報酬率', r => pc(r.pct0), null, 'pro'], ['paid', '總共買進', r => n(r.paid), null, 'pro']];
 
 // 依照「賺得多不多、跌得深不深」給一句建議。時間太短時先不下結論
+// 比別人多賺還是少賠：兩邊都賠錢的時候不能寫「多賺」
+export const versusWord = (a, b) => a >= b ? (a < 0 ? '少賠' : '多賺') : b < 0 ? '多賠' : '少賺';
 export function verdict(r) {
-  const win = r.gain >= r.gain0, calm = r.dd >= r.dd0 - 1, y = gap(r.from, r.to) / 365.25;
+  const more = r.gain < 0 ? '賠得比較少' : '賺得多', less = r.gain < 0 ? '賠得比較多' : '賺得少', win = r.gain >= r.gain0, calm = r.dd >= r.dd0 - 1, y = gap(r.from, r.to) / 365.25;
   if (y < 0.25) return ['mute', '時間還太短', '不到三個月的輸贏多半是運氣。先看有沒有照計畫停損，比較不用急。'];
   const note = y < 1 ? '不過時間還不到一年，運氣的成分很大。' : '';
-  if (win && calm) return ['good', '賺得多，跌得也沒有比較深', `維持現在的紀律就好。${note}`];
-  if (win) return ['warning', '賺得多，但中途跌得比較深', `多賺的是用比較大的風險換來的。加碼之前，先確認自己撐得過 ${n(Math.abs(r.dd))}% 的下跌。${note}`];
-  if (calm) return ['warning', '賺得少，但中途跌得比較淺', `如果你要的是睡得安穩，這樣沒有問題。想多賺一點，可以把一部分換成 0050 這類市值型 ETF。${note}`];
-  return ['serious', '賺得少，跌得又比較深', `把大部分的錢放在 0050 這類市值型 ETF，自己選股的錢先縮到三成以下，等紀錄變好再加回來。${note}`];
+  if (win && calm) return ['good', `${more}，跌得也沒有比較深`, `維持現在的紀律就好。${note}`];
+  if (win) return ['warning', `${more}，但中途跌得比較深`, `${r.gain < 0 ? '這次比較好，不代表風險比較小。' : '多賺的是用比較大的風險換來的。'}加碼之前，先確認自己撐得過 ${n(Math.abs(r.dd))}% 的下跌。${note}`];
+  if (calm) return ['warning', `${less}，但中途跌得比較淺`, `如果你要的是睡得安穩，這樣沒有問題。想多賺一點，可以把一部分換成 0050 這類市值型 ETF。${note}`];
+  return ['serious', `${less}，跌得又比較深`, `把大部分的錢放在 0050 這類市值型 ETF，自己選股的錢先縮到三成以下，等紀錄變好再加回來。${note}`];
 }
 
 export default async function (box) {
@@ -55,7 +57,7 @@ export default async function (box) {
   }
   function pick(r) {
     const last = r.days.at(-1)[0], cut = span === 'ytd' ? `${last.slice(0, 4)}-01-01` : span === 'year' ? `${last.slice(0, 4) - 1}${last.slice(4)}` : '', i = cut ? r.days.findIndex(d => d[0] >= cut) : 0, z = i > 0 ? r.days[i - 1] : [r.from, 0, 0], L = [...(i > 0 ? [[z[0], 0, 0]] : []), ...r.days.slice(Math.max(0, i)).map(d => [d[0], d[1] - z[1], d[2] - z[2]])], a = L.at(-1)[1], b = L.at(-1)[2], k = Math.max(...L.flatMap(d => [Math.abs(d[1]), Math.abs(d[2])])) >= 2e5 ? 1e4 : 1, u = k > 1 ? '萬元' : '元';
-    $('#pfs', out).innerHTML = `${say(`${span === 'all' ? `從 ${D(r.from)} 到 ${md(last)}` : span === 'ytd' ? '今年' : '最近一年'}，你${won(a)}。`)}<p style="margin-top:4px">同樣的錢改買 0050，會${won(b)}，你<b class="${a >= b ? 'good' : 'serious'}">${a >= b ? '多' : '少'}賺 ${n(Math.abs(a - b))} 元</b>。</p>`;
+    $('#pfs', out).innerHTML = `${say(`${span === 'all' ? `從 ${D(r.from)} 到 ${md(last)}` : span === 'ytd' ? '今年' : '最近一年'}，你${won(a)}。`)}<p style="margin-top:4px">同樣的錢改買 0050，會${won(b)}，你<b class="${a >= b ? 'good' : 'serious'}">${versusWord(a, b)} ${n(Math.abs(a - b))} 元</b>。</p>`;
     $$('[data-sp]', out).forEach(x => x.setAttribute('aria-pressed', x.dataset.sp === span));
     $('#un', out).textContent = `（${u}）`; line(fresh('#ln'), L.map(d => [D(d[0]), d[1] / k, d[2] / k]), { h: 220, series: [{ k: 1, color: 'var(--c1)', name: '你' }, { k: 2, color: 'var(--c2)', name: '0050' }], unit: ` ${u}`, d: k > 1 ? 1 : 0, zero: true, label: `賺賠走勢：你 ${n(a)} 元，0050 ${n(b)} 元` });
     const M = monthly(r.days).slice(-24), q = Math.max(...M.map(x => Math.abs(x[1]))) >= 1e5 ? 1e4 : 1; $('#um', out).textContent = `（${q > 1 ? '萬元' : '元'}）`; bars(fresh('#mo'), M.map(x => [x[0].replace('-', '/'), x[1] / q]), { unit: q > 1 ? ' 萬元' : ' 元', label: '每個月賺賠長條圖', x: x => x[0] }); table(r);

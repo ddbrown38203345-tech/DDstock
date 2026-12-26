@@ -7,7 +7,7 @@ export function shut() { if (!now) return; now.el.remove(); now.from.setAttribut
 const out = e => { if (now && !now.el.contains(e.target) && !now.from.contains(e.target)) shut(); };
 export function explain(from) {
   if (now?.from === from) return shut(); shut(); const t = from.dataset.tm, d = TERMS.get(t); if (!d) return;
-  const el = document.createElement('div'); el.id = 'tm'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', t); el.innerHTML = `<div class="row between"><b>${esc(t)}</b><button type="button" class="text">關閉</button></div><p>${esc(d)}</p><a href="#gloss">看所有名詞</a>`;
+  const el = document.createElement('div'); el.id = 'tmc'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', t); el.innerHTML = `<div class="row between"><b>${esc(t)}</b><button type="button" class="text">關閉</button></div><p>${esc(d)}</p><a href="#gloss">看所有名詞</a>`;
   document.body.append(el); from.setAttribute('aria-expanded', 'true'); now = { el, from };
   if (innerWidth > 640) { const r = from.getBoundingClientRect(), h = el.offsetHeight; el.style.left = Math.max(12, Math.min(innerWidth - el.offsetWidth - 12, r.left)) + 'px'; el.style.top = (r.bottom + h + 16 < innerHeight ? r.bottom + 8 : Math.max(8, r.top - h - 8)) + 'px'; addEventListener('scroll', shut, { once: true, passive: true }); }
   document.addEventListener('pointerdown', out, true); addEventListener('hashchange', shut);

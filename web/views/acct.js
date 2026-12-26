@@ -5,7 +5,7 @@ import { count } from '../core/merge.js';
 import { snapshot } from '../core/sync.js';
 import { ready, readConfig } from '../core/google.js';
 
-const UNIT = [['tx', '買賣與股利紀錄', '筆'], ['memo', '個股計畫與停損', '檔'], ['notes', '策略與筆記', '則'], ['scr', '自訂選股', '組'], ['watch', '自選', '檔'], ['al', '提醒', '個']];
+const UNIT = [['tx', '買賣與股利紀錄', '筆'], ['memo', '個股計畫與停損', '檔'], ['notes', '策略與筆記', '則'], ['scr', '自訂選股', '組'], ['watch', '自選', '檔'], ['al', '提醒', '個'], ['sim', '模擬帳戶的單', '張']];
 const when = t => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 const link = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
 // 和 firebase/firestore.rules 相同，測試會核對

@@ -10,8 +10,8 @@ const SHOW = 90, D = d => d.replaceAll('-', '/');
 
 export default async function (box) {
   const S = await load('stocks'), pool = S.rows.filter(r => /^[1-9]\d{3}$/.test(r.id) && r.amt >= 1); let q = null, next = null, dead = false, busy = false, again = false;
-  box.innerHTML = `${subnav('pick', 'quiz')}<h1>看圖練習</h1><p class="lead">不用花錢的練習：看過去的 K 線，決定隔天要不要買。買了會自動設停損，最多抱 ${HOLD} 個交易日，再告訴你後來怎麼了。</p><section class="card" id="q" style="margin-top:14px"><p class="loading">出題中…</p></section><div id="sc"></div>`;
-  const Q = $('#q', box);
+  box.innerHTML = `${subnav('pick', 'quiz')}<h1>看圖練習</h1><p class="lead">不用花錢的練習：看過去的 K 線，決定隔天要不要買。買了會自動設停損，最多抱 ${HOLD} 個交易日，再告訴你後來怎麼了。</p><section class="card" id="qz" style="margin-top:14px"><p class="loading">出題中…</p></section><div id="sc"></div>`;
+  const Q = $('#qz', box);
   // 出題：隨機一檔成交夠大的股票、隨機一天。價格換算成那天收盤＝100，才不會一看就猜到是哪一檔
   async function make() {
     for (let t = 0; t < 12 && !dead; t++) {
@@ -40,7 +40,7 @@ export default async function (box) {
   }
   function score() {
     const s = store.get('quiz', {}), r = report(s), el = $('#sc', box); if (!r) { el.innerHTML = ''; return; }
-    el.innerHTML = `<h2>我的成績（${n(s.n)} 題）</h2><section class="card">${say(r.head)}<div class="kpis in" style="margin-top:12px"><div><small>買了賺錢的比例</small><b class="num">${r.rate == null ? '—' : n(r.rate) + '%'}</b><small>${n(s.win)} 賺・${n(s.buy - s.win)} 賠</small></div><div><small>我買的平均</small><b class="num ${cls(r.avg)}">${r.avg == null ? '—' : pc(r.avg)}</b><small>已扣手續費和稅</small></div><div><small>每題都買的平均</small><b class="num ${cls(r.base)}">${pc(r.base)}</b><small>拿來對照</small></div><div><small>跳過而且跳對了</small><b class="num">${s.skip ? n(s.dodge / s.skip * 100) + '%' : '—'}</b><small>${n(s.skip)} 題裡 ${n(s.dodge)} 題買了會賠</small></div></div>${r.tips.map(t => `<p style="margin-top:10px">${t}</p>`).join('')}<p style="margin-top:14px"><button type="button" id="rs">重新計分</button></p>${how(`每題都是隨機挑一檔現在每天成交 1 億元以上的股票、隨機一天。買進是隔天開盤價，停損照個股頁的算法，碰到就賣，最多抱 ${HOLD} 天。因為是從「現在還很熱門」的股票裡挑，結果會比真實情況好一點。成績只存在這台裝置。`)}</section>`;
+    el.innerHTML = `<h2>我的成績（${n(s.n)} 題）</h2><section class="card">${say(r.head)}<div class="kpis in" style="margin-top:12px"><div><small>買了賺錢的比例</small><b class="num">${r.rate == null ? '—' : n(r.rate) + '%'}</b><small>${n(s.win)} 賺・${n(s.buy - s.win)} 賠</small></div><div><small>我買的平均</small><b class="num ${cls(r.avg)}">${r.avg == null ? '—' : pc(r.avg)}</b><small>已扣手續費和稅</small></div><div><small>每題都買的平均</small><b class="num ${cls(r.base)}">${pc(r.base)}</b><small>拿來對照</small></div><div><small>跳過而且跳對了</small><b class="num">${s.skip ? n(s.dodge / s.skip * 100) + '%' : '—'}</b><small>${n(s.skip)} 題裡 ${n(s.dodge)} 題買了會賠</small></div></div>${r.tips.map(t => `<p style="margin-top:10px">${t}</p>`).join('')}<p class="row" style="margin-top:14px"><button type="button" id="rs">重新計分</button><a class="btn" href="#paper">用假錢照真行情練習</a></p>${how(`每題都是隨機挑一檔現在每天成交 1 億元以上的股票、隨機一天。買進是隔天開盤價，停損照個股頁的算法，碰到就賣，最多抱 ${HOLD} 天。因為是從「現在還很熱門」的股票裡挑，結果會比真實情況好一點。成績只存在這台裝置。`)}</section>`;
     $('#rs', el).onclick = () => { const old = store.get('quiz', {}); store.raw('quiz', {}); score(); toast('成績已清掉', ['復原', () => { store.raw('quiz', old); if (!dead) score(); }]); };
   }
   async function turn() { if (busy) return; busy = true; const b = $('#nx', Q); if (b) { b.disabled = true; b.textContent = '出題中…'; } q = await (next || make()); next = null; busy = false; if (dead) return; ask(); if (again) Q.scrollIntoView({ block: 'start' }); again = true; next = make(); }

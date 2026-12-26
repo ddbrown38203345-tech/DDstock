@@ -18,7 +18,7 @@ function groups(o, a, b) {
 }
 const key = x => `${x.id}|${x.op}|${x.p}`;
 const HOW = {
-  tx: byItem, notes: byItem, scr: byItem, wls: groups, skip: (o, a, b) => three(o || [], a, b).slice(-300),
+  tx: byItem, notes: byItem, scr: byItem, sim: byItem, wls: groups, skip: (o, a, b) => three(o || [], a, b).slice(-300),
   al: (o, a, b) => { const m = new Map([...b, ...a].map(x => [key(x), x])); return three((o || []).map(key), a.map(key), b.map(key)).map(k => m.get(k)).slice(-100); },
   memo: (o, a, b) => { const r = { ...a }; for (const [k, v] of Object.entries(b)) if (!r[k] || (v.u || 0) > (r[k].u || 0)) r[k] = v; return r; },
 };
@@ -49,4 +49,4 @@ export function twins(a = [], b = []) {
   const k = t => [t.t, t.id, t.d, +t.q, +t.p].join('|'), A = a.filter(t => !t.x), B = b.filter(t => !t.x), ia = new Set(a.map(t => t.i)), ib = new Set(b.map(t => t.i)), left = new Map(), out = []; for (const t of B) if (!ia.has(t.i)) left.set(k(t), (left.get(k(t)) || 0) + 1);
   for (const t of A) { const n = ib.has(t.i) ? 0 : left.get(k(t)) || 0; if (n) { out.push(t.i); left.set(k(t), n - 1); } } return out;
 }
-export const count = d => ({ tx: (d.tx || []).filter(x => !x.x).length, notes: (d.notes || []).filter(x => !x.x).length, scr: (d.scr || []).filter(x => !x.x).length, watch: new Set((d.wls?.g || []).flatMap(g => g.ids)).size, al: (d.al || []).length, memo: Object.values(d.memo || {}).filter(m => m.stop || m.target || m.why || m.s).length });
+export const count = d => ({ tx: (d.tx || []).filter(x => !x.x).length, notes: (d.notes || []).filter(x => !x.x).length, scr: (d.scr || []).filter(x => !x.x).length, watch: new Set((d.wls?.g || []).flatMap(g => g.ids)).size, al: (d.al || []).length, memo: Object.values(d.memo || {}).filter(m => m.stop || m.target || m.why || m.s).length, sim: (d.sim || []).filter(x => !x.x).length });

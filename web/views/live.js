@@ -27,7 +27,7 @@ export default async function (box) {
     // 休市日：行事曆列的，加上最後交易日到下一個交易日之間
     const rest = [...restDays(C?.events)], ses = () => { const d = dayOf(Date.now()); return m.nextOpen && d > m.asOf && d < m.nextOpen ? 'shut' : session(Date.now(), rest); };
     const hold = mine.calc().hold.filter(h => /^\d/.test(h.id)), ids = [...new Set([...hold.map(h => h.id), ...lists.ids().filter(i => /^\d/.test(i))])].slice(0, 60), H = Object.fromEntries(hold.map(h => [h.id, h])), Q = {}; trail.set(ids);
-    box.innerHTML = `${head}<p class="row between" style="margin-top:6px"><span id="st" role="status"></span><span class="row" style="gap:8px"><button id="nt" hidden>允許跳出通知</button><button id="re" hidden>重新連線</button></span></p>
+    box.innerHTML = `${head}<p class="row between" style="margin-top:6px"><span id="st" role="status"></span><span class="row" style="gap:8px"><button id="ntf" hidden>允許跳出通知</button><button id="re" hidden>重新連線</button></span></p>
     <div class="card row lvi" id="ix" style="margin-top:10px"></div><div id="sum"></div>
     ${ids.length ? `<div class="head"><h2>持股和自選</h2>${wideBtn()}</div><div id="ql">${listTable({ first: r => nameCell(r, H[r.id] ? ' <span class="tag">持有</span>' : ''), cols: [['p', '現價', wait, null, 'a x'], ['chg', '今天', wait, null, 'b x'], ['room', '離停損', wait, null, 'c x'], ['pnl', '損益', r => H[r.id] ? '—' : '', null, 'c x'], ['at', '時間', wait, null, 'c x']], rows: ids.map(id => ({ id, name: by[id]?.name || id, w: by[id]?.w || '' })), href: r => go(r.id) })}</div>` : `<div class="card" style="margin-top:12px"><p>還沒有持股或自選股。先到<a href="#hold">我的持股</a>記一筆，或在個股頁按「加入自選」。</p></div>`}
     <div class="card" style="margin-top:12px"><h2 style="margin-top:0">碰到停損怎麼辦</h2><p>照計畫賣，不要攤平，也不要把停損價往下改。沒空看盤的話，很多券商 App 有「智慧單」（觸價單、停損單），先設好，到價會自動送出。沒有設的話，收盤後看到跌破，隔天一開盤就賣。</p><p style="margin-top:8px"><small>${cutText(LB)}股票一秒會跳好幾次，一直盯著看容易做錯決定，開盤後和收盤前各看一次就夠了。</small></p></div>
@@ -46,7 +46,7 @@ export default async function (box) {
       if (busy || Date.now() - last < 5e3) return; busy = true; try { await sweep(J.feed, ids, draw, { size: room, stop: () => dead || document.hidden && !hold.length }); } finally { busy = false; last = Date.now(); } clearTimeout(timer); if (!dead && ses() !== 'shut') timer = setTimeout(run, EVERY);
     }
     let stream = null; run();
-    const nt = $('#nt', box); if (globalThis.Notification?.permission === 'default') { nt.hidden = false; nt.onclick = async () => { const r = await Notification.requestPermission(); nt.hidden = true; toast(r === 'granted' ? '好，這一頁開著時碰到停損會跳通知' : '沒有允許通知，改成只在網頁裡提示'); }; }
+    const nt = $('#ntf', box); if (globalThis.Notification?.permission === 'default') { nt.hidden = false; nt.onclick = async () => { const r = await Notification.requestPermission(); nt.hidden = true; toast(r === 'granted' ? '好，這一頁開著時碰到停損會跳通知' : '沒有允許通知，改成只在網頁裡提示'); }; }
     $('#re', box).onclick = () => { J.feed.close(); J.feed.open(); }; $('#rm', box).onclick = () => { store.del('fg'); leave(); reset(); toast('已移除金鑰'); setup(); };
     const leave = () => { clearTimeout(timer); stream?.(); stopIx(); J.leave(); off = null; }; off = leave;
   }

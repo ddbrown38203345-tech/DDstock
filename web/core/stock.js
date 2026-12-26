@@ -145,7 +145,7 @@ export function analyze({ bars, inst = [], fund = {}, margin = null, index = nul
   }[state];
   let act = S[2], title = S[0], why = S[1]; if (act === 'buy' && level <= 1) { act = 'watch'; title = '個股條件可以，但大盤燈號不佳，先觀察'; }
   // 你的兩大條件是底線：沒通過就最多只給「觀察」，走勢再漂亮也一樣
-  const no = kind === 'stock' && !q.pass ? q.why : ''; if (no && act !== 'avoid') { act = 'watch'; title = `${no}，不符合你的條件`; why = `兩大條件是底線，沒通過就先不買；已經持有的照停損價執行。走勢方面：${S[0]}。`; }
+  const no = kind === 'stock' && !q.pass ? q.why : ''; if (no && act !== 'avoid') { act = 'watch'; title = `${no}，不符合你的條件`; why = '兩大條件是底線，沒通過就先不買，走勢再漂亮也一樣。已經持有的照停損價執行。'; }
   // 槓桿和反向 ETF：均線那套判斷不適用
   if (RISKY[kind]) { act = 'avoid'; [title, why] = RISKY[kind]; }
   // 交易所警示優先於技術面
