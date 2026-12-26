@@ -1,0 +1,68 @@
+# 開盤日的盤中檢查停損和到價，碰到就送到手機。沒有打開手機推播的，看一下就結束。不使用 AI。
+# 這是補強，不是即時通知：GitHub 的排程常常晚半小時以上才開始，沒有富果金鑰時報價也慢 20 分鐘。要一碰到就賣，請用券商的智慧單。
+name: 盤中檢查停損
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/watch.yml', 'lib/quotes.mjs']   # 改到抓報價的程式時，跑一次確認沒壞
+  schedule:
+    - cron: '47 0 * * 1-5'          # 台灣 08:47。GitHub 通常會晚，所以開盤前就先排
+    - cron: '7,27,47 1-4 * * 1-5'   # 台灣 09:07 到 12:47，每 20 分鐘
+    - cron: '7,27 5 * * 1-5'        # 台灣 13:07、13:27
+permissions:
+  contents: read
+concurrency:
+  group: watch-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # 沒有設定密碼（也就沒有打開推播）的，排程時間到了也不做事
+      - id: want
+        env:
+          PASS: ${{ secrets.SITE_PASSWORD }}
+          TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ -n "$PASS$TOPIC" ]; then echo "live=true" >> "$GITHUB_OUTPUT"; elif [ "$GITHUB_EVENT_NAME" != schedule ]; then echo "try=true" >> "$GITHUB_OUTPUT"; else echo '沒有設定手機推播'; fi
+      - if: steps.want.outputs.live || steps.want.outputs.try
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - if: steps.want.outputs.live || steps.want.outputs.try
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - if: steps.want.outputs.try
+        run: node scripts/notify.mjs --try
+        env:
+          FUGLE_KEY: ${{ secrets.FUGLE_KEY }}
+      # 手機送來的設定和股票對照表，在「更新看盤資料」存的快取裡。這裡只讀不存
+      - if: steps.want.outputs.live
+        uses: actions/cache/restore@v5
+        with:
+          path: cache
+          key: dd2-none
+          restore-keys: dd2-
+      # 今天已經通知過哪些，自己存一份
+      - if: steps.want.outputs.live
+        uses: actions/cache/restore@v5
+        with:
+          path: cache/live.json
+          key: live-none
+          restore-keys: live-
+      - id: check
+        if: steps.want.outputs.live
+        run: node scripts/notify.mjs --live
+        env:
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          DD_ALERTS: ${{ secrets.DD_ALERTS }}
+          FUGLE_KEY: ${{ secrets.FUGLE_KEY }}
+          SITE_URL: ${{ vars.SITE_URL }}
+      - if: steps.check.outputs.changed == 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: cache/live.json
+          key: live-${{ github.run_id }}-${{ github.run_attempt }}

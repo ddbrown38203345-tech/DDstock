@@ -1,13 +1,18 @@
 // 手機推播（選用）：資料更新並檢查合格後，把今日燈號、你的提醒和停損送到手機的 ntfy App。
 // 在自己網站的「設定」打開就好，不用另外設定密鑰：主題名稱和設定的加密，都用 SITE_PASSWORD 算出來。
-// 執行紀錄是公開的，所以只印則數，不印主題、股票和價位；快取裡存的也是加密後的內容。
+// 執行紀錄和快取別人都可能看得到，所以只印則數，不印主題、股票和價位；快取裡的設定是加密的，送過哪些提醒只留認不出來的編號。
 // 用法：node scripts/notify.mjs --pull   取回手機送來的設定（每次執行一開始）
 //       node scripts/notify.mjs          更新完成後送出推播
+//       node scripts/notify.mjs --live   盤中檢查停損和到價（watch.yml）
+//       node scripts/notify.mjs --try    試試看抓不抓得到盤中報價，不送推播
 //       node scripts/notify.mjs --fail   更新失敗時通知
 // 舊的做法仍然可以用：GitHub Secrets 的 NTFY_TOPIC（主題名稱）和 DD_ALERTS（提醒內容）
+import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { hit, say, now, refit, isPrice } from '../web/core/alarm.js';
+import { hit, say, now, refit, isPrice, touched } from '../web/core/alarm.js';
+import { clock, dayOf } from '../web/core/live.js';
+import { quotes } from '../lib/quotes.mjs';
 import { box, pack, readBox, tidy, topicOf, unpack } from '../web/core/push.js';
 import { keyOf, weak } from '../web/core/lock.js';
 import { saltOf } from './lock.mjs';
@@ -16,48 +21,78 @@ const n = (v, d = 0) => (+v).toLocaleString('en-US', { minimumFractionDigits: d,
 // 讀懂使用者貼進來的提醒；格式不對的略過
 export function parseAlerts(text) { try { const o = tidy(JSON.parse(text || '{}')); return { al: o.al, st: o.st, bad: false }; } catch { return { al: [], st: [], bad: true }; } }
 
-// 決定這次要送什麼。sent：上次送過的紀錄 { day, on: [還在發生的價位提醒] }
-export function decide({ market: m, rows, al = [], st = [], sent = {} }) {
+const tag = a => `${a.id}|${a.op}|${a.p}`, some = (l, f) => l.slice(0, 12).map(f).join('\n') + (l.length > 12 ? `\n還有 ${l.length - 12} 個，請打開網頁看` : ''), px = v => (+v).toLocaleString('en-US', { maximumFractionDigits: 2 });
+// 存進快取的編號：主題名稱只有自己知道，別人看到編號也推不回是哪一檔
+export const marker = topic => s => createHash('sha256').update(`${topic}|${s}`).digest('hex').slice(0, 16);
+
+// 收盤後要送什麼。sent：上次送過的紀錄 { day, on: [還在發生的價位提醒] }；live：盤中送過的 { day, k: [] }，同一天不再送一次
+export function decide({ market: m, rows, al = [], st = [], sent = {}, live = {}, mark = s => s }) {
   // 設定之後才分割或減資的，價位先換算成現在的股數
-  const by = Object.fromEntries(rows.map(r => [r.id, r])), fit = x => ({ ...x, p: refit(x.p, x.at, by[x.id]) }); al = al.map(a => isPrice(a) ? fit(a) : a); st = st.map(fit); const L = m.light, out = [], fresh = sent.day !== m.asOf, key = a => `${a.id}|${a.op}|${a.p}`, on = al.filter(a => hit(a, by[a.id]));
+  const by = Object.fromEntries(rows.map(r => [r.id, r])), fit = x => ({ ...x, p: refit(x.p, x.at, by[x.id]) }); al = al.map(a => isPrice(a) ? fit(a) : a); st = st.map(fit); const L = m.light, out = [], fresh = sent.day !== m.asOf, key = a => mark(tag(a)), on = al.filter(a => hit(a, by[a.id])), told = live.day === m.asOf ? live.k || [] : [];
   if (fresh) { const risks = m.signals.filter(s => s.side === 'risk' && s.on); out.push({ pri: L.since === 1 || L.level === 0 && L.since <= 1 ? 4 : 3, text: `${L.since === 1 ? '燈號改變，現在是' : ''}${L.name}（${n(L.score)} 分）：股票最多放資金的 ${L.max}%\n${md(m.asOf)} 加權 ${n(m.index.close, 2)}（${m.index.chg > 0 ? '+' : ''}${n(m.index.chg, 2)}%）\n${risks.length ? `亮了 ${risks.length} 個下跌徵兆：${risks.slice(0, 5).map(s => s.name).join('、')}` : '沒有下跌徵兆'}` }); }
   // 價位與均線：剛發生才送；漲跌幅和爆量：每天算一次；停損：還沒處理就每天提醒
-  const once = a => ['up', 'dn', 'ma'].includes(a.op), hits = on.filter(a => once(a) ? !(sent.on || []).includes(key(a)) : fresh); if (hits.length) out.push({ pri: 4, text: `你的提醒\n${hits.slice(0, 12).map(a => `${by[a.id].name}：${now(a, by[a.id])}，達到「${say(a)}」`).join('\n')}${hits.length > 12 ? `\n還有 ${hits.length - 12} 個，請打開網頁看` : ''}` });
-  const cut = fresh ? st.filter(s => by[s.id]?.c != null && by[s.id].c <= s.p) : []; if (cut.length) out.push({ pri: 5, text: `跌破停損，下次開盤就照計畫賣出\n${cut.slice(0, 12).map(s => `${by[s.id].name}：收盤 ${n(by[s.id].c, 2)}，你設的停損是 ${n(s.p, 2)}`).join('\n')}` });
+  const once = a => ['up', 'dn', 'ma'].includes(a.op), hits = on.filter(a => !told.includes(key(a)) && (once(a) ? !(sent.on || []).includes(key(a)) : fresh)); if (hits.length) out.push({ pri: 4, text: `你的提醒\n${some(hits, a => `${by[a.id].name}：${now(a, by[a.id])}，達到「${say(a)}」`)}` });
+  const cut = fresh ? st.filter(s => by[s.id]?.c != null && by[s.id].c <= s.p) : []; if (cut.length) out.push({ pri: 5, text: `跌破停損，下次開盤就照計畫賣出\n${some(cut, s => `${by[s.id].name}：收盤 ${px(by[s.id].c)}，你設的停損是 ${px(s.p)}`)}` });
   return { out, sent: { day: m.asOf, on: on.filter(once).map(key) } };
+}
+
+// 盤中要送什麼。q：報價；rows：上次更新時存的對照表 { 代號: [名稱, 是不是上櫃, 收盤, 分割紀錄, 下次除權息] }。
+// 停損碰到就說，一天一次；到價只在剛碰到時說，昨天收盤就已經到的不算
+export function watch({ q, rows = {}, al = [], st = [], sent = {}, live = {}, day, mark = s => s }) {
+  const k = live.day === day ? [...live.k || []] : [], was = new Set([...k, ...(sent.on || [])]), name = id => rows[id]?.[0] || id, ex = id => rows[id]?.[4]?.[0] === day ? rows[id][4] : null, fit = x => ['pu', 'pd'].includes(x.op) ? x : { ...x, p: refit(x.p, x.at, { c: rows[x.id]?.[2], sp: rows[x.id]?.[3] }, day) };
+  // 一天最多漲跌一成，和昨天差到三成就是分割或減資：停損還是舊股數的價位，等收盤更新後換算，現在不判斷
+  const odd = Object.keys(q).filter(id => rows[id]?.[2] > 0 && Math.abs(Math.log(q[id].c / rows[id][2])) > 0.26);
+  // 除權息當天，漲跌幅要用除權息後的參考價算（富果給的已經是參考價）
+  const Q = Object.fromEntries(Object.entries(q).filter(([id]) => !odd.includes(id)).map(([id, x]) => { const e = ex(id); return [id, e && x.late && x.pv ? { ...x, pv: (x.pv - (e[1] || 0)) / (1 + (e[2] > 5 ? e[2] / 1000 : e[2] || 0)) } : x]; }));
+  const pick = (l, op) => l.map(x => ({ ...fit(x), op: op || x.op })).map(a => ({ ...a, v: touched(a, Q[a.id], day), t: mark(op ? `${a.id}|st|${a.p}` : tag(a)) })).filter(a => a.v != null && !was.has(a.t) && k.push(a.t));
+  const at = a => `${name(a.id)}：${a.v === Q[a.id].c ? '' : `${['up', 'pu'].includes(a.op) ? '最高' : '最低'} ${px(a.v)}，`}現在 ${px(Q[a.id].c)}`, tail = a => ex(a.id) && ['dn', 'pd'].includes(a.op) ? '（今天除權息，股價本來就會往下調）' : '', T = Math.max(0, ...Object.values(q).map(x => x.at || 0)), late = Object.values(q).some(x => x.late), foot = `\n${T ? `${clock(T).slice(0, 5)} 的報價${late ? '，慢約 20 分鐘' : ''}。` : ''}下單前先看券商的即時價`;
+  const cut = pick(st, 'dn'), hits = pick(al), wait = odd.filter(id => !was.has(mark(`${id}|odd|${day}`)) && k.push(mark(`${id}|odd|${day}`))), out = [];
+  if (cut.length) out.push({ pri: 5, text: `盤中碰到停損，照計畫賣出\n${some(cut, a => `${at(a)}，你設的停損是 ${px(a.p)}${tail(a)}`)}${foot}` });
+  if (hits.length) out.push({ pri: 4, text: `盤中到價\n${some(hits, a => `${at(a)}，達到「${say(a)}」${tail(a)}`)}${foot}` });
+  if (wait.length) out.push({ pri: 3, text: `${wait.map(name).join('、')}今天的價格和昨天差很多，可能是分割或減資。停損和提醒先不判斷，等收盤更新後會自動換算。` });
+  return { out, live: { day, k } };
 }
 
 export async function send(list, { topic, base = 'https://ntfy.sh', click = '', get = fetch }) {
   let ok = 0; for (const x of list) { const r = await get(`${base}/${topic}`, { method: 'POST', body: x.text, headers: { 'X-Title': 'DDstock', 'X-Priority': String(x.pri), ...(click ? { 'X-Click': click } : {}) }, signal: AbortSignal.timeout(20000) }); if (r.ok) ok++; else throw new Error(`ntfy 回應 ${r.status}`); } return ok;
 }
 // 去信箱看有沒有新的設定。old：快取裡那一份（加密的文字）。回傳 { text 要存的, data 內容, fresh 是不是新的, hello 是不是剛打開 }
-export async function pull({ key, topic, base = 'https://ntfy.sh', old = '', get = fetch }) {
+export async function pull({ key, topic, base = 'https://ntfy.sh', old = '', ack = true, get = fetch }) {
   const o = old ? await unpack(key, old) : null, was = o ? tidy(o) : null, r = await get(`${base}/${box(topic)}/json?poll=1&since=12h`, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(`ntfy 回應 ${r.status}`);
   const { cfg } = await readBox(key, await r.text()); if (!cfg || was && cfg.u <= was.u) return { text: was ? old : '', data: was, fresh: false, hello: false };
   // 回條：手機上的「設定」就看得到 GitHub 收到了
-  await get(`${base}/${box(topic)}`, { method: 'POST', body: await pack(key, { ack: cfg.u, at: Date.now() }), headers: { 'X-Priority': '1' }, signal: AbortSignal.timeout(20000) });
+  if (ack) await get(`${base}/${box(topic)}`, { method: 'POST', body: await pack(key, { ack: cfg.u, at: Date.now() }), headers: { 'X-Priority': '1' }, signal: AbortSignal.timeout(20000) });
   return { text: cfg.text, data: cfg.data, fresh: true, hello: cfg.data.on && !was?.on };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const env = process.env, has = a => process.argv.includes(a), base = env.NTFY_URL || 'https://ntfy.sh', data = env.OUT_DIR || 'web/data', cache = env.CACHE_DIR || 'cache', read = (f, d) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return d; } }, FILE = `${cache}/push.json`, repo = env.GITHUB_REPOSITORY || '';
+  const env = process.env, has = a => process.argv.includes(a), base = env.NTFY_URL || 'https://ntfy.sh', data = env.OUT_DIR || 'web/data', cache = env.CACHE_DIR || 'cache', read = (f, d) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return d; } }, save = (f, o) => { mkdirSync(cache, { recursive: true }); writeFileSync(`${cache}/${f}.json`, JSON.stringify(o)); }, tell = s => { if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `${s}\n`); }, FILE = `${cache}/push.json`, repo = env.GITHUB_REPOSITORY || '';
   const click = env.SITE_URL || (repo.includes('/') ? `https://${repo.split('/')[0].toLowerCase()}.github.io/${repo.split('/')[1]}/` : ''), pass = env.SITE_PASSWORD || '';
   try {
     let topic = env.NTFY_TOPIC || '', key = null, cfg = null; if (topic && !/^[\w-]{10,64}$/.test(topic)) { console.log('::warning::NTFY_TOPIC 要用 10 到 64 個英文、數字、底線或減號，而且別人猜不到'); topic = ''; }
     if (pass && !weak(pass)) { key = await keyOf(pass, saltOf(repo || undefined)); const o = await unpack(key, read(FILE, {}).t || ''); cfg = o ? tidy(o) : null; }
-    if (has('--pull')) {
+    if (has('--try')) { const q = await quotes(['2330', '0050', '6488'], { otc: { 6488: true }, day: env.TRY_DAY || dayOf(Date.now()), key: env.FUGLE_KEY }); console.log(`抓到 ${Object.keys(q).length} 檔今天的盤中報價${Object.keys(q).length ? '' : '（還沒開盤或今天休市）'}`); }
+    else if (has('--pull')) {
       if (!key) console.log('沒有設定 SITE_PASSWORD，略過手機推播的設定'); else {
         const own = await topicOf(key), r = await pull({ key, topic: own, base, old: read(FILE, {}).t || '' }); cfg = r.data;
-        if (r.fresh) { mkdirSync(cache, { recursive: true }); writeFileSync(FILE, JSON.stringify({ t: r.text })); if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, 'changed=true\n'); }
-        if (r.hello) await send([{ pri: 3, text: '推播接好了。之後每次資料更新，會送今天的燈號、你的提醒和跌破停損的持股。改了提醒或停損，會自動跟上。' }], { topic: own, base, click });
+        if (r.fresh) { save('push', { t: r.text }); tell('changed=true'); }
+        if (r.hello) await send([{ pri: 3, text: '推播接好了。之後每次資料更新，會送今天的燈號、你的提醒和跌破停損的持股；開盤日盤中也會定時檢查停損和到價。改了提醒或停損，會自動跟上。' }], { topic: own, base, click });
         // 自選和持股給補歷史的程式優先補。這份沒有加密，所以放在快取以外的地方，執行完就不見了
         if (env.FIRST_FILE) writeFileSync(env.FIRST_FILE, JSON.stringify(cfg?.on ? cfg.w : [])); console.log(r.fresh ? '收到新的推播設定' : cfg?.on ? '推播設定沒有改變' : '沒有打開手機推播');
       }
     } else {
-      if (!topic && cfg?.on) topic = await topicOf(key);
+      // 盤中：先看手機有沒有剛改過設定。這裡只讀不存，也不回條，留給下一次更新處理；連不上就用上次的
+      if (has('--live') && key) cfg = (await pull({ key, topic: await topicOf(key), base, old: read(FILE, {}).t || '', ack: false }).catch(() => ({ data: cfg }))).data;
+      if (!topic && cfg?.on) topic = await topicOf(key); const a = parseAlerts(env.DD_ALERTS), mix = { al: [...(cfg?.al || []), ...a.al], st: [...(cfg?.st || []), ...a.st], sent: read(`${cache}/notify.json`, {}), live: read(`${cache}/live.json`, {}), mark: marker(topic) }; if (a.bad) console.log('::warning::DD_ALERTS 的內容不完整，請重新貼一次');
       if (!topic) console.log('沒有打開手機推播');
       else if (has('--fail')) { await send([{ pri: 4, text: '這次資料更新失敗，網站維持前一次的內容。請到 GitHub 的 Actions 看原因。' }], { topic, base, click: env.RUN_URL || '' }); console.log('已送出失敗通知'); }
-      else { const S = read(`${data}/stocks.json`), U = read(`${data}/us.json`, { rows: [] }), rows = [...S.rows.map(r => Object.fromEntries(S.cols.map((c, i) => [c, r[i]]))), ...U.rows], a = parseAlerts(env.DD_ALERTS), mix = { al: [...(cfg?.al || []), ...a.al], st: [...(cfg?.st || []), ...a.st] }, r = decide({ market: read(`${data}/market.json`), rows, ...mix, sent: read(`${cache}/notify.json`, {}) }); if (a.bad) console.log('::warning::DD_ALERTS 的內容不完整，請重新貼一次'); console.log(`已送出 ${await send(r.out, { topic, base, click })} 則推播`); mkdirSync(cache, { recursive: true }); writeFileSync(`${cache}/notify.json`, JSON.stringify(r.sent)); }
+      else if (has('--live')) {
+        const day = dayOf(Date.now()), { rows = {} } = read(`${cache}/px.json`, {}), ids = [...new Set([...mix.st, ...mix.al.filter(x => ['up', 'dn', 'pu', 'pd'].includes(x.op))].map(x => x.id))].filter(id => /^\d/.test(id)), q = ids.length ? await quotes(ids, { otc: Object.fromEntries(Object.entries(rows).map(([id, r]) => [id, !!r[1]])), day, key: env.FUGLE_KEY }) : {};
+        const r = watch({ q, rows, ...mix, day }), c = await send(r.out, { topic, base, click }); if (c) { save('live', r.live); tell('changed=true'); } console.log(!ids.length ? '沒有設停損或到價提醒' : Object.keys(q).length ? `盤中檢查完成，送出 ${c} 則` : '今天還沒有報價（還沒開盤或今天休市）');
+      }
+      else { const S = read(`${data}/stocks.json`), U = read(`${data}/us.json`, { rows: [] }), rows = [...S.rows.map(r => Object.fromEntries(S.cols.map((c, i) => [c, r[i]]))), ...U.rows], r = decide({ market: read(`${data}/market.json`), rows, ...mix }); console.log(`已送出 ${await send(r.out, { topic, base, click })} 則推播`); save('notify', r.sent);
+        // 給盤中檢查用的對照表：名稱、市場、收盤、分割、除權息
+        save('px', { day: S.asOf, rows: Object.fromEntries(rows.filter(r => /^\d/.test(r.id)).map(r => [r.id, [r.name, r.mk === '上櫃' ? 1 : 0, r.c, r.sp || null, r.ex || null]])) }); }
     }
   } catch (e) { console.log(`::warning::手機推播沒有送出：${e.message}`); } // 推播失敗不影響網站更新
 }

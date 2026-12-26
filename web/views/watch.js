@@ -23,7 +23,7 @@ export default async function (box, _, sub) {
   <div class="chips slide" id="gs" style="margin-top:14px"></div>
   <form class="row addf" id="add">${stockField('ai', '加入股票')}<button class="main">加入</button></form>
   <div class="row" id="gt" style="margin:12px 0;gap:8px"></div><div id="out"></div>
-  <section id="alh"><h2>提醒</h2><p class="mute">每天收盤資料更新後檢查，打開網頁就會看到。想收到手機通知，到<a href="#set">設定</a>打開推播。</p><form class="row addf" id="alf">${stockField('ax', '要提醒哪一檔')}<button>設提醒</button></form><div id="al" style="margin-top:12px"></div></section>${easyNote('綜合分數、風險、本益比、法人買賣這些欄位')}`;
+  <section id="alh"><h2>提醒</h2><p class="mute">每天收盤資料更新後檢查，打開網頁就會看到。想收到手機通知，到<a href="#set">設定</a>打開推播，價位和漲跌幅盤中也會檢查。</p><form class="row addf" id="alf">${stockField('ax', '要提醒哪一檔')}<button>設提醒</button></form><div id="al" style="margin-top:12px"></div></section>${easyNote('綜合分數、風險、本益比、法人買賣這些欄位')}`;
 
   const cur = () => { const W = lists.all(); return [W, W.g[W.cur] || W.g[0]]; }, keep = W => lists.save(W) || toast('瀏覽器不允許儲存，重新整理後會消失'), name = id => by[id]?.name || id;
   // 會少掉東西的動作都可以復原

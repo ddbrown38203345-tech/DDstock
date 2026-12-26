@@ -11,7 +11,7 @@ export const topic = () => topicOf(siteKey());
 
 // 要盯的內容：自己設的提醒、持股的停損和目標；自選和持股另外讓 GitHub 優先補歷史
 export function what() {
-  const hold = mine.calc().hold, M = hold.map(h => [h.id, mine.memo(h.id)]), al = alarms.all().map(({ id, op, p, at }) => ({ id, op, p, at })), key = a => `${a.id}|${a.op}|${a.p}`, has = new Set(al.map(key));
+  const hold = mine.calc().hold, M = hold.map(h => [h.id, mine.memo(h.id)]), al = alarms.all().map(({ id, op, p, at, s }) => ({ id, op, p, at, ...(s > at ? { s } : {}) })), key = a => `${a.id}|${a.op}|${a.p}`, has = new Set(al.map(key));
   for (const [id, m] of M) if (m.target) { const a = { id, op: 'up', p: m.target, at: day(m.u) }; if (!has.has(key(a))) al.push(a); }
   return { al, st: M.filter(([, m]) => m.stop).map(([id, m]) => ({ id, p: m.stop, at: day(m.u) })), w: [...new Set([...hold.map(h => h.id), ...lists.ids()])].filter(id => /^\d/.test(id)) };
 }

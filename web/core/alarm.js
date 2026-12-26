@@ -1,5 +1,5 @@
 // 提醒的判斷與說法。網頁和每天自動推播的程式共用，所以是純函式。
-// 提醒：{ id 代號, op 種類, p 數值, at 設定日 }；r 是總表的一列（c 收盤、chg 漲跌 %、vr 量比、d20 d60 d240 離均線 %）
+// 提醒：{ id 代號, op 種類, p 數值, at 設定時看到的是哪一天的收盤, s 設定當天（比 at 晚才記） }；r 是總表的一列（c 收盤、chg 漲跌 %、vr 量比、d20 d60 d240 離均線 %）
 const MA = { 20: '月線', 60: '季線', 240: '年線' }, n = v => (+v).toLocaleString('en-US', { maximumFractionDigits: 2 });
 export const OPS = {
   up: { name: '股價漲到', unit: '元', hit: (r, p) => r.c != null && r.c >= p, say: p => `漲到 ${n(p)}`, now: r => `收盤 ${n(r.c)}` },
@@ -24,6 +24,12 @@ export function refitMemo(m, r, today = new Date(Date.now() + 288e5).toISOString
   return stop === m.stop && target === m.target ? m : { ...m, stop, target, u: Date.parse(r.sp.filter(e => e[0] <= today).at(-1)[0] + 'T00:00:00+08:00') };
 }
 export const isPrice = a => a.op === 'up' || a.op === 'dn';
+// 盤中有沒有碰到。q：{ c 現價, h 今天最高, l 今天最低, pv 參考價 }。今天碰過就算，回傳碰到的那個價格；今天才設的只看現在，不算設定之前的高低點。
+// 均線和爆量要等收盤才算得準，盤中不判斷
+export function touched(a, q, today) {
+  if (!['up', 'dn', 'pu', 'pd'].includes(a.op) || !(q?.c > 0)) return null; const up = a.op === 'up' || a.op === 'pu', v = (a.s || a.at) === today ? q.c : up ? Math.max(q.h ?? q.c, q.c) : Math.min(q.l ?? q.c, q.c);
+  return OPS[a.op].hit({ c: v, chg: q.pv > 0 ? Math.round((v / q.pv - 1) * 1e4) / 100 : null }, a.p) ? v : null;
+}
 // 還差多少（只有價位型算得出來）
 export const gap = (a, r) => ['up', 'dn'].includes(a.op) && r?.c ? `還差 ${Math.abs((a.p / r.c - 1) * 100).toFixed(1)}%` : '還沒發生';
-export const clean = (a, ID, day) => ID.test(a?.id || '') && Object.hasOwn(OPS, a.op) && Number.isFinite(+a.p) && +a.p > 0 && (a.op !== 'ma' || MA[+a.p]) ? { id: a.id, op: a.op, p: +a.p, at: day(a.at) ? a.at : '' } : null;
+export const clean = (a, ID, day) => ID.test(a?.id || '') && Object.hasOwn(OPS, a.op) && Number.isFinite(+a.p) && +a.p > 0 && (a.op !== 'ma' || MA[+a.p]) ? { id: a.id, op: a.op, p: +a.p, at: day(a.at) ? a.at : '', ...(day(a.s) && day(a.at) && a.s > a.at ? { s: a.s } : {}) } : null;

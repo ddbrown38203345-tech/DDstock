@@ -88,7 +88,7 @@ export const lists = {
   toggle(id) { const v = this.all(); if (this.has(id)) { for (const g of v.g) g.ids = g.ids.filter(x => x !== id); } else v.g[v.cur]?.ids.push(id); this.save(v); return this.has(id); },
 };
 // 提醒：{ id, op, p, at }，種類見 core/alarm.js。資料一天更新幾次，所以是打開網頁時用收盤資料檢查
-export const alarms = { all: () => store.get('al', []), add(a) { return store.set('al', [...this.all().filter(x => !(x.id === a.id && x.op === a.op && x.p === a.p)), a].slice(-100)); }, del(i) { return store.set('al', this.all().filter((_, k) => k !== i)); }, hit: A.hit, say: A.say, now: A.now, gap: A.gap, OPS: A.OPS };
+export const alarms = { all: () => store.get('al', []), add(a) { const s = twDay(); return store.set('al', [...this.all().filter(x => !(x.id === a.id && x.op === a.op && x.p === a.p)), s > a.at ? { ...a, s } : a].slice(-100)); }, del(i) { return store.set('al', this.all().filter((_, k) => k !== i)); }, hit: A.hit, say: A.say, now: A.now, gap: A.gap, OPS: A.OPS };
 // 分割或減資之前設的停損、目標與提醒價位，換算成現在的股數。by：{ 代號: { name, sp, c } }
 export function refit(by) {
   const hit = new Set(), al = alarms.all().map(a => { const p = A.isPrice(a) ? A.refit(a.p, a.at, by[a.id]) : a.p; if (p === a.p) return a; hit.add(a.id); return { ...a, p, at: by[a.id].sp.at(-1)[0] }; }), memo = store.get('memo', {});

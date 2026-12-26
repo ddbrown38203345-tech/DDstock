@@ -25,10 +25,12 @@ export default function (box) {
   async function pushCard() {
     const el = $('#ps', box); if (!LOCKED) { el.innerHTML = '<p>手機推播要在你自己的網站上打開：先在 GitHub 設好網站密碼（SITE_PASSWORD），等第一次發布完成，再用手機打開那個網站的這一頁。</p><small>現在看的是自己電腦上的版本，沒有固定在跑的主機，所以不能推播。</small>'; return; }
     const T = await push.topic(), W = push.what(), on = push.isOn(); if (dead) return;
-    el.innerHTML = `<p>每次資料更新後，把今天的燈號、你的提醒和跌破停損的持股送到手機。免費，設定一次就好，之後改提醒或停損會自動跟上。</p>
+    el.innerHTML = `<p>把今天的燈號、你的提醒和碰到停損的持股送到手機。免費，設定一次就好，之後改提醒或停損會自動跟上。</p>
     <ol class="steps"><li><b>手機安裝 ntfy。</b>在 App Store 或 Google Play 搜尋「ntfy」，按加號，訂閱下面這個主題。<span class="row" style="margin-top:8px;gap:8px"><code>${T}</code><button data-p="cp">複製主題名稱</button></span></li><li><b>按「打開推播」。</b>手機馬上會收到一則測試訊息。</li></ol>
     <p class="row" style="gap:8px;margin-top:12px">${on ? '<button data-p="hi">傳一則測試</button><button data-p="off">關閉推播</button>' : '<button class="main" data-p="on">打開推播</button>'}</p><p id="pn" role="status" style="margin-top:10px">${on ? `已打開，會一起盯 ${W.al.length} 個提醒和目標價、${W.st.length} 檔停損。` : ''}</p>
-    <small>推播在台灣時間約 17:43、21:23 和早上 6:47 的更新之後送出，不是盤中即時通知。盤中想盯停損，用<a href="#live">盤中看盤</a>。推播內容會經過 ntfy.sh 的伺服器；你的設定是加密後才送出去的。主題名稱就像密碼，不要告訴別人。</small>`;
+    <h3 style="margin:18px 0 6px">什麼時候會通知</h3><ul class="brief"><li><b>開盤日的盤中：</b>大約每 20 分鐘檢查一次，碰到停損、目標價或漲跌幅提醒就通知，同一件事一天只說一次。</li><li><b>收盤資料更新後（傍晚）：</b>今天的燈號、所有提醒，還有收盤跌破停損的持股。美股的提醒在隔天早上。</li></ul>
+    <p class="mute" style="margin-top:8px">盤中的不是即時通知：報價慢 20 分鐘，GitHub 也常常晚半小時以上才開始檢查。想要一碰到就賣，請用券商 App 的「智慧單」；想自己盯著看，用<a href="#live">盤中看盤</a>。</p>
+    <small>推播內容會經過 ntfy.sh 的伺服器；你的設定是加密後才送出去的。主題名稱就像密碼，不要告訴別人。</small>`;
     el.onclick = async e => { const b = e.target.closest('[data-p]'); if (!b) return; const k = b.dataset.p; if (k === 'cp') return copy(T, '已複製主題名稱'); b.disabled = true; try { if (k !== 'hi') await push.turn(k === 'on'); if (k !== 'off') await push.hello(); toast({ on: '推播已打開，看看手機有沒有收到測試訊息', off: '推播已關閉', hi: '已送出測試訊息，看看手機' }[k]); } catch (x) { toast(x.message); } if (!dead) { b.disabled = false; if (k !== 'hi') pushCard(); } };
     if (on) push.heard().then(p => { const e = $('#pn', el); if (dead || !e || !p.u) return; e.insertAdjacentHTML('beforeend', `<br><small>${p.ack >= p.u ? `GitHub 已經收到最新的設定（${clock(p.got)}）。` : `最新的設定在 ${clock(p.u)} 送出，GitHub 下一次執行時會收到，最慢大約三小時。`}</small>`); }).catch(() => {});
   }

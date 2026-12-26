@@ -61,7 +61,13 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
       # 不合格就在這裡停下來，網站維持前一次的內容
       - run: npm run verify
-      # 選用：打開手機推播的才會送
+      # 選用：打開手機推播的才會送。盤中檢查（watch.yml）已經通知過的到價，收盤後不再送一次
+      - if: github.ref == 'refs/heads/main' && env.NEWS != 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: cache/live.json
+          key: live-none
+          restore-keys: live-
       - if: github.ref == 'refs/heads/main' && env.NEWS != 'true'
         run: node scripts/notify.mjs
         env:
