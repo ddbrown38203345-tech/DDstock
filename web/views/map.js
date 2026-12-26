@@ -6,7 +6,7 @@ import { subnav } from './parts.js';
 const K = [['ind', '依產業'], ['th', '依族群'], ['stk', '依個股']];
 export default async function (box) {
   const [m, t, S] = await Promise.all([load('market'), load('themes'), load('stocks')]), hint = { us: '綠色上漲、紅色下跌', cb: '橘色上漲、藍色下跌' }[settings().color] || '紅色上漲、綠色下跌', by = Object.fromEntries(S.rows.map(r => [r.id, r])), touch = matchMedia('(hover:none)').matches || innerWidth <= 760; let now = store.get('map', 'ind'); if (!K.some(k => k[0] === now)) now = 'ind';
-  box.innerHTML = `${subnav('flow', 'map')}<h1>資金地圖</h1><p class="mute">${md(m.asOf)} 收盤。格子越大成交越多，${hint}，顏色越深漲跌越多。</p><div class="chips" style="margin:12px 0">${K.map(([k, v]) => `<button data-m="${k}" aria-pressed="${k === now}">${v}</button>`).join('')}</div><div id="tree" class="tree tall"></div><div id="card" aria-live="polite"></div><div id="rest"></div><small id="mnote"></small>`;
+  box.innerHTML = `${subnav('market', 'map')}<h1>資金地圖</h1><p class="mute">${md(m.asOf)} 收盤。格子越大成交越多，${hint}，顏色越深漲跌越多。</p><div class="chips" style="margin:12px 0">${K.map(([k, v]) => `<button data-m="${k}" aria-pressed="${k === now}">${v}</button>`).join('')}</div><div id="tree" class="tree tall"></div><div id="card" aria-live="polite"></div><div id="rest"></div><small id="mnote"></small>`;
   const share = v => `占全市場 ${n(v / S.rows.reduce((s, r) => s + (r.ind === 'ETF' ? 0 : r.amt || 0), 0) * 100, 1)}%`;
   // 每一格：名稱、成交金額、漲跌、要去哪、幾個重點
   const items = {

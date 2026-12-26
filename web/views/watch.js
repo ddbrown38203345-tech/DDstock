@@ -4,29 +4,21 @@ import { mini } from '../charts.js';
 import { adjust, resample } from '../core/kbars.js';
 import { mine } from '../book.js';
 import { stockField, bindStock, stockOf } from '../lookup.js';
-import { listTable, nameCell, sortRows, wideBtn, easyNote } from './parts.js';
+import { listTable, nameCell, sortRows, wideBtn, easyNote, subnav, sorter } from './parts.js';
 import { bellForm } from './forms.js';
 
 const COLS = [['c', '收盤', r => px(r.c), null, 'a'], ['chg', '漲跌', r => delta(r.chg), null, 'b'], ['act', '燈號', r => act(r.act), r => RANK[r.act], 'c'], ['cv', '籌碼', r => chipWord(r.cv), null, 'c'], ['score', '綜合', r => n(r.score), null, 'pro'], ['risk', '風險', r => n(r.risk), null, 'pro'], ['r20', '近 20 日', r => delta(r.r20, 1), null, 'pro'], ['f5', '外資 5 日（億）', r => money(r.f5), null, 'pro m'], ['t5', '投信 5 日（億）', r => money(r.t5), null, 'pro m'], ['pe', '本益比', r => n(r.pe, 1), null, 'pro m']];
-
-// 按住把手上下拉就換位置；用鍵盤時按上下鍵。done 拿到新的順序
-function sorter(ul, done) {
-  let li = null; const mid = x => { const r = x.getBoundingClientRect(); return r.top + r.height / 2; }, save = () => done([...ul.children].map(x => x.dataset.id));
-  const move = e => { const p = li.previousElementSibling, q = li.nextElementSibling; if (p && e.clientY < mid(p)) ul.insertBefore(li, p); else if (q && e.clientY > mid(q)) ul.insertBefore(q, li); }, end = () => { li.classList.remove('on'); li = null; for (const [k, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) removeEventListener(k, f); save(); };
-  ul.addEventListener('pointerdown', e => { const g = e.target.closest('[data-grip]'); if (!g || li) return; e.preventDefault(); li = g.closest('li'); li.classList.add('on'); addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end); });
-  ul.addEventListener('keydown', e => { const g = e.target.closest('[data-grip]'), x = g?.closest('li'), up = e.key === 'ArrowUp'; if (!x || !up && e.key !== 'ArrowDown') return; e.preventDefault(); const y = up ? x.previousElementSibling : x.nextElementSibling; if (!y) return; if (up) ul.insertBefore(x, y); else ul.insertBefore(y, x); g.focus(); save(); });
-}
 
 const US_COLS = COLS.filter(c => !['cv', 'score', 'f5', 't5', 'pe'].includes(c[0])); // 美股沒有籌碼和本益比
 const isUS = id => !/^\d/.test(id), MK = [['tw', '台股'], ['us', '美股']];
 
 export default async function (box, _, sub) {
   const [by, m] = await Promise.all([all(), load('market')]), st = { view: 'list', unit: 'D', sort: '', dir: -1, mk: 'tw', ...store.get('watch', {}) }, held = new Set(mine.calc().hold.map(h => h.id)); let io = null, editing = false;
-  box.innerHTML = `<div class="row between"><h1>自選股</h1><span id="ms"></span></div>
+  box.innerHTML = `${subnav('watch', 'watch')}<div class="row between"><h1>自選股</h1><span id="ms"></span></div>
   <div class="chips slide" id="gs" style="margin-top:14px"></div>
   <form class="row addf" id="add">${stockField('ai', '加入股票')}<button class="main">加入</button></form>
   <div class="row" id="gt" style="margin:12px 0;gap:8px"></div><div id="out"></div>
-  <section id="alh"><h2>提醒</h2><p class="mute">每天收盤資料更新後檢查，打開網頁就會看到。想收到手機通知，到<a href="#set">設定</a>打開推播，價位和漲跌幅盤中也會檢查。</p><form class="row addf" id="alf">${stockField('ax', '要提醒哪一檔')}<button>設提醒</button></form><div id="al" style="margin-top:12px"></div></section>${easyNote('綜合分數、風險、本益比、法人買賣這些欄位')}`;
+  <section id="alh"><h2>提醒</h2><p class="mute">每天收盤資料更新後檢查，打開網頁就會看到。想收到手機通知，到<a href="#set/push">設定</a>打開推播，價位和漲跌幅盤中也會檢查。</p><form class="row addf" id="alf">${stockField('ax', '要提醒哪一檔')}<button>設提醒</button></form><div id="al" style="margin-top:12px"></div></section>${easyNote('綜合分數、風險、本益比、法人買賣這些欄位')}`;
 
   // 一個群組裡可以兩種都有，但一次只看一種；只有其中一種的時候就直接看那一種
   const side = g => { const has = MK.filter(([k]) => g.ids.some(id => isUS(id) === (k === 'us'))).map(x => x[0]); return has.length === 1 ? has[0] : st.mk; }, only = (g, k = side(g)) => g.ids.filter(id => isUS(id) === (k === 'us'));

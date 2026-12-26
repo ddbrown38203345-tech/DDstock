@@ -1,5 +1,5 @@
 // 共用：格式化、資料讀取、本機儲存、自選清單
-export const VERSION = '1.7.0';
+export const VERSION = '1.8.0';
 import { unpack, alignChip } from './core/kbars.js';
 import { GUEST, LOCKED, open } from './lock.js';
 import { ID } from './core/backup.js';
@@ -82,6 +82,10 @@ export const store = {
 };
 export const settings = () => ({ color: 'tw', fm: true, mode: 'pro', theme: 'dark', size: 'm', ...store.get('set', {}), ...(GUEST && { fm: false } /* 真的查詢結果不和示意資料混在一起 */) });
 // 顏色、深淺、字級、簡易或專業都是換 <html> 上的標記，規則在 look.js
+// 使用者自己的金額：包這一層，選「遮起來」時會變成色塊
+export const amt = h => `<span class="amt">${h}</span>`;
+// 已經做過 esc 的句子：把「多少元」包起來，遮金額時才蓋得住。不可以用在有屬性的標籤裡
+export const veil = t => t.replace(/\d[\d,]*(?:\.\d+)?(?=(?: ?萬)? ?元)/g, m => amt(m));
 export const applySettings = () => self.ddLook?.(settings());
 
 // 自選分成幾個群組。舊版只有一個清單，第一次讀取時自動搬過來

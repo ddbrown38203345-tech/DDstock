@@ -111,3 +111,8 @@ test('同一天配息又配股：來源把現金除了倍數的乘回公告金�
   const cash = (amount, a, z, meta) => yh([100, 100, 95, 95, 95], { splits: [[2, a, z]], divs: [[2, amount]], ...(meta ? { meta } : {}) }).div[0][1];
   assert.equal(cash(1.165049, 1.03, 1), 1.2); assert.equal(cash(1.363636, 2.2, 1), 3); assert.equal(cash(2.5, 1.2, 1), 2.5); assert.equal(cash(5.9904, 1.05, 1), 5.9904, '乘回去是 6.29，不夠整齊就照來源'); assert.equal(cash(1.165049, 1.03, 1, { currency: 'USD' }), 1.165);
 });
+test('公司基本資料：全名、成立日、官網；網址看不懂的不放', () => {
+  const [a, b] = P.parseList([{ 公司代號: '7861', 公司簡稱: '貝爾威勒', 公司名稱: '貝爾威勒電子股份有限公司', 產業別: '28', 成立日期: '20040826', 上市日期: '20261218', 網址: 'www.example.com.tw' }], [{ SecuritiesCompanyCode: '6938', CompanyAbbreviation: '藍新資訊', CompanyName: '藍新資訊股份有限公司', DateOfIncorporation: '20000101', SecuritiesIndustryCode: '30', WebAddress: '無' }]);
+  assert.deepEqual([a.full, a.est, a.web], ['貝爾威勒電子股份有限公司', '2004-08-26', 'http://www.example.com.tw']); assert.deepEqual([b.full, b.est, b.web], ['藍新資訊股份有限公司', '2000-01-01', '']);
+  for (const [v, w] of [['https://example.com/zh-tw/', 'https://example.com/zh-tw/'], ['http://www.example.com　', 'http://www.example.com'], ['javascript:alert(1)', ''], ['www.example.com" onclick="x', ''], ['-', ''], [undefined, '']]) assert.equal(P.siteOf(v), w, String(v));
+});

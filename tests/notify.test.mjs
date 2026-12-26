@@ -111,3 +111,7 @@ test('整套盤中流程：讀到剛改的設定、只通知一次、不洩漏�
     assert.match((await run(['--live']))[1], /送出 0 則/); assert.equal(mail[P].length, n0 + 2); await send({ u: 200, on: true, al: [], st: [{ id: '2330', p: 2050, at: D0 }], w: [] }); assert.match((await run(['--live']))[1], /送出 0 則/); px = [['2330.TW', 2045, 2140, 2040, 2120]]; assert.match((await run(['--live']))[1], /送出 1 則/, '用的是剛改的停損'); assert.match(mail[P].at(-1), /你設的停損是 2,050/); assert.equal(mail[X].length, 3, '盤中只讀設定，不回條'); down = true; const [c2, o2] = await run(['--live']); assert.equal(c2, 0); assert.match(o2, /::warning::手機推播沒有送出：[^\n]*HTTP 403/); assert.doesNotMatch(o2, /2330/);
   } finally { s.close(); s.closeAllConnections?.(); }
 });
+test('不會自動更新的內容：到期的每個月提醒一次，沒到期和同一個月不吵', () => {
+  const r = { id: '2330', name: '台積電', c: 100, pct: 0 }, todo = [{ t: '新一年的稅率', next: '2027-01' }, { t: '題材名單', next: '2027-03' }], run = (day, prev) => decide({ market: { ...M(), asOf: day }, rows: [r], sent: { day: prev, on: [] }, todo }).out.filter(x => /不會自動更新/.test(x.text));
+  assert.equal(run('2026-12-31', '2026-11-30').length, 0, '還沒到期'); const [x] = run('2027-01-04', '2026-12-31'); assert.match(x.text, /新一年的稅率/); assert.doesNotMatch(x.text, /題材名單/); assert.equal(x.pri, 2); assert.equal(run('2027-01-05', '2027-01-04').length, 0, '同一個月不再說'); assert.equal(run('2027-02-01', '2027-01-29').length, 1, '還沒處理，下個月再說一次'); assert.equal(run('2027-01-04', undefined).length, 0, '第一次打開推播先不說');
+});

@@ -2,10 +2,9 @@
 import { $, esc, load, n, pc, go, press, trail, onDay } from '../util.js';
 import { RULE, SAYINGS } from '../core/strategy.js';
 import { subnav } from './parts.js';
-import { gradeTag, sign } from './lab.js';
 
-const WORD = { good: '說對了，但差距小', none: '看不出差別', bad: '剛好相反' }, TONE = { good: 'buy', none: '', bad: 'watch' }, RANK = { good: 0, small: 1, none: 2, bad: 3 };
-const tag = g => `<span class="tag ${TONE[g]}">${WORD[g]}</span>`, gap = v => `每次比隨便買${v >= 0 ? '多' : '少'} ${n(Math.abs(v), 1)} 個百分點`;
+const WORD = { good: '說對了，但差距小', none: '看不出差別', bad: '剛好相反' }, TONE = { good: 'buy', none: '', bad: 'watch' };
+const tag = g => `<span class="tag ${TONE[g]}">${WORD[g]}</span>`;
 // 筆記裡常寫錯、或說得太滿的地方：[常見的寫法, 錯在哪裡或要怎麼看]
 const WRONG = (L, by) => {
   const d = id => { const r = by[id]?.d20; return r ? `出現後 20 天平均 ${pc(r[2])}，同一天的其他股票 ${pc(r[3])}` : ''; }, H = L.rules.find(r => r.id === 'harm');
@@ -23,11 +22,10 @@ const WRONG = (L, by) => {
 };
 
 export default async function (box) {
-  const [L, S] = await Promise.all([load('lab'), load('stocks')]), names = Object.fromEntries(S.rows.map(r => [r.id, r])), by = Object.fromEntries((L.says || []).map(p => [p.id, p])), W = L.rules.filter(r => RULE[r.id].web).sort((a, b) => RANK[a.grade] - RANK[b.grade] || b.edge - a.edge), num = g => SAYINGS.filter(p => by[p.id]?.grade === g).length, st = { k: '' };
+  const [L, S] = await Promise.all([load('lab'), load('stocks')]), names = Object.fromEntries(S.rows.map(r => [r.id, r])), by = Object.fromEntries((L.says || []).map(p => [p.id, p])), W = L.rules.filter(r => RULE[r.id].web), num = g => SAYINGS.filter(p => by[p.id]?.grade === g).length, st = { k: '' };
   const good = W.filter(r => ['good', 'small'].includes(r.grade)), poor = W.filter(r => r.grade === 'bad');
   box.innerHTML = `${subnav('learn', 'myth')}<h1>說法查證</h1><p class="lead">網路筆記和影片常教的方法，換成寫得出來的條件，用 ${n(L.n)} 檔股票、將近十年的日 K 重做一次。<b>${W.length} 種熱門方法裡，比隨便買好的${good.length ? `只有 ${good.length} 種（${good.map(r => esc(RULE[r.id].name)).join('、')}）` : '一種也沒有'}，還有 ${poor.length} 種比隨便買更差。</b></p>
-  <h2>熱門方法，測起來怎樣</h2><div class="card"><ul class="plays">${W.map(r => `<li><div><a href="#r-${r.id}"><b>${esc(RULE[r.id].name)}</b></a> ${gradeTag(r.grade)}<small>做 100 次大約贏 ${r.win} 次，平均每次 ${sign(r.avg)}，${gap(r.edge)}</small></div><a class="btn" href="#r-${r.id}" aria-label="看${esc(RULE[r.id].name)}怎麼做">看做法</a></li>`).join('')}</ul></div>
-  <small>「隨便買」是同一天隨機買別檔股票、抱一樣久。這裡測的是台股日 K、隔天開盤買。BOS、CHoCH、FVG、OB、諧波原本多用在外匯和加密貨幣的短線圖，那邊的結果不能直接套過來，這裡的結果也不能套過去。</small>
+  <p style="margin-top:12px"><a class="btn" href="#learn/web">看這 ${W.length} 種方法的成績和做法</a></p><small>「隨便買」是同一天隨機買別檔股票、抱一樣久。這裡測的是台股日 K、隔天開盤買。BOS、CHoCH、FVG、OB、諧波原本多用在外匯和加密貨幣的短線圖，兩邊的結果不能互相套用。</small>
   <h2>${SAYINGS.length} 句口訣，準不準</h2><p class="mute">方向對的有 ${num('good')} 句，剛好相反的有 ${num('bad')} 句，其他 ${num('none')} 句和平常差不多。所以聽到「一定會漲」「一定會跌」，先當成參考就好。</p>
   <div class="chips" id="sk" style="margin-top:12px" role="group" aria-label="看哪一種">${[['', '全部'], ['bad', WORD.bad], ['good', '說對了'], ['none', WORD.none]].map(([k, t]) => `<button data-k="${k}" aria-pressed="${!k}">${t}</button>`).join('')}</div><div id="so" class="shapes" style="margin-top:12px"></div>
   <small>「出現後」是隔天開盤買、10 天後的結果；「平常」是同一天所有股票的平均。期間 ${esc(L.from)} 到 ${esc(L.asOf)}，每天成交 3,000 萬元以上才算。</small>

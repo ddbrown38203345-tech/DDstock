@@ -96,6 +96,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const dir = process.env.OUT_DIR || 'web/data', r = verify(dir, { cache: process.env.CACHE_DIR || 'cache' }), bad = r.filter(x => x.lv === 'bad'), warn = r.filter(x => x.lv === 'warn'), mark = { ok: '✔', warn: '△', bad: '✘' };
   for (const x of r) console.log(`${mark[x.lv]} ${x.name}${x.note ? `：${x.note}` : ''}`); const sum = bad.length ? `不合格 ${bad.length} 項，這次不發布` : `資料檢查通過${warn.length ? `，另有 ${warn.length} 項提醒` : ''}`; console.log(`\n${sum}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${sum}\n\n${r.map(x => `- ${mark[x.lv]} ${x.name}${x.note ? `：${x.note}` : ''}`).join('\n')}\n`); if (bad.length) process.exit(1);
-  // 結果也放進網站，使用者在「更多 → 關於」看得到這次檢查了幾項、哪些要留意
-  writeFileSync(`${dir}/health.json`, JSON.stringify({ at: new Date().toISOString(), n: r.length, warn: warn.map(x => [x.name, x.note || '']) }));
+  // 結果也放進網站，使用者在「關於 → 資料」看得到這次檢查了幾項、哪些要留意、幾家公司還沒有簡介
+  const S = JSON.parse(readFileSync(`${dir}/stocks.json`, 'utf8')), at = S.cols.indexOf('id'), kind = S.cols.indexOf('ind'), CO = JSON.parse(readFileSync(new URL('../web/know/one.json', import.meta.url), 'utf8')).rows, blank = S.rows.filter(x => x[kind] !== 'ETF' && !CO[x[at]]).length;
+  writeFileSync(`${dir}/health.json`, JSON.stringify({ at: new Date().toISOString(), n: r.length, blank, warn: warn.map(x => [x.name, x.note || '']) }));
 }

@@ -11,7 +11,7 @@ const VIEWS = [['list', '清單'], ['heat', '近 10 日'], ['quad', '五種狀�
 export default async function (box) {
   const [m, t] = await Promise.all([load('market'), load('themes')]), st = { g: 'all', view: 'list', sort: 'score', dir: -1, ...store.get('flow', {}) }, L = m.light, red = L.level === 0, th = t.themes.filter(x => x.score != null), next = th.filter(x => ['領先', '轉強'].includes(x.quad) && !x.hot).slice(0, 5), weak = th.slice(-3).reverse(), names = l => l.map(x => `<a href="#t-${x.id}">${esc(x.name)}</a>`).join('、');
   const G = [['all', '全部'], ...m.groups.filter(([k]) => t.themes.some(x => x.group === k))]; if (!G.some(g => g[0] === st.g)) st.g = 'all'; if (!COLS.some(c => c[0] === st.sort)) st.sort = 'score'; if (!VIEWS.some(v => v[0] === st.view)) st.view = 'list';
-  box.innerHTML = `${subnav('flow', 'flow')}<h1>錢正在流到哪些族群</h1>
+  box.innerHTML = `${subnav('market', 'flow')}<h1>錢正在流到哪些族群</h1>
   <div class="card" style="margin-top:14px">${say(next.length ? `目前最強的是${names(next)}` : '目前沒有又強又還沒漲過頭的族群')}
   <p>${red ? `大盤是紅燈（${esc(L.title)}），強的族群也先觀察，不要新買進。` : '想買就從這裡挑離月線近的，不要追漲最多的那一檔。'}最弱的是${names(weak)}，先不要碰。</p>
   ${how(`看 20 日和 5 日各贏大盤多少、資金占比有沒有增加，離季線太遠會扣分，再排名次。「強度」80，代表比 80% 的族群強。${t.bt?.ok ? `用這個方法選族群，過去 ${t.bt.n} 次（每 ${t.bt.h} 個交易日換一次前 ${t.bt.top} 名）平均比全部族群多 ${pc(t.bt.excess, 2)}，贏的次數占 ${(t.bt.win * 100).toFixed(0)}%。${t.bt.excess < 0.5 || t.bt.win < 0.55 ? '優勢很小，只能當線索，不能當保證。' : '有優勢，但不是每次都對。'}名單是現在挑的，實際效果會比回測差。` : '歷史資料不足，還沒檢驗過這個方法準不準。'}`, '怎麼算的，準不準')}</div>

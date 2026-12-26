@@ -1,6 +1,7 @@
 // 看現況：main 在哪一版、有沒有還沒合併的分支、自動流程有沒有失敗、最近一次資料檢查的提醒、補歷史還剩多少
 // 用法：npm run status。只看不改。需要已經登入的 gh（GitHub 的指令工具），claude.ai 的雲端環境裡本來就有
 import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile), sh = async (cmd, ...a) => (await run(cmd, a, { maxBuffer: 64e6 })).stdout.trim(), git = (...a) => sh('git', ...a), quiet = p => p.catch(() => '');
@@ -25,3 +26,6 @@ const last = {}; for (const name of [...new Set(l.map(r => r.name))]) {
 }
 const [U, F] = await Promise.all(['更新看盤資料', '補歷史資料'].map(k => log(last[k]).catch(() => ['##[notice]讀不到這次的紀錄'])));
 console.log('\n── 最近一次成功更新的內容 ──'); tell(U, /^\d\d:\d\d:\d\d 完成：|^[△✘] |^  - |^資料檢查|^##\[notice\]|^沒有打開手機推播/); console.log('\n── 補歷史 ──'); tell(F, /件沒補|歷史都補齊|^##\[notice\]/);
+// 不會自動更新的內容，到期的列出來
+const todo = JSON.parse(readFileSync(new URL('../web/know/todo.json', import.meta.url), 'utf8')).rows, ym = new Date(Date.now() + 288e5).toISOString().slice(0, 7), due = todo.filter(x => x.next <= ym);
+console.log(`\n── 不會自動更新的內容 ──\n${due.length ? due.map(x => `該看了：${x.t}（上次 ${x.last}）。${x.how}`).join('\n') : `都還沒到期，下一次是 ${todo.map(x => x.next).sort()[0]}`}`);

@@ -1,5 +1,5 @@
 // 個股頁：分成幾個分頁，一次只看一件事。總覽只回答「現在能不能買、跌到哪裡要走」
-import { $, $$, esc, load, loadK, know, all, n, px, pc, delta, store, settings, act, copy, toast, cls, md, go, lists, alarms, trail, chipLive, finLive, press, refit, twDay, onDay, ACT, PACK } from '../util.js';
+import { $, $$, esc, load, loadK, know, all, n, px, pc, delta, store, settings, act, copy, toast, cls, md, go, lists, alarms, trail, chipLive, finLive, press, refit, twDay, onDay, ACT, PACK, amt } from '../util.js';
 import { bars, mini } from '../charts.js';
 import { probs, oneMonth, warnBox, rowsTable, easyNote, tabBar, panel, tabs, tm, say, how } from './parts.js';
 import { BROAD, CHIP, ETF_NAME, chipTable, isCyclic, riskParts } from '../core/stock.js';
@@ -15,7 +15,7 @@ import { record, planForm, noteForm, bellForm } from './forms.js';
 import { stockField, bindStock, seen } from '../lookup.js';
 import { askBox } from '../ai.js';
 import { stockNews } from './news.js';
-import { profile, card, kinTable } from './co.js';
+import { profile, basic, card, kinTable } from './co.js';
 import { usWord, usTodo, vixWord } from './us.js';
 import { drawValue, drawCash, drawShort } from './deep.js';
 
@@ -118,7 +118,7 @@ export default async function (box, id, sub) {
     const broad = BROAD.has(code) ? '<p class="info" style="margin-top:8px">市值型 ETF 分開看：一次大買先看燈號；每個月定期定額的照常扣，不用停。</p>' : '', to = v => `<small>${pc((v / close - 1) * 100)}</small>`;
     if (h) {
       const v = value([h], { [code]: { c: close, chg } }, { fees: mine.fees() })[0], g = stance({ price: close, stop: p.stop, trail: L.trail, act: a.act, w, etf, kind: s.kind, peak: peak(h, K.bars, K.factor, K.sp), pnlPct: v.pnlPct, limit: mine.rules().stop });
-      vd.innerHTML = `<section class="verdict"><div class="row between"><span class="tag ${g.k}">${g.name}</span><b class="num ${cls(v.pnl)}">${pc(v.pnlPct)}</b></div><h2>${esc(g.why)}</h2><p class="mute">你有 ${n(h.shares)} 股，平均成本 ${px(h.cost)}，報酬率已扣掉手續費和稅。</p><p class="mute">給還沒買的人：${ACT[a.act]}，${esc(a.title)}。</p>${broad}</section>`;
+      vd.innerHTML = `<section class="verdict"><div class="row between"><span class="tag ${g.k}">${g.name}</span><b class="num ${cls(v.pnl)}">${pc(v.pnlPct)}</b></div><h2>${esc(g.why)}</h2><p class="mute">你有 ${amt(n(h.shares))} 股，平均成本 ${amt(px(h.cost))}，報酬率已扣掉手續費和稅。</p><p class="mute">給還沒買的人：${ACT[a.act]}，${esc(a.title)}。</p>${broad}</section>`;
       const low = v => close <= v ? '<small class="serious">已跌破</small>' : to(v);
       pv.innerHTML = `<section class="card"><h3>要記住的價位</h3>${rowsTable([['停損', p.stop ? `${dp(p.stop)} ${low(p.stop)}` : '<span class="serious">還沒設</span>'], ['移動停利', `${dp(L.trail)} ${low(L.trail)}`], ...(p.target ? [['目標', `${dp(p.target)} ${to(p.target)}`]] : []), ['平均成本', px(h.cost)]])}<p class="row" style="margin-top:12px;gap:8px"><button type="button" class="${p.stop ? '' : 'main'}" data-m="plan">${p.stop ? '改計畫' : '設停損價'}</button></p></section>`; return;
     }
@@ -131,7 +131,7 @@ export default async function (box, id, sub) {
   // ── 公司簡介：不會每天變的靜態檔，讀到了才換上去 ──
   let tags = null;
   async function drawCo() {
-    const [o, T, by] = await Promise.all([profile(code, usd), know('tags').catch(() => null), all().catch(() => ({}))]); if (gone) return; tags = T; drawKin(by); const el = $('#co', box), th = $('.links', el)?.outerHTML || ''; if (!o || !el) return; const like = (o.like || []).filter(x => by[x]); if (like.length) $('#cmp', box)?.remove(); // 下面有同行的表格和比較按鈕，不重複
+    const [o, T, by] = await Promise.all([profile(code, usd), know('tags').catch(() => null), all().catch(() => ({}))]); if (gone) return; tags = T; drawKin(by); const el = $('#co', box), th = $('.links', el)?.outerHTML || ''; if (!o && el && s.who) { el.innerHTML = `<h2>這家公司在做什麼</h2>${s.desc ? `<p>${esc(s.desc)}</p>` : ''}${basic(s.who, s.industry, s.cap)}${th ? `<h2>屬於哪些族群</h2>${th}` : ''}`; return; } if (!o || !el) return; const like = (o.like || []).filter(x => by[x]); if (like.length) $('#cmp', box)?.remove(); // 下面有同行的表格和比較按鈕，不重複
     el.innerHTML = `<h2>這家公司在做什麼</h2>${card(o, T)}${th ? `<h2>屬於哪些族群</h2>${th}` : ''}${kinTable(like, by, code)}`; const cy = $('#cy', box); if (cy && o.cyc === '循環') { cy.hidden = false; if (o.why) cy.textContent = `留意景氣循環：${o.why.replace(/。$/, '')}。這類股票獲利到頂時本益比反而最低，看起來便宜常是陷阱。`; }
   }
   // 還沒買這一檔，但手上已經有做同一種生意的：先說清楚，買了等於同一個賭注加大
@@ -190,7 +190,7 @@ export default async function (box, id, sub) {
   // ── 我的：持股、計畫、提醒、筆記 ──
   function drawMy() {
     const { h, cuts: [cut] } = mine.own(code, K, s.asOf), p = mine.memo(code), N = mine.notes('note').filter(x => x.id === code), S = mine.notes('plan').find(x => x.i === p.s), X = mine.tx().filter(t => t.id === code && !t.x).sort((x, y) => x.d < y.d ? 1 : -1), v = h && value([h], { [code]: { c: close, chg } }, { fees: mine.fees() })[0], A = alarms.all().map((x, i) => [x, i]).filter(x => x[0].id === code);
-    $('#my', box).innerHTML = `<section class="card"><h3>我的持股</h3>${h ? `${say(`${n(h.shares)} 股，現在 <span class="${cls(v.pnl)}">${pc(v.pnlPct)}</span>`)}<p class="mute">平均成本 ${px(h.cost)}，損益 ${v.pnl > 0 ? '+' : ''}${n(v.pnl)} ${usd ? '美元' : '元'}，已扣掉手續費和稅。</p>${cut ? `<p class="serious">這檔在 ${cut.d.replaceAll('-', '/')} ${cut.q > 1 ? '分割' : '減資'}過，你的紀錄還是之前的股數，這裡先照新的股數算。<a href="#hold">到我的持股補記</a></p>` : ''}` : '<p class="mute" style="margin-top:6px">還沒有紀錄。買了之後記一筆，這裡會幫你算損益，也會提醒你什麼時候該走。</p>'}${X.length ? `<ul class="evs">${X.slice(0, 5).map(t => `<li>${md(t.d)} ${TYPES[t.t]} <span class="num">${n(t.q)}${['stk', 'split'].includes(t.t) ? '' : ` 股 @ ${px(t.p)}`}</span></li>`).join('')}</ul>` : ''}<p class="row" style="margin-top:12px;gap:8px"><button data-m="rec">記一筆</button>${h ? '<a class="btn" href="#hold">看持股健檢</a>' : ''}${usd ? '' : `<a class="btn" href="#paper/${code}">用假錢試買</a>`}</p></section>
+    $('#my', box).innerHTML = `<section class="card"><h3>我的持股</h3>${h ? `${say(`${amt(n(h.shares))} 股，現在 <span class="${cls(v.pnl)}">${pc(v.pnlPct)}</span>`)}<p class="mute">平均成本 ${amt(px(h.cost))}，損益 ${amt(`${v.pnl > 0 ? '+' : ''}${n(v.pnl)}`)} ${usd ? '美元' : '元'}，已扣掉手續費和稅。</p>${cut ? `<p class="serious">這檔在 ${cut.d.replaceAll('-', '/')} ${cut.q > 1 ? '分割' : '減資'}過，你的紀錄還是之前的股數，這裡先照新的股數算。<a href="#hold">到我的持股補記</a></p>` : ''}` : '<p class="mute" style="margin-top:6px">還沒有紀錄。買了之後記一筆，這裡會幫你算損益，也會提醒你什麼時候該走。</p>'}${X.length ? `<ul class="evs">${X.slice(0, 5).map(t => `<li>${md(t.d)} ${TYPES[t.t]} <span class="num">${amt(n(t.q))}${['stk', 'split'].includes(t.t) ? '' : ` 股 @ ${amt(px(t.p))}`}</span></li>`).join('')}</ul>` : ''}<p class="row" style="margin-top:12px;gap:8px"><button data-m="rec">記一筆</button>${h ? '<a class="btn" href="#hold">看持股健檢</a>' : ''}${usd ? '' : `<a class="btn" href="#paper/${code}">用假錢試買</a>`}</p></section>
     <section class="card"><h3>我的計畫</h3>${p.stop || p.target || S || p.why ? `<p style="margin-top:6px">${[p.stop ? `停損 <b>${px(p.stop)}</b>${p.stop < close ? `，再跌 ${n((1 - p.stop / close) * 100, 1)}% 就到` : '，已跌破'}` : '還沒有停損價', p.target ? `目標 <b>${px(p.target)}</b>` : '', S ? `策略：${esc(S.t)}` : ''].filter(Boolean).join('；')}</p>${p.why ? `<p class="why">${esc(p.why)}</p>` : ''}` : '<p class="mute" style="margin-top:6px">買之前先寫好跌到多少要賣、為什麼買，跌的時候才不會慌。</p>'}<p style="margin-top:12px"><button data-m="plan">${p.stop || p.why ? '改計畫' : '寫計畫'}</button></p></section>
     <section class="card"><h3>提醒</h3>${A.length ? `<div class="chips" style="margin-top:10px">${A.map(([x, i]) => `<button type="button" data-ad="${i}" aria-label="刪除提醒 ${esc(alarms.say(x))}">${esc(alarms.say(x))} ✕</button>`).join('')}</div>` : '<p class="mute" style="margin-top:6px">到價、漲跌太多、爆量或跌破均線時提醒你。</p>'}<p style="margin-top:12px"><button data-m="bell">加提醒</button></p></section>
     <section class="card"><h3>筆記</h3>${N.slice(0, 5).map(x => `<div class="why"><b>${esc(x.t)}</b> <small>${esc(x.d)}</small><p class="pre" style="margin:0">${esc(x.b)}</p></div>`).join('') || '<p class="mute" style="margin-top:6px">寫下你對這檔的看法，之後每次打開都看得到。</p>'}<p style="margin-top:12px"><button data-m="note">寫筆記</button></p></section>`;

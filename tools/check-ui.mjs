@@ -1,6 +1,6 @@
 // 把每一頁打開檢查一次：程式錯誤、卡在讀取、左右超出、怪字、字疊在一起或被切掉、字和底色不夠清楚。改過畫面都要跑
 // 用法：npm run ui                            小手機、一般手機、平板、電腦各看一次
-//       npm run ui -- 390:l:easy home s-2330  只看某種版面和某幾頁。版面＝寬:字級(m l xl):模式(pro easy):背景(dark light):漲跌色(tw us cb)，後面的可以省略
+//       npm run ui -- 390:l:easy home s-2330  只看某種版面和某幾頁。版面＝寬:字級(s m l xl xx):模式(pro easy):背景(dark light):漲跌色(tw us cb)，後面的可以省略
 //       npm run ui -- colors                  六種配色都看一次。改顏色或背景時用
 // 有問題就列出來，並以錯誤結束。先要有資料：npm run demo（示意資料）或 npm run data（真實資料）
 import { PAGES, isLayout, layout, start } from './browser.mjs';

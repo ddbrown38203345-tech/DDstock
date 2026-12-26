@@ -7,12 +7,12 @@ const read = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 export const STATE = JSON.parse(read('state.json')); // 假的自選、持股、計畫和筆記，不是任何人的資料
 
 // 要看的每一頁：app.js 登記過的會自動列入，另外加上要帶代號或分頁的。新增這類頁面時加在這裡
-const EXTRA = ['i-TWII', 'i-TWII/why', 'i-TWII/p', 'i-TPEX', 'i-SOX', 'i-VIX', 'i-VIX/ok', 'us/chip', 't-robot', 't-pcb', 'tag-13', 'crash/covid', 'crash/y1990', 'r-harm', 'etf/hi', 'vs/2330,2454,2317', 'r-brk60', 'r-kd', 'paper/2330', 's-2330', 's-2330/k', 's-2330/chip', 's-2330/fund', 's-2330/news', 's-2330/risk', 's-2330/my', 's-0050', 's-0050/fund', 's-0050/risk', 's-00631L', 's-2882/fund', 's-1101/chip', 's-1103', 's-1435/risk', 's-us-NVDA', 's-us-TSM/k', 's-us-RKLB', 's-us-AXTX', 's-9999'];
+const EXTRA = ['i-TWII', 'i-TWII/why', 'i-TWII/p', 'i-TPEX', 'i-SOX', 'i-VIX', 'i-VIX/ok', 'us/chip', 't-robot', 't-pcb', 'tag-13', 'crash/covid', 'crash/y1990', 'r-harm', 'etf/hi', 'vs/2330,2454,2317', 'r-brk60', 'r-kd', 'paper/2330', 'perf/habit', 'perf/div', 'set/home', 'set/push', 'set/data', 'about/data', 'about/how', 'about/law', 'learn/web', 's-2330', 's-2330/k', 's-2330/chip', 's-2330/fund', 's-2330/news', 's-2330/risk', 's-2330/my', 's-0050', 's-0050/fund', 's-0050/risk', 's-00631L', 's-2882/fund', 's-1101/chip', 's-1103', 's-1435/risk', 's-us-NVDA', 's-us-TSM/k', 's-us-RKLB', 's-us-AXTX', 's-9999'];
 export const PAGES = [...[.../const V = \{(.+?)\}, SUB/s.exec(read('../web/app.js'))[1].matchAll(/(\w+): \(\)/g)].map(m => m[1]), ...EXTRA];
 
 // 版面寫成「寬:字級:模式:背景:漲跌色」，後面的可以省略。例如 390、360:xl:easy、1280:m:pro:light:us
 export const layout = s => { const [w, size = 'm', mode = 'pro', theme = 'dark', color = 'tw'] = s.split(':'); return { s, w: +w, look: { size, mode, theme, color } }; };
-export const isLayout = s => /^\d{3,4}(:(m|l|xl)(:(pro|easy)(:(dark|light|auto)(:(tw|us|cb))?)?)?)?$/.test(s);
+export const isLayout = s => /^\d{3,4}(:(s|m|l|xl|xx)(:(pro|easy)(:(dark|light|auto)(:(tw|us|cb))?)?)?)?$/.test(s);
 
 export async function start() {
   let chromium; try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { console.error('這裡沒有 Playwright。先執行 npm install --no-save playwright，再執行 npx playwright install chromium。'); process.exit(1); }

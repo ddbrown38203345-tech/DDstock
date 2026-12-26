@@ -1,23 +1,34 @@
-// 設定：畫面、手機推播、備份與還原、資料查詢、密碼鎖、清除
-import { $, esc, store, settings, applySettings, copy, toast, twDay, md, PACK, saveFile } from '../util.js';
+// 設定，四個分頁：畫面、速報放什麼、手機通知、備份與資料（備份還原、資料查詢、鎖上、清除）
+import { $, $$, esc, store, settings, applySettings, copy, toast, twDay, md, PACK, saveFile } from '../util.js';
 import { makeBackup, readBackup } from '../core/backup.js';
 import { install } from '../pwa.js';
 import { S as account, signOut } from '../cloud.js';
-import { lookHTML } from '../aa.js';
+import { lookHTML } from '../prefs.js';
+import { HOMES, homeOrder, sorter, tabBar, panel, tabs } from './parts.js';
 import { GUEST, LOCKED, forget, how, ownKey } from '../lock.js';
 import * as push from '../push.js';
 
 const clock = t => { const d = new Date(t + 288e5).toISOString(); return `${md(d)} ${d.slice(11, 16)}`; };
-export default function (box) {
+// 直接打開網站時先看哪一頁
+const START = [['home', '速報'], ['watch', '自選股'], ['index', '大盤 K 線'], ['hold', '我的持股'], ['pick', '選股'], ['news', '新聞']];
+export default function (box, _, sub) {
   const s = settings(), set = o => { if (!store.set('set', { ...settings(), ...o })) toast('瀏覽器不允許儲存設定'); applySettings(); }, inn = account.kind === 'in' && account.sync; let dead = false;
-  box.innerHTML = `<h1>設定與備份</h1>
-  <h2>畫面</h2><div class="card">${lookHTML()}</div>
-  ${PACK || GUEST ? '' : '<h2>手機推播</h2><div class="card" id="ps"></div>'}
-  <h2>備份</h2><div class="card"><p>自選、持股紀錄、策略筆記、選股條件、提醒、畫線和設定都存在這個瀏覽器。${inn ? '你已經登入，雲端也有一份；想自己多留一份就下載備份。' : `換手機、換瀏覽器或清除瀏覽資料前，先備份一次${account.kind === 'off' || GUEST ? '' : '，或打開<a href="#acct">雲端同步</a>'}。`}</p><div class="row" style="margin-top:12px"><button id="dl" class="main">下載備份檔</button><button id="cp">複製備份文字</button></div></div>
+  const TABS = [['view', '畫面'], ['home', '速報'], ...(PACK || GUEST ? [] : [['push', '手機通知']]), ['data', '備份與資料']], start = TABS.some(x => x[0] === sub) ? sub : 'view', P = (k, h) => panel(k, start, h);
+  box.innerHTML = `<h1>設定</h1>${tabBar(TABS, start, '設定的分頁')}
+  ${P('view', `<div class="card" style="margin-top:14px">${lookHTML()}</div><div class="card" style="margin-top:10px"><label for="st"><b>打開網站時先看</b><select id="st">${START.map(([k, t]) => `<option value="${k}" ${(s.start || 'home') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div><div id="ins" style="margin-top:14px"></div>`)}
+  ${P('home', `<p class="mute" style="margin-top:14px">選速報要放什麼、照什麼順序。按住 ≡ 上下拉就能換位置。紅綠燈、你設的提醒和風控警告固定放在最上面，不能關。</p><ul class="card ed" id="hs" style="margin-top:10px"></ul><p class="row" style="margin-top:12px;gap:8px"><a class="btn" href="#home">看速報</a><button id="hr">恢復原本的樣子</button></p>`)}
+  ${PACK || GUEST ? '' : P('push', '<div class="card" id="ps" style="margin-top:14px"></div>')}
+  ${P('data', `<h2 style="margin-top:14px">備份</h2><div class="card"><p>自選、持股紀錄、筆記、選股條件、提醒、畫線、收藏和設定都存在這個瀏覽器。${inn ? '你已經登入，雲端也有一份；想自己多留一份就下載備份。' : `換手機、換瀏覽器或清除瀏覽資料前，先備份一次${account.kind === 'off' || GUEST ? '' : '，或打開<a href="#acct">雲端同步</a>'}。`}</p><div class="row" style="margin-top:12px"><button id="dl" class="main">下載備份檔</button><button id="cp">複製備份文字</button></div></div>
   <details class="fold"><summary>還原備份</summary><div class="card"><label for="bk">貼上備份文字，或選擇備份檔<textarea id="bk" rows="4" spellcheck="false"></textarea></label><div class="row" style="margin-top:12px"><label for="bf" class="sr">選擇備份檔</label><input id="bf" type="file" accept=".json,application/json" style="flex:1 1 220px;padding:8px"><button id="rs">檢查內容</button></div><div id="ro" style="margin-top:10px" aria-live="polite"></div></div></details>
   ${PACK || GUEST ? '' : `<h2>查詢更多股票的資料</h2><div class="card"><label class="ck"><input type="checkbox" id="fm" ${s.fm ? 'checked' : ''}>看個股時，自動向 FinMind 查更多資料</label><small>所有台股的河流圖、現金流、借券和當沖，還有冷門股的法人、融資、財報和新聞，都要打開才看得到。你的瀏覽器會把股票代號送到 FinMind（api.finmindtrade.com），不會送出其他資料。免費次數每小時約 300 次，一檔全部看完約用 10 次，同一天再看不會重查。</small></div>`}
   ${LOCKED && !GUEST ? '<h2>鎖上這台裝置</h2><div class="card"><p>這個網站的資料是加密的。這台裝置要借人或不再使用時，可以先鎖上，下次打開要重新登入或輸入密碼。你的持股和筆記不會消失。</p><p style="margin-top:12px"><button id="lk">在這台裝置鎖上</button></p></div>' : ''}
-  <h2>清除資料</h2><div class="card"><p>刪除這個瀏覽器裡的自選、持股紀錄、策略筆記、選股條件、提醒、畫線和設定。${inn ? '會一起登出，雲端那份不會刪；要刪雲端的請到<a href="#acct">帳號與同步</a>。' : '刪掉後救不回來，建議先備份。'}</p><p style="margin-top:12px"><button id="cl">清除全部</button></p></div><div id="ins" style="margin-top:14px"></div>`;
+  <h2>清除資料</h2><div class="card"><p>刪除這個瀏覽器裡的自選、持股紀錄、筆記、選股條件、提醒、畫線、收藏和設定。${inn ? '會一起登出，雲端那份不會刪；要刪雲端的請到<a href="#acct">帳號與同步</a>。' : '刪掉後救不回來，建議先備份。'}</p><p style="margin-top:12px"><button id="cl">清除全部</button></p></div>`)}`;
+  tabs(box, start, k => history.replaceState(history.state, '', `#set${k === 'view' ? '' : '/' + k}`));
+  $('#st', box).onchange = e => { set({ start: e.target.value }); toast('下次直接打開網站時，會先看這一頁'); };
+  // 速報的區塊：打勾才顯示，照清單的順序放
+  const ul = $('#hs', box), keep = () => set({ seq: [...ul.children].map(x => x.dataset.id), off: $$('input:not(:checked)', ul).map(x => x.closest('li').dataset.id) }), names = Object.fromEntries(HOMES);
+  const listHome = () => { ul.innerHTML = homeOrder(settings()).map(([k, on]) => `<li data-id="${k}"><button type="button" data-grip aria-label="調整${names[k]}的位置：按住上下拉，或按上下鍵">≡</button><span><b>${names[k]}</b></span><label class="ck"><input type="checkbox" ${on ? 'checked' : ''} aria-label="顯示${names[k]}">顯示</label></li>`).join(''); };
+  listHome(); sorter(ul, keep); ul.onchange = keep; $('#hr', box).onclick = () => { set({ seq: [], off: [] }); listHome(); toast('已恢復原本的樣子'); };
   const fm = $('#fm', box); if (fm) fm.onchange = e => set({ fm: e.target.checked }); if (!PACK && !GUEST) pushCard();
 
   // 推播：主題名稱由網站密碼算出來，所以換手機、清除資料都不會變

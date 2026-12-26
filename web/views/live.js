@@ -1,5 +1,5 @@
 // 盤中看盤：用自己的富果金鑰看即時價，檢查持股有沒有碰到停損。只看行情，不會下單
-import { $, esc, load, loadK, all, n, pc, cls, delta, go, store, lists, toast, trail, PACK } from '../util.js';
+import { $, esc, load, loadK, all, n, pc, cls, delta, go, store, lists, toast, trail, PACK, amt } from '../util.js';
 import { value } from '../core/ledger.js';
 import { restDays } from '../core/dates.js';
 import { mine, ledger } from '../book.js';
@@ -10,7 +10,7 @@ import { cutText } from './lab.js';
 
 const EVERY = 30e3, wait = () => '—';
 export default async function (box) {
-  const head = `${subnav('hold', 'live')}<h1>盤中看盤</h1>`; let off = null, dead = false;
+  const head = `${subnav('watch', 'live')}<h1>盤中看盤</h1>`; let off = null, dead = false;
   if (PACK) { box.innerHTML = `${head}<div class="card" style="margin-top:12px"><p>這個快照不能連到外面，所以沒有即時報價。完整版（自己電腦或自己的網站）才有。</p></div>`; return; }
 
   function setup() {
@@ -38,7 +38,7 @@ export default async function (box) {
       Q[q.id] = q; watchPrice(q, by[q.id]?.name || q.id); const r = $('#ql tbody', box)?.rows[ids.indexOf(q.id)]; if (!r) return; const p = q.p ?? q.trial, chg = q.ref ? (p / q.ref - 1) * 100 : null, stop = mine.memo(q.id).stop, room = stop && q.p ? (1 - stop / q.p) * 100 : null, h = H[q.id], own1 = h && q.p ? value([h], { [q.id]: { c: q.p } }, { fees: mine.fees() })[0] : null, old = q.day && q.day < dayOf(Date.now()), c = r.cells;
       c[1].className = `num a x ${cls(chg)}`; c[1].innerHTML = `<b>${tick(p)}</b>${q.p == null ? '<br><small>試撮</small>' : q.up ? '<br><small>漲停</small>' : q.dn ? '<br><small>跌停</small>' : ''}`; c[2].innerHTML = delta(chg); c[3].innerHTML = room == null ? '<small>沒設</small>' : room <= 0 ? `<b class="critical">低於 ${tick(stop)}</b>` : `${n(room, 1)}%`; if (own1) c[4].innerHTML = `<span class="num ${cls(own1.pnl)}">${pc(own1.pnlPct)}</span>`; c[5].innerHTML = `<small>${old ? esc(q.day.slice(5).replace('-', '/')) : q.at ? clock(q.at).slice(0, 5) : ''}</small>`;
       const own = hold.filter(x => Q[x.id]?.p), v = own.reduce((s, x) => s + Q[x.id].p * x.shares, 0), day = own.reduce((s, x) => s + (Q[x.id].ref ? (Q[x.id].p - Q[x.id].ref) * x.shares : 0), 0), bad = own.filter(x => mine.memo(x.id).stop >= Q[x.id].p);
-      $('#sum', box).innerHTML = own.length ? `<div class="kpis" style="margin-top:12px"><div><small>台股持股現值${own.length < hold.length ? `（${own.length}／${hold.length} 檔）` : ''}</small><b class="num">${n(v)}</b></div><div><small>今天</small><b class="num ${cls(day)}">${day > 0 ? '+' : ''}${n(day)}</b></div><div><small>低於停損價</small><b class="num ${bad.length ? 'critical' : ''}">${bad.length} 檔</b></div></div>` : '';
+      $('#sum', box).innerHTML = own.length ? `<div class="kpis" style="margin-top:12px"><div><small>台股持股現值${own.length < hold.length ? `（${own.length}／${hold.length} 檔）` : ''}</small><b class="num amt">${n(v)}</b></div><div><small>今天</small><b class="num amt ${cls(day)}">${day > 0 ? '+' : ''}${n(day)}</b></div><div><small>低於停損價</small><b class="num ${bad.length ? 'critical' : ''}">${bad.length} 檔</b></div></div>` : '';
     }
     // 名單少就一直訂閱；名單多就分批輪流。收盤後只查一次
     async function run() {

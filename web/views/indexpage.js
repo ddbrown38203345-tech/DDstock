@@ -3,7 +3,7 @@ import { $, esc, load, loadK, n, delta, pc, cls, md } from '../util.js';
 import { kchart } from '../kchart.js';
 import { INDEX, INDEX_BY } from '../core/indices.js';
 import { MARKETS, USES, STAYS, ZONES, HOLD, SOON, LEAST } from '../core/vix.js';
-import { probs, oneMonth, checks, rowsTable, say, sigCard, tabBar, panel, tabs, how, easyNote } from './parts.js';
+import { probs, oneMonth, checks, rowsTable, say, sigCard, tabBar, panel, tabs, how, easyNote, subnav } from './parts.js';
 
 const TONE = { red: 'crit', orange: 'orange', yellow: 'warn', green: 'good' };
 
@@ -11,7 +11,7 @@ export default async function (box, k, sub) {
   const X = INDEX_BY[k]; if (!X) throw new Error('沒有這個指數'); const [m, s, K, vt] = await Promise.all([load('market'), load('s/IX_' + k), loadK('IX_' + k), k === 'VIX' ? load('macro').then(x => x.vix, () => null) : null]), tw = k === 'TWII', L = m.light, last = K.bars.at(-1), prev = K.bars.at(-2), f = v => n(v, X.dp), away = v => v ? `${f(v)}<br><small>現在比它${s.c >= v ? '高' : '低'} ${n(Math.abs(s.c / v - 1) * 100, 1)}%</small>` : '—', order = INDEX.map(x => x.k).filter(x => m.indices.some(i => i.k === x));
   const items = [['k', 'K 線'], ...(tw ? [['why', '燈號原因']] : []), ...(s.fc ? [['p', '機率']] : []), ...(vt ? [['ok', '準不準']] : [])], start = items.some(x => x[0] === sub) ? sub : 'k', P = (id, h) => panel(id, start, h), sig = (side, on) => m.signals.filter(g => g.side === side && !!g.on === on), low = m.blocks.filter(b => b.v != null).sort((a, b) => b.w * (100 - b.v) - a.w * (100 - a.v)).slice(0, 2);
   const side = (id, t, none) => `<section><h2>${t}：亮了 ${sig(id, true).length} 個</h2><div class="sig">${sig(id, true).map(sigCard).join('') || `<div class="card">${none}</div>`}</div><details class="pro"><summary>沒有亮的 ${sig(id, false).length} 個</summary><div class="sig">${sig(id, false).map(sigCard).join('')}</div></details></section>`;
-  box.innerHTML = `<div class="chips slide" id="ixs">${m.indices.map(i => `<a class="btn" href="#i-${i.k}" ${i.k === k ? 'aria-current="true"' : ''}>${esc(i.name)} ${i.k === k ? '' : `<small class="${cls(i.chg)}">${i.chg > 0 ? '+' : ''}${n(i.chg, 1)}%</small>`}</a>`).join('')}</div>
+  box.innerHTML = `${subnav('market', 'index')}<div class="chips slide" id="ixs">${m.indices.map(i => `<a class="btn" href="#i-${i.k}" ${i.k === k ? 'aria-current="true"' : ''}>${esc(i.name)} ${i.k === k ? '' : `<small class="${cls(i.chg)}">${i.chg > 0 ? '+' : ''}${n(i.chg, 1)}%</small>`}</a>`).join('')}</div>
   <div class="row between title" style="margin-top:12px"><div><h1>${esc(X.name)}</h1><small>${esc(X.group)}・${md(s.asOf)} 收盤</small></div><div style="text-align:right"><span class="price num ${cls(s.chg)}">${f(s.c)}</span><br>${delta(s.chg)} <small class="num">${prev ? (last[4] - prev[4] > 0 ? '+' : '') + f(last[4] - prev[4]) : ''}</small></div></div>
   ${items.length > 1 ? tabBar(items, start, `${esc(X.name)}的分頁`) : ''}
   ${P('k', `${tw ? `<p class="lt"><span class="dot" style="background:var(--${TONE[L.id]})"></span> <b>${esc(L.name)}：${esc(L.act)}</b>，股票最多放資金的 ${L.max}%</p>` : ''}<div class="card kcard" id="k"></div><p class="mute" style="margin-top:8px">${esc(X.how)}</p>

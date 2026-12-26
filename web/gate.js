@@ -13,7 +13,7 @@ export async function gate(view, back) {
   // 剛從 Google 回來，或以前登入過、網站主人換了密碼：直接拿新的鑰匙
   if (back || cloud.signed()) {
     view.innerHTML = '<div class="card gate"><p class="loading" role="status">確認你在不在名單上…</p></div>'; const r = await cloud.door(back);
-    if (r.key) { if (await byGoogle(r.key)) { done(); return ''; } say = '網站主人換過密碼，但還沒更新給你的鑰匙。請告訴他：到「更多 → 帳號」把「家人朋友」重新打開一次。'; } else { no = r.no || ''; say = no ? '' : r.err || ''; }
+    if (r.key) { if (await byGoogle(r.key)) { done(); return ''; } say = '網站主人換過密碼，但還沒更新給你的鑰匙。請告訴他：到左上角選單的「帳號」把「家人朋友」重新打開一次。'; } else { no = r.no || ''; say = no ? '' : r.err || ''; }
   } else if (was === 'old') say = '網站的密碼換過了，請重新登入或輸入新的密碼。';
   const google = !!cloud.conf();
   view.innerHTML = `<div class="card gate"><h1>DDstock</h1><p>台股看盤和風險控制。不一定賺很多，但風險控制一定做好。</p>

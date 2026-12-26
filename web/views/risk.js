@@ -1,4 +1,4 @@
-// 風控工具：先看能不能買，再算買幾股；出場規則回放；保命規則
+// 風控工具：先看能不能買，再算買幾股；出場規則回放；賠多少要漲多少才回本。保命規則在筆記頁
 import { $, esc, load, loadK, all, n, px, pc, store, cls, fileOf, act, ACT, lists, toast } from '../util.js';
 import { positionSize, recover, replay, onTick } from '../core/risk.js';
 import { adjust, indexOf, later, asNow } from '../core/kbars.js';
@@ -13,12 +13,11 @@ export default async function (box) {
   const [m, by] = await Promise.all([load('market'), all()]), L = m.light, R = mine.rules(), H = await holdings(by), held = H.rows.reduce((s, r) => s + r.value, 0), pick = (list, v) => [...new Set([...list, +v])].sort((a, b) => a - b);
   const c = { ...store.get('calc', {}), risk: R.risk, max: R.one }, rp = store.get('replay', { id: '3037', date: '', price: '' }), buys = live(mine.tx()).filter(t => t.t === 'buy' && by[t.id]).slice(-6).reverse(); let dead = false;
   const num = (id, label, v, step = 'any') => `<label for="${id}"><span>${label}</span><input id="${id}" type="number" inputmode="decimal" min="0" step="${step}" value="${esc(v ?? '')}"></label>`, sel = (id, label, list, v) => `<label for="${id}">${label}<select id="${id}">${pick(list, v).map(x => `<option value="${x}" ${+v === x ? 'selected' : ''}>${x}%</option>`).join('')}</select></label>`;
-  box.innerHTML = `${subnav('hold', 'risk')}<h1>風控工具</h1><p class="mute" style="margin-top:6px">先決定最多賠多少，再決定買幾股。比例預設用你在<a href="#plan">策略筆記</a>設定的規則。</p>
+  box.innerHTML = `${subnav('hold', 'risk')}<h1>風控工具</h1><p class="mute" style="margin-top:6px">先決定最多賠多少，再決定買幾股。比例預設用<a href="#plan">你的風控規則</a>。</p>
   <h2>該買幾股</h2><div class="grid"><form class="card fields" id="f">${stockField('sid', '哪一檔', c.id || '')}${num('cap', '投資總資金（元，含現金）', mine.cap() || '')}${num('ent', '買進價', c.entry)}${num('stp', '停損價', c.stop)}${sel('rk', '這筆最多賠總資金的', [0.5, 1, 1.5, 2], c.risk)}${sel('mx', '單一個股上限', [10, 15, 20, 30], c.max)}</form><div class="card" id="res" aria-live="polite"></div></div>
   <div class="pro"><h2>如果當時有照規則出場</h2><p class="mute">選一筆過去的買進，看不同出場方法差多少。這就是「抱上去又抱下來」和「漲多回落就先走」的差別。</p>
   ${buys.length ? `<div class="chips slide" style="margin:10px -16px">${buys.map((t, i) => `<button type="button" data-b="${i}">${esc(by[t.id].name)} ${esc(t.d.slice(2).replaceAll('-', '/'))}</button>`).join('')}</div>` : ''}<div class="card"><form class="fields" id="rf" style="align-items:end">${stockField('ri', '哪一檔', rp.id)}<label for="rd">買進日期<input id="rd" type="date" value="${esc(rp.date)}"></label>${num('rp', '買進價（空白＝當日收盤）', rp.price)}<button class="main">算給我看</button></form><div id="ro" style="margin-top:14px"></div></div></div>
-  <div class="grid"><section class="pro"><h2>賠多少要漲多少才回本</h2><div class="card"><table><thead><tr><th>賠掉</th><th>要漲</th></tr></thead><tbody>${[10, 20, 30, 50, 60].map(v => `<tr><td>${v}%</td><td class="num">${n(recover(v))}%</td></tr>`).join('')}</tbody></table><small>所以停損要早：賠 10% 很容易賺回來，賠 60% 要再漲 1.5 倍。</small></div></section>
-  <section><h2>六條保命規則</h2><div class="card"><ol style="margin:0;padding-left:1.3em"><li>買之前就寫好停損價，寫不出來就不買。</li><li>一筆最多賠總資金的 ${R.risk}%，一檔不超過 ${R.one}%。</li><li>同一族群不超過 ${R.group}%。載板、記憶體這類股票會一起跌。</li><li>賺超過 20% 後，用移動停利跟著走；獲利吐回 ${R.back}% 就先收一部分。</li><li>跌到停損就賣，不等收盤，也不攤平。攤平只會讓最弱的股票占最多錢。</li><li>大盤紅燈或橘燈時，不加碼、不用融資。</li></ol><p style="margin-top:10px"><a href="#plan">改成我自己的數字</a></p></div></section></div>${easyNote('「如果當時有照規則出場」的回放，和回本對照表')}`;
+  <section class="pro"><h2>賠多少要漲多少才回本</h2><div class="card"><table><thead><tr><th>賠掉</th><th>要漲</th></tr></thead><tbody>${[10, 20, 30, 50, 60].map(v => `<tr><td>${v}%</td><td class="num">${n(recover(v))}%</td></tr>`).join('')}</tbody></table><small>所以停損要早：賠 10% 很容易賺回來，賠 60% 要再漲 1.5 倍。</small></div></section>${easyNote('「如果當時有照規則出場」的回放，和回本對照表')}`;
 
   const usd = id => !!id && !/^\d/.test(id), label = id => { for (const [k, t] of [['ent', '買進價'], ['stp', '停損價']]) $(`label[for=${k}] span`, box).textContent = t + (usd(id) ? '（美元）' : ''); };
   // e：使用者改了東西才會存。光是打開這頁不存，免得把舉例的資金當成他的總資金

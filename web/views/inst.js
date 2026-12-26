@@ -14,7 +14,7 @@ export function gist(F) {
 
 export default async function (box) {
   const m = await load('market'), F = m.flows, last = F.inst.at(-1), G = gist(F), sum = (i, k) => F.inst.slice(-k).reduce((s, r) => s + r[1][i], 0);
-  box.innerHTML = `${subnav('flow', 'inst')}<h1>三大法人買什麼</h1>
+  box.innerHTML = `${subnav('market', 'inst')}<h1>三大法人買什麼</h1>
   ${last ? `<div class="card" style="margin-top:14px">${say(G.head)}<p>${G.text}${G.tone}</p>${how('外資是國外的基金和券商，投信是國內的基金公司，自營商是券商自己的錢。證交所和櫃買中心下午公布，隔天可能再修正，所以和新聞寫的數字會差一點。法人買超不等於隔天會漲，要和趨勢、停損一起看。', '這些數字怎麼看')}</div>
   <div class="kpis pro" style="margin-top:12px">${WHO.map((x, i) => `<div><small>${x}　${md(last[0])}</small><b>${money(last[1][i], 1)} 億</b><small>近 5 日 ${money(sum(i, 5), 0)} 億</small></div>`).join('')}${F.fut.length ? `<div><small>外資台指期淨部位</small><b class="num">${n(F.fut.at(-1)[1])} 口</b><small>前一日 ${n(F.fut.at(-2)?.[1])} 口</small></div>` : ''}${F.margin.length ? `<div><small>散戶融資餘額</small><b class="num">${n(F.margin.at(-1)[1])} 億</b><small>20 日 ${pc((F.margin.at(-1)[1] / F.margin.at(-21)?.[1] - 1) * 100)}</small></div>` : ''}</div>` : '<p class="card">三大法人資料這次沒有取得。</p>'}
   <h2>${onDay(m.asOf)}買賣最多的股票</h2><div class="chips" id="rk"><button data-k="f" aria-pressed="true">外資</button><button data-k="t" aria-pressed="false">投信</button></div><div class="grid" id="rank" style="margin-top:10px"></div>${m.instN < m.total * 0.95 ? `<small>個股法人資料目前涵蓋 ${n(m.instN)}／${n(m.total)} 檔，其餘分批補齊。</small>` : ''}

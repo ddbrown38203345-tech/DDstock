@@ -25,6 +25,8 @@ const RULES = {
   // 觀念測驗：答對和答錯的題號
   exam: v => { const f = a => Array.isArray(a) ? [...new Set(a.filter(x => Number.isInteger(x) && x >= 0 && x < 2000))] : []; return isObj(v) ? { ok: f(v.ok), miss: f(v.miss) } : null; },
   quiz: v => isObj(v) ? Object.fromEntries(['n', 'all', 'buy', 'sum', 'win', 'up', 'down', 'skip', 'dodge'].map(k => [k, Number.isFinite(+v[k]) ? +v[k] : 0])) : null, cap: v => num(v) ? +v : 0, hi: v => v ? 1 : 0, push: v => v ? 1 : 0, calc: v => isObj(v) ? { id: ID.test(v.id || '') ? v.id : '', name: str(v.name, 20), entry: +v.entry || '', stop: +v.stop || '', risk: +v.risk || 1, max: +v.max || 20 } : null,
+  // 收藏的頁面：網址和名稱
+  fav: v => arr(v, 30, x => /^[\w.^=,/-]{1,60}$/.test(x?.h || '') && x.t ? { h: x.h, t: text(x.t, 24) } : null),
   set: flat, watch: flat, scr: v => arr(v, 60, s => uid.test(s?.i || '') && s.n ? { i: s.i, n: text(s.n, 20), c: cleanConds(s.c), s: /^\w{1,8}$/.test(s.s || '') ? s.s : 'score', r: +s.r === 1 ? 1 : -1, th: /^(\w{1,10}|g:\d{1,3}|i:[\u4e00-\u9fff]{1,14})$/.test(s.th || '') ? s.th : 'mkt', d: day(s.d) ? s.d : '', u: stamp(s.u), ...dead(s) } : null), replay: v => isObj(v) ? { id: ID.test(v.id || '') ? v.id : '', date: day(v.date) ? v.date : '', price: num(v.price) ? +v.price : '' } : null,
 };
 const rule = k => Object.hasOwn(RULES, k) ? RULES[k] : (/^kc\.[a-z0-9]{1,10}$/.test(k) ? flat : /^ink\.[\w.^=-]{1,14}$/.test(k) ? ink : null);

@@ -54,12 +54,30 @@ export function tabs(box, now, onShow = null) {
 }
 
 // ── 同一個分頁底下的子頁：每頁有自己的網址，按上一頁才回得去 ──
-export const SUBS = { home: [['home', '今日速報'], ['news', '新聞'], ['cal', '行事曆'], ['us', '美股'], ['macro', '總經風向']], pick: [['pick', '選股'], ['rank', '排行'], ['etf', 'ETF'], ['vs', '比較'], ['trap', '避雷']], flow: [['flow', '族群輪動'], ['tag', '題材'], ['inst', '三大法人'], ['map', '資金地圖']], hold: [['hold', '我的持股'], ['log', '交易紀錄'], ['perf', '績效'], ['plan', '策略筆記'], ['risk', '風控工具'], ['live', '盤中看盤']], learn: [['learn', '策略教室'], ['shape', 'K 線型態'], ['myth', '說法查證'], ['crash', '歷史大跌'], ['quiz', '看圖練習'], ['exam', '觀念測驗'], ['paper', '模擬帳戶'], ['gloss', '名詞解釋']] };
+export const SUBS = { home: [['home', '今日速報'], ['news', '新聞'], ['cal', '行事曆']], watch: [['watch', '自選股'], ['live', '盤中看盤']], market: [['index', '大盤'], ['flow', '族群輪動'], ['map', '資金地圖'], ['tag', '題材'], ['inst', '法人'], ['us', '美股'], ['macro', '總經']], pick: [['pick', '選股'], ['rank', '排行'], ['etf', 'ETF'], ['vs', '比較'], ['trap', '避雷']], hold: [['hold', '持股'], ['perf', '績效'], ['log', '交易紀錄'], ['plan', '筆記'], ['risk', '風控工具']], learn: [['learn', '策略教室'], ['shape', 'K 線型態'], ['myth', '說法查證'], ['quiz', '看圖練習'], ['exam', '觀念測驗'], ['paper', '模擬帳戶'], ['crash', '歷史大跌'], ['gloss', '名詞解釋']] };
+// 性質相近的幾頁收成一個分頁，點進去再用小按鈕切換，第一排就不會塞太多字。鍵是這一組的第一頁
+export const NEST = { flow: ['族群', ['flow', 'map', 'tag']], learn: ['策略', ['learn', 'shape', 'myth']], quiz: ['練習', ['quiz', 'exam', 'paper']] };
+export const GROUPS = { home: '速報', watch: '自選', market: '市場', pick: '選股', hold: '持股', learn: '學習' };
+const nestOf = k => Object.keys(NEST).find(x => NEST[x][1].includes(k));
+// 速報裡可以自己收起來、換順序的區塊。燈號、提醒和風控警告固定放最上面，不能關
+export const HOMES = [['hold', '我的持股'], ['watch', '自選股'], ['us', '美股自選'], ['index', '加權指數的圖'], ['board', '盤面'], ['news', '新聞'], ['days', '接下來的日子'], ['world', '國際指數']];
+// s：設定。seq 是使用者排的順序，off 是收起來的。之後新增的區塊會自動排在最後面
+export const homeOrder = s => { const all = HOMES.map(x => x[0]), seq = (Array.isArray(s.seq) ? s.seq : []).filter(k => all.includes(k)), off = Array.isArray(s.off) ? s.off : []; return [...new Set([...seq, ...all])].map(k => [k, !off.includes(k)]); };
+// 按住把手上下拉就換位置；用鍵盤時按上下鍵。done 拿到新的順序
+export function sorter(ul, done) {
+  let li = null; const mid = x => { const r = x.getBoundingClientRect(); return r.top + r.height / 2; }, save = () => done([...ul.children].map(x => x.dataset.id));
+  const move = e => { const p = li.previousElementSibling, q = li.nextElementSibling; if (p && e.clientY < mid(p)) ul.insertBefore(li, p); else if (q && e.clientY > mid(q)) ul.insertBefore(q, li); }, end = () => { li.classList.remove('on'); li = null; for (const [k, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) removeEventListener(k, f); save(); };
+  ul.addEventListener('pointerdown', e => { const g = e.target.closest('[data-grip]'); if (!g || li) return; e.preventDefault(); li = g.closest('li'); li.classList.add('on'); addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end); });
+  ul.addEventListener('keydown', e => { const g = e.target.closest('[data-grip]'), x = g?.closest('li'), up = e.key === 'ArrowUp'; if (!x || !up && e.key !== 'ArrowDown') return; e.preventDefault(); const y = up ? x.previousElementSibling : x.nextElementSibling; if (!y) return; if (up) ul.insertBefore(x, y); else ul.insertBefore(y, x); g.focus(); save(); });
+}
 const mid = (s, a) => { const r = a.getBoundingClientRect(), q = s.getBoundingClientRect(); s.scrollLeft += r.left - q.left - (q.width - r.width) / 2; };
 // 可以左右滑的一排按鈕：目前選的那一個如果被切到，捲到中間
 export const strips = box => box.querySelectorAll('.slide,.lst:not(.wide) thead tr').forEach(s => { const a = s.scrollWidth > s.clientWidth + 1 && s.querySelector('[aria-pressed=true],[aria-current],[aria-sort] button'); if (!a) return; const r = a.getBoundingClientRect(), q = s.getBoundingClientRect(); if (r.left < q.left || r.right > q.right - 30) mid(s, a); });
 export const showTab = box => { const s = box.querySelector('nav.sub'), a = s?.querySelector('[aria-current]'); if (a) mid(s, a); strips(box); };
-export const subnav = (group, now) => `<nav class="sub" aria-label="分頁">${SUBS[group].map(([k, t]) => `<a href="#${k}" ${k === now ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`;
+export const subnav = (group, now) => {
+  const top = nestOf(now), name = Object.fromEntries(SUBS[group]), a = (k, t, on) => `<a href="#${k}" ${on ? 'aria-current="page"' : ''}>${t}</a>`;
+  return `<nav class="sub" aria-label="${GROUPS[group]}的分頁">${SUBS[group].filter(([k]) => NEST[k] || !nestOf(k)).map(([k, t]) => a(k, NEST[k]?.[0] || t, k === (top || now))).join('')}</nav>${top ? `<nav class="seg kin" aria-label="${NEST[top][0]}">${NEST[top][1].map(k => a(k, name[k], k === now)).join('')}</nav>` : ''}`;
+};
 
 // ── 清單 ──
 // 寬螢幕是表格；手機第一行放名稱、價格、漲跌，第二行放兩三個重點，按「全部欄位」才變成可以左右滑的表格

@@ -1,5 +1,5 @@
 // 進入點：換頁、搜尋、頂端提示、離線與更新
-import { $, $$, esc, load, pull, twDay, store, PACK, KEPT, applySettings, toast, hush } from './util.js';
+import { $, $$, esc, load, pull, twDay, store, PACK, KEPT, applySettings, settings, toast, hush } from './util.js';
 import { gate, recheck } from './gate.js';
 import { GUEST } from './lock.js';
 import { INDEX } from './core/indices.js';
@@ -8,7 +8,7 @@ import * as cloud from './cloud.js';
 import * as push from './push.js';
 import { SUBS, showTab } from './views/parts.js';
 import { finderOf, hitRow, seen as looked } from './lookup.js';
-import { openLook, setLook } from './aa.js';
+import { setLook } from './prefs.js';
 
 applySettings();
 // 從 Google 登入回來：憑證先收起來，立刻從網址列拿掉
@@ -16,26 +16,28 @@ let back = cloud.returning() ? location.hash : ''; if (back) history.replaceStat
 // 上鎖的網站：登入、輸入密碼，或當訪客，才往下走。沒有上鎖的會直接通過。已經進得來的人在「帳號」按登入，回來時留在那一頁
 back = await gate($('#view'), back); if (back) history.replaceState(null, '', '#acct');
 // 用到才載入，首頁不必等 K 線元件
-const V = { home: () => import('./views/home.js'), watch: () => import('./views/watch.js'), flow: () => import('./views/flow.js'), tag: () => import('./views/tag.js'), inst: () => import('./views/inst.js'), map: () => import('./views/map.js'), pick: () => import('./views/pick.js'), hold: () => import('./views/hold.js'), log: () => import('./views/log.js'), plan: () => import('./views/plan.js'), risk: () => import('./views/risk.js'), more: () => import('./views/more.js'), cal: () => import('./views/cal.js'), us: () => import('./views/us.js'), check: () => import('./views/check.js'), gloss: () => import('./views/gloss.js'), macro: () => import('./views/macro.js'), crash: () => import('./views/crash.js'), exam: () => import('./views/exam.js'), set: () => import('./views/settings.js'), about: () => import('./views/about.js'), acct: () => import('./views/acct.js'), live: () => import('./views/live.js'), news: () => import('./views/news.js'), rank: () => import('./views/rank.js'), learn: () => import('./views/learn.js'), shape: () => import('./views/shape.js'), myth: () => import('./views/myth.js'), perf: () => import('./views/perf.js'), paper: () => import('./views/paper.js'), etf: () => import('./views/etf.js'), vs: () => import('./views/vs.js'), trap: () => import('./views/trap.js'), quiz: () => import('./views/quiz.js'), ver: () => import('./views/ver.js') }, SUB = { ...Object.fromEntries(Object.entries(SUBS).flatMap(([g, l]) => l.map(([k]) => [k, g === 'learn' ? 'more' : g]))), check: 'more', set: 'more', about: 'more', ver: 'more', acct: 'more' };
+const V = { home: () => import('./views/home.js'), watch: () => import('./views/watch.js'), index: () => import('./views/indexpage.js'), flow: () => import('./views/flow.js'), tag: () => import('./views/tag.js'), inst: () => import('./views/inst.js'), map: () => import('./views/map.js'), pick: () => import('./views/pick.js'), hold: () => import('./views/hold.js'), log: () => import('./views/log.js'), plan: () => import('./views/plan.js'), risk: () => import('./views/risk.js'), more: () => import('./views/more.js'), cal: () => import('./views/cal.js'), us: () => import('./views/us.js'), check: () => import('./views/check.js'), gloss: () => import('./views/gloss.js'), macro: () => import('./views/macro.js'), crash: () => import('./views/crash.js'), exam: () => import('./views/exam.js'), set: () => import('./views/settings.js'), about: () => import('./views/about.js'), acct: () => import('./views/acct.js'), live: () => import('./views/live.js'), news: () => import('./views/news.js'), rank: () => import('./views/rank.js'), learn: () => import('./views/learn.js'), shape: () => import('./views/shape.js'), myth: () => import('./views/myth.js'), perf: () => import('./views/perf.js'), paper: () => import('./views/paper.js'), etf: () => import('./views/etf.js'), vs: () => import('./views/vs.js'), trap: () => import('./views/trap.js'), quiz: () => import('./views/quiz.js'), ver: () => import('./views/ver.js') }, SUB = { ...Object.fromEntries(Object.entries(SUBS).flatMap(([g, l]) => l.map(([k]) => [k, g === 'learn' ? 'menu' : g]))), ...Object.fromEntries(['more', 'check', 'set', 'about', 'ver', 'acct'].map(k => [k, 'menu'])) };
 let clean = null, seq = 0, tab = 'home', stamp = 0, last = null; const seen = new Map();
+// 直接打開網站（網址沒有指定哪一頁）時，先看使用者選的那一頁
+const START = settings().start; if (!location.hash && START !== 'home' && Object.hasOwn(V, START || '')) history.replaceState(null, '', '#' + START);
 function parse() {
   let h = 'home'; try { h = decodeURIComponent(location.hash.slice(1)) || h; } catch { /* 網址打錯就回速報 */ }
   // 網址後面的 /k、/why 是那一頁的分頁
   const [, p, sub] = /^([^/]*)(?:\/([a-z0-9]{1,8}))?$/.exec(h) || /^(paper)\/(\d\w{3,5})$/.exec(h) || [, h]; h = p;
-  // 台積電 ADR 有完整的個股頁，指數那一頁不重複
-  if (h === 'i-TSM') { h = 's-us-TSM'; history.replaceState(history.state, '', '#' + h); }
+  // 台積電 ADR 有完整的個股頁，指數那一頁不重複；「大盤」就是加權指數那一頁
+  const same = { 'i-TSM': 's-us-TSM', index: 'i-TWII' }[h]; if (same) { h = same; history.replaceState(history.state, '', '#' + h); }
   // 個股比較：#vs/2330,2454
   const w = /^vs\/([\w.,-]{1,60})$/.exec(h); if (w) return { load: V.vs, sub: w[1], tab: 'pick' };
   const s = /^s-(us-)?([\w.^=-]+)$/.exec(h), i = INDEX.find(x => h === 'i-' + x.k), t = /^t-([a-z]{2,10})$/.exec(h), r = /^r-([a-z0-9]{2,8})$/.exec(h), g = /^tag-(\d{1,3})$/.exec(h);
-  if (s) return { load: () => import('./views/stock.js'), arg: (s[1] ? 'US_' : '') + s[2], sub, tab }; if (i) return { load: () => import('./views/indexpage.js'), arg: i.k, sub, tab: 'index' };
-  if (t) return { load: () => import('./views/theme.js'), arg: t[1], tab: 'flow' }; if (g) return { load: V.tag, arg: g[1], tab: 'flow' }; if (r) return { load: () => import('./views/rule.js'), arg: r[1], tab: 'more' };
+  if (s) return { load: () => import('./views/stock.js'), arg: (s[1] ? 'US_' : '') + s[2], sub, tab }; if (i) return { load: () => import('./views/indexpage.js'), arg: i.k, sub, tab: 'market' };
+  if (t) return { load: () => import('./views/theme.js'), arg: t[1], tab: 'market' }; if (g) return { load: V.tag, arg: g[1], tab: 'market' }; if (r) return { load: () => import('./views/rule.js'), arg: r[1], tab: 'menu' };
   const k = Object.hasOwn(V, h) ? h : 'home'; return { load: V[k], sub, tab: SUB[k] || k, lost: k === h ? '' : h };
 }
 async function route() {
   const me = ++seq, r = parse(), view = $('#view'); stale = false; notice(); hush(); if (last != null) seen.set(last, scrollY);
   // 每個瀏覽紀錄給一個編號：按上一頁時回到原本捲到的位置
   const back = history.state?.n != null; if (!back) history.replaceState({ n: ++stamp }, ''); last = history.state.n; stamp = Math.max(stamp, last);
-  tab = r.tab; $$('#tabs a').forEach(a => a.dataset.t === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  tab = r.tab; $$('#tabs a').forEach(a => a.dataset.t === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); $('#menu').classList.toggle('on', tab === 'menu');
   clean?.(); clean = null; const box = document.createElement('div'); box.innerHTML = '<p class="loading" role="status">讀取資料中…</p>'; view.replaceChildren(box); scrollTo(0, 0);
   try { const c = await (await r.load()).default(box, r.arg, r.sub); if (me !== seq) { c?.(); return; } clean = c || null; showTab(box); if (back && seen.get(last)) scrollTo(0, seen.get(last)); if (r.lost) toast(`沒有「${r.lost.slice(0, 20)}」這一頁，先帶你回速報`); }
   catch (e) { console.error(e); if (me !== seq) return; box.innerHTML = `<div class="card"><h1>這一頁讀不到</h1><p style="margin-top:8px">${navigator.onLine ? '資料檔讀取失敗，可能正在更新，請稍後再試。' : '目前沒有網路，而且這一頁之前沒有開過，所以沒有存檔可以看。'}</p>${/[\u4e00-\u9fff]/.test(e.message) ? `<p class="mute">${esc(e.message)}</p>` : ''}<p class="row" style="margin-top:10px"><button class="main">再試一次</button><a class="btn" href="#home">回速報</a></p></div>`; $('button', box).onclick = route; }
@@ -61,8 +63,8 @@ let peeked = Date.now(); addEventListener('visibilitychange', async () => { if (
 
 // 其他裝置的修改同步進來：沒在輸入、也不是在看線圖時直接重畫，否則讓使用者自己按
 addEventListener('dd:synced', () => { applySettings(); const a = document.activeElement; if (parse().arg == null && !(a?.closest('#view') && a.matches('input,textarea,select')) && !$('dialog[open]')) route(); else { stale = true; notice(); } });
-// 網站還沒設定登入時不放「登入」，點進去只會看到設定教學；教學在「更多 → 帳號與同步」
-cloud.watch(S => { const e = $('#me'), n = S.claude ? '我' : S.who?.name || S.who?.email || ''; e.hidden = S.kind === 'off'; e.innerHTML = S.kind === 'in' ? `<span class="av">${esc([...n][0] || '我')}</span>${S.err || S.ask ? '<i></i>' : ''}` : S.kind === 'wait' ? '…' : '登入'; e.setAttribute('aria-label', S.kind === 'in' ? `帳號：${n}，${S.ask ? '需要你選擇怎麼合併' : S.err ? '同步沒有成功' : S.busy ? '同步中' : '已同步'}` : '登入與同步'); });
+// 同步沒有成功、或要他選怎麼合併時，三條線上面放一個點；細節在選單裡
+cloud.watch(S => { const e = $('#menu'), bad = S.kind === 'in' && (S.err || S.ask); e.classList.toggle('bad', !!bad); e.setAttribute('aria-label', `選單：收藏、畫面、學習、設定${bad ? '。同步需要你看一下' : ''}`); });
 
 (async () => {
   route(); load('market').then(m => { info = m; $('#asof').textContent = `資料日 ${info.asOf}`; notice(); }).catch(() => { /* 由各頁顯示錯誤 */ });
@@ -83,9 +85,9 @@ cloud.watch(S => { const e = $('#me'), n = S.claude ? '我' : S.who?.name || S.w
     else if ('wide' in d) { const on = !store.get('wide', 0); store.raw('wide', on ? 1 : 0); $$('.lst').forEach(x => x.classList.toggle('wide', on)); $$('[data-wide]').forEach(x => x.setAttribute('aria-pressed', on)); }
     else { const w = b.closest('[data-fold]'); $$('[data-x]', w).forEach(x => { x.hidden = false; }); b.closest('p').remove(); }
   });
-  // 字級、深淺、簡易或專業：頁首的「Aa」和頁面裡的按鈕共用
-  $('#aa').onclick = e => openLook(e.currentTarget);
-  document.addEventListener('click', e => { const k = e.target.closest('[data-look]')?.dataset.look.split(':'); if (!k) return; setLook(...k); if (!e.target.closest('.seg')) toast(k[1] === 'easy' ? '已切換到簡易版，只留結論和該做什麼' : '已切換到專業版，顯示全部數據'); });
+  // 左上角的三條線：按了才載入。字級、深淺、簡易或專業的按鈕，選單和各頁共用
+  $('#menu').onclick = e => { const b = e.currentTarget; import('./menu.js').then(M => M.openMenu(b)).catch(() => toast('選單讀不到，請檢查網路')); };
+  document.addEventListener('click', e => { const k = e.target.closest('[data-look]')?.dataset.look.split(':'); if (!k) return; setLook(...k); if (k[0] === 'mode' && !e.target.closest('.seg')) toast(k[1] === 'easy' ? '已切換到簡易版，只留結論和該做什麼' : '已切換到專業版，顯示全部數據'); });
   // 「/」快速搜尋
   addEventListener('keydown', e => { if (e.key === '/' && !e.target.closest?.('input,textarea,select')) { e.preventDefault(); q.focus(); } });
   register(); if (GUEST) return; cloud.start(back); push.start(); recheck();
