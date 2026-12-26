@@ -58,6 +58,12 @@ async function restore(size) {
     await old({ wl: ['2330'] }); await change('wl', ['2603']);
     await put('tx', []); await old({ pos: [{ id: '2330', shares: 1, cost: 50, stop: 40 }] });
     await change('memo', { 2330: { stop: 20 } }); await change('tx', [{ ...tx[0], q: 12 }]);
+    await a.click('#rs'); assert.match(await a.innerText('#ro'), /舊版持股/);
+    assert.equal(await a.locator('#ro button').count(), 0);
+    assert.equal((await get('tx'))[0].q, 12); assert.equal((await get('memo'))['2330'].stop, 20);
+    await old({ tx: [{ ...tx[0], i: 'a1' }] }); await a.click('#rs');
+    assert.match(await a.innerText('#ro'), /無法讀取/); assert.equal(await a.locator('#ro button').count(), 0);
+    assert.equal((await get('tx'))[0].q, 12);
     await a.fill('#bk', buffer.toString());
   }
   // 已重新檢查後，只改畫面暫存或檔案裡沒有的資料，不會覆寫就不該擋。

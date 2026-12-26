@@ -113,3 +113,36 @@ test('舊裝置只有 wl，不能讓雲端的群組蓋過本機清單', async ()
   const here = { wl: ['2330'] }, h = device(here, { wls: full });
   await assert.rejects(h.run(), /舊版自選/); assert.equal(h.P.writes, 0); assert.deepEqual(h.data, here);
 });
+const trade = n => ({ i: 'test' + n, id: '2330', t: n ? 'sell' : 'buy', d: '2026-12-24', q: n ? 1 : 5000, p: 100, u: n + 1 });
+test('帳本剛好五千筆能完整讀回，再多一筆要明確拒絕，不能把第一筆買進截掉', () => {
+  const tx = Array.from({ length: 5000 }, (_, i) => trade(i)), first = backup({ tx });
+  assert.equal(first.data.tx.length, 5000); assert.equal(first.data.tx[0].i, 'test0');
+  const extra = { tx: [...tx, trade(5000)] }, tooMany = backup(extra);
+  assert.equal(tooMany.ok, false); assert.match(tooMany.reason, /5000/); assert.equal(tooMany.data, undefined);
+  assert.throws(() => decode(encode(state(extra))), /5000/);
+});
+test('跨裝置合併交易在去重後才看上限，超限時不改任何一邊', async () => {
+  const tx = Array.from({ length: 5000 }, (_, i) => trade(i)), here = { tx };
+  const ok = merge(state(here), state({ tx: [trade(2)] }));
+  assert.equal(ok.out.data.tx.length, 5000);
+  const h = device(here, { tx: [trade(5000)] });
+  await assert.rejects(h.run('all'), /5000/); assert.equal(h.P.writes, 0); assert.deepEqual(h.data, here);
+});
+test('備份的筆記、模擬單、舊持股及其他清單不會悄悄截短', () => {
+  for (const [k, max] of [['pos', 200], ['sim', 2000], ['notes', 1000], ['scr', 60], ['skip', 300], ['ink.2330', 40]]) {
+    const r = backup({ [k]: Array(max + 1).fill({}), cap: 5000 });
+    assert.equal(r.ok, false, k); assert.ok(r.limit.includes(String(max))); assert.equal(r.data, undefined);
+  }
+  assert.equal(backup({ memo: Object.fromEntries(ids(1001).map(id => [id, {}])) }).ok, false);
+  const labels = n => Array.from({ length: n }, (_, i) => ({ id: 'x' + i }));
+  assert.throws(() => merge(state({ 'ink.2330': labels(40) }), state({ 'ink.2330': [{ id: 'y' }] })), /40/);
+  assert.throws(() => merge(state({ skip: ids(300) }), state({ skip: ['2330'] })), /300/);
+});
+test('同步前遇到讀不完整的紀錄或尚未轉入的舊版持股，兩邊都不改', async () => {
+  const good = { tx: [trade(0)] }, bad = { tx: [{ ...trade(1), i: 'a1' }] };
+  assert.ok(backup(bad).incomplete);
+  for (const [a, b] of [[good, bad], [bad, good], [{ pos: [{ id: '2330', cost: 100, shares: 10, stop: 90 }] }, good]]) {
+    const h = device(a, b);
+    await assert.rejects(h.run('all'), /暫停同步/); assert.equal(h.P.writes, 0); assert.deepEqual(h.data, a);
+  }
+});

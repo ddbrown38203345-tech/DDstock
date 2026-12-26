@@ -13,8 +13,9 @@ export async function syncOnce({ store, P, uid, choice, auto = false }) {
   for (let i = 0; i < 5; i++) {
     const cur = await P.read(), last = store.get('sync', null), linked = last?.uid === uid; if (!cur && linked) return { state: 'gone', down: [] };
     // 兩邊都先經過同一套格式檢查再比較，避免格式細節不同而一直重傳
-    let cut = []; const mine = () => { const s = decode(encode(snapshot(store))); if (cut.length) s.data.tx = s.data.tx?.filter(t => !cut.includes(t.i)); return s; }, cloud = decode(cur?.text); let local = mine(); const both = !linked && size(local.data) > 0 && size(cloud.data) > 0;
+    let cut = []; const mine = () => { const s = decode(encode(snapshot(store)), { strict: true }); if (cut.length) s.data.tx = s.data.tx?.filter(t => !cut.includes(t.i)); return s; }, cloud = decode(cur?.text, { strict: true }); let local = mine(); const both = !linked && size(local.data) > 0 && size(cloud.data) > 0;
     // 舊版 wl 只留在這台。還沒存成群組時，不可讓下載的群組把原本的清單藏起來。
+    if (store.get('pos', [])?.length && cloud.data.tx?.length) throw new Error('這台還有舊版持股，已暫停同步。請先開啟持股頁，核對期初股數和停損後再試。');
     const old = store.get('wl', null);
     if (cloud.data.wls && !local.data.wls && Array.isArray(old) && old.length) throw new Error('這台還有舊版自選，已暫停同步。請先到「自選」替原本的群組改名並存好，再試一次。');
     if (both && !choice) { const twin = twins(local.data.tx, cloud.data.tx).length; if (auto && !twin) choice = 'all'; else return { state: 'ask', down: [], here: count(local.data), there: count(cloud.data), twin }; }

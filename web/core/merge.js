@@ -17,10 +17,10 @@ function groups(o, a, b) {
   return g.length ? { cur: 0, g } : a;
 }
 // 畫線：兩邊各自多畫的都留，刪掉的跟著刪；同一條只有一邊改過就用改過的，兩邊都改過用比較新的那份
-function inks(o, a, b) { const M = l => new Map((l || []).map(x => [x.id, x])), O = M(o), A = M(a), B = M(b); return three([...O.keys()], [...A.keys()], [...B.keys()]).map(i => !A.has(i) || B.has(i) && O.has(i) && same(A.get(i), O.get(i)) ? B.get(i) : A.get(i)).slice(-40); }
+function inks(o, a, b) { const M = l => new Map((l || []).map(x => [x.id, x])), O = M(o), A = M(a), B = M(b); return three([...O.keys()], [...A.keys()], [...B.keys()]).map(i => !A.has(i) || B.has(i) && O.has(i) && same(A.get(i), O.get(i)) ? B.get(i) : A.get(i)); }
 const key = x => `${x.id}|${x.op}|${x.p}`;
 const HOW = {
-  tx: byItem, notes: byItem, scr: byItem, sim: byItem, wls: groups, skip: (o, a, b) => three(o || [], a, b).slice(-300),
+  tx: byItem, notes: byItem, scr: byItem, sim: byItem, wls: groups, skip: (o, a, b) => three(o || [], a, b),
   al: (o, a, b) => { const m = new Map([...b, ...a].map(x => [key(x), x])); return three((o || []).map(key), a.map(key), b.map(key)).map(k => m.get(k)); },
   memo: (o, a, b) => { const r = { ...a }; for (const [k, v] of Object.entries(b)) if (!r[k] || (v.u || 0) > (r[k].u || 0)) r[k] = v; return r; },
 };
@@ -46,8 +46,10 @@ export function merge(local, cloud, base = {}) {
 }
 // 雲端存的文字 ⇄ 資料。讀回來一樣要經過格式檢查
 export const encode = s => JSON.stringify({ app: 'ddstock', v: 1, at: new Date().toISOString(), data: s.data, t: s.t });
-export function decode(text) {
-  if (!text) return { data: {}, t: {} }; const r = readBackup(text); if (!r.ok) throw new Error(r.limit ? `${r.limit}。資料已超過上限，暫停同步，請先整理清單。` : '雲端的資料格式不對，為了安全先不同步'); const t = JSON.parse(text).t || {}, data = Object.fromEntries(Object.entries(r.data).filter(([k]) => syncable(k))); if (data.wls) data.wls.cur = 0;
+export function decode(text, { strict = false } = {}) {
+  if (!text) return { data: {}, t: {} }; const r = readBackup(text); if (!r.ok) throw new Error(r.limit ? `${r.limit}。資料已超過上限，暫停同步，請先整理清單。` : '雲端的資料格式不對，為了安全先不同步');
+  if (strict && r.incomplete) throw new Error('有無法讀取的紀錄，已暫停同步。請保留原始備份並核對資料格式。');
+  const t = JSON.parse(text).t || {}, data = Object.fromEntries(Object.entries(r.data).filter(([k]) => syncable(k))); if (data.wls) data.wls.cur = 0;
   return { data, t: Object.fromEntries(Object.entries(t).filter(([k, v]) => syncable(k) && Number.isFinite(+v)).map(([k, v]) => [k, Math.min(+v, Date.now() + 6e4)])) };
 }
 // 兩邊各自記過的同一筆（日期、股票、種類、股數、價格都一樣，只有編號不同）。回傳這台多出來的那幾筆的編號；同一天真的買兩筆一樣的，要兩邊都有兩筆才算

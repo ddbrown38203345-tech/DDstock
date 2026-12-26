@@ -44,6 +44,10 @@ export default function (box) {
   $('#bf', box).onchange = async e => { clearCheck(); const f = e.target.files[0]; if (!f) return; if (f.size > 2e6) return toast('檔案太大，不是本站的備份'); $('#bk', box).value = await f.text(); check(); };
   const check = () => {
     const input = $('#bk', box).value.trim(), r = readBackup(input), o = $('#ro', box); if (!r.ok) { o.innerHTML = `<p class="serious">${esc(r.reason)}</p>`; return; }
+    if (r.incomplete) { o.innerHTML = '<p class="serious">備份內有無法讀取的交易、持股、模擬單或筆記，沒有還原。請保留原檔，核對資料格式。</p>'; return; }
+    if (r.data.pos?.length && (r.data.tx?.length || store.get('tx', [])?.length)) {
+      o.innerHTML = '<p class="serious">舊版持股無法和交易紀錄一起還原。請保留原檔，先用空白帳本匯入舊版持股，再核對股數和停損。這台的紀錄沒有變動。</p>'; return;
+    }
     o.innerHTML = `<p>備份日期 ${esc(r.at.replaceAll('-', '/'))}：自選 ${r.watch} 檔、買賣與股利紀錄 ${r.pos} 筆、筆記與策略 ${r.data.notes?.filter(x => !x.x).length || 0} 則、提醒 ${r.alarms} 個。還原會蓋掉現在的內容${account.kind === 'in' ? '，雲端比較新的紀錄會再合併回來' : ''}。</p><p style="margin-top:10px"><button class="main">確定還原</button></p>`;
     // 只比對這份備份會覆寫的資料。舊版自選會轉成群組，舊版持股也可能轉成交易和停損。
     const keys = new Set(Object.keys(r.data));
