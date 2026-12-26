@@ -51,6 +51,12 @@ addEventListener('scroll', e => { if (e.target.classList?.contains('scroll')) mo
 // 頂端提示：示意資料 > 離線 > 有新資料 > 資料過舊 > 快照
 let info = null, fresh = false, stale = false;
 function notice() {
+  // 示意站和訪客用原本圖示的位置提醒，清單捲到底也看得見，不縮小搜尋框。
+  const icon = (GUEST || info?.demo) && $('.brand img');
+  if (icon) {
+    const tag = document.createElement('span'); tag.className = 'demo'; tag.textContent = '示意資料';
+    icon.parentElement.setAttribute('aria-label', 'DDstock 示意資料，回到速報'); icon.replaceWith(tag);
+  }
   const e = $('#notice'); let t = '', b = null, quiet = false; const old = info && !GUEST && (Date.now() - Date.parse(info.asOf + 'T14:00:00+08:00')) / 864e5 > 5 && !(twDay() < info.nextOpen); // 連假還沒開市不算過舊
   if (GUEST) { t = '你現在是 DD 的訪客，只是來參觀，沒有建立帳號。畫面上是示意資料，不是真實行情。'; b = ['登入', () => location.assign('./')]; } else if (info?.demo) t = '目前顯示的是示意資料（亂數產生），不是真實行情。'; else if (!navigator.onLine) t = `目前沒有網路，顯示的是${info ? ` ${info.asOf} ` : ''}存下來的資料。`; else if (fresh) { t = '有新的資料。'; b = ['載入', () => location.reload()]; } else if (stale) { t = '已從雲端帶回其他裝置的修改。'; b = ['更新畫面', () => route()]; } else if (old) t = PACK ? `這份快照停在 ${info.asOf}，已經超過 5 天，而且不會自動更新，請先不要拿來判斷進出。` : `資料停在 ${info.asOf}，已經超過 5 天沒有更新，請先不要拿來判斷進出。`; else if (!KEPT && cloud.S.kind !== 'in') t = '這個瀏覽器不允許儲存，關掉頁面後，自選和持股紀錄會不見。'; else if (PACK) { t = `${info?.asOf || ''} 收盤的快照，不會自動更新`; quiet = true; }
   e.hidden = !t; e.classList.toggle('quiet', quiet); e.textContent = t; if (b) { const x = document.createElement('button'); x.textContent = b[0]; x.onclick = b[1]; e.append(x); }

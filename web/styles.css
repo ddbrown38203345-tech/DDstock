@@ -42,6 +42,7 @@ label{display:grid;gap:4px;font-size:.9375rem;color:var(--mute)}label input,labe
 /* ── 外框 ── */
 #top{position:sticky;top:0;z-index:20;display:flex;gap:12px;align-items:center;padding:10px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
 .brand{display:flex;gap:6px;align-items:center;flex:none;min-height:44px;text-decoration:none;white-space:nowrap;font-size:1.125rem;letter-spacing:-.01em}.brand b{font-weight:800}.brand span{font-weight:500}.brand img{display:block}
+.brand .demo{display:grid;place-items:center;width:32px;height:36px;background:var(--bar);color:var(--bar-ink);border-radius:6px;white-space:normal;text-align:center;font-size:clamp(13px,.8125rem,15px);line-height:1.15;font-weight:700}
 #search{position:relative;flex:1;max-width:340px}
 #asof{margin-left:auto;color:var(--mute);font-size:.8125rem;white-space:nowrap}
 #me{position:relative;flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;font-size:.9375rem;white-space:nowrap}#me i{position:absolute;right:3px;top:5px;width:11px;height:11px;border-radius:50%;background:var(--warn);border:2px solid var(--bg)}
