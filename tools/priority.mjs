@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { start, layout, STATE } from './browser.mjs';
 
-const { open, visit, watch, stop } = await start();
+const { base, open, visit, watch, stop } = await start();
 try {
   for (const [mode, off] of [['360:xl:easy:light', []], ['390', []], ['1280', []]]) {
     const c = await open(layout(mode), { state: { ...STATE, set: { ...STATE.set, off } }, h: 844 }), p = await c.newPage(), errors = watch(p);
@@ -55,4 +55,31 @@ try {
     assert.deepEqual(errors, []);
     console.log(mode, old, '→', now, '輸入即更新、第一次點擊存檔、空值還原、上下限對調'); await ctx.close();
   }
+  // 故意把族群清單留到離開自選後才回來，確定不會替已卸下的搜尋欄綁定事件。
+  const late = await open(layout('390')), tab = await late.newPage(), problems = watch(tab);
+  let release;
+  const paused = new Promise(resolve => { release = resolve; });
+  await tab.route(url => url.origin === new URL(base).origin && url.pathname.endsWith('/themes.json'), async route => {
+    await paused; await route.continue();
+  });
+  try {
+    const pending = tab.waitForRequest(req => new URL(req.url()).pathname.endsWith('/themes.json'));
+    assert.equal(await visit(tab, 'watch'), false); await pending;
+    await tab.waitForSelector('#ai', { state: 'attached' });
+    assert.equal(await visit(tab, 'index'), false);
+    assert.equal(await tab.locator('#ai').count(), 0);
+    release();
+    await tab.evaluate(async () => {
+      const url = window.performance.getEntriesByType('resource').find(r => new URL(r.name).pathname.endsWith('/lookup.js')).name;
+      await (await import(url)).finderOf();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    assert.deepEqual(problems, []);
+    assert.equal(await visit(tab, 'watch'), false);
+    await tab.waitForFunction(() => typeof document.querySelector('#ai')?.stock === 'function');
+    await tab.fill('#ai', '2330');
+    assert.equal(await tab.evaluate(() => document.querySelector('#ai').stock()?.id), '2330');
+    assert.deepEqual(problems, []);
+    console.log('切頁後才收到查詢資料不報錯，回自選仍能搜尋');
+  } finally { release(); await late.close(); }
 } finally { await stop(); }
