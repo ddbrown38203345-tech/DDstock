@@ -20,6 +20,15 @@ test('被對方拒絕就全部停下，至少等 20 分鐘；其他錯誤只跳�
   let t = 1e12, said = ''; const m = makeMeter({ limit: 10, clock: () => t, onStop: e => { said = e; } }); assert.equal(await m.call(async () => { throw new Error('x：HTTP 500'); }), undefined); assert.equal(m.left, 9);
   assert.equal(await m.call(async () => { throw new Error('x：HTTP 402'); }), undefined); assert.equal(m.left, 0); assert.match(said, /402/); assert.ok(m.wait(1) >= 20 * MIN); t += 20 * MIN; assert.equal(m.wait(1), 0); m.refill(); assert.equal(m.left, 8);
 });
+test('兩輪靠得太近時，等免費次數恢復再補；要等太久的不等；一小時內加起來不超過上限', async () => {
+  let t = 1e12, slept = 0; const clock = () => t, sleep = async ms => { slept += ms; t += ms; }, spend = async m => { let n = 0; while (m.left > 0) { await m.call(async () => { t += 900; }); n++; } return n; };
+  const a = makeMeter({ limit: 250, clock }); assert.equal(await spend(a), 250); t += 44 * MIN; // 上一輪用完，44 分鐘後又開始
+  const b = makeMeter({ limit: 250, clock, book: a.book }); assert.equal(b.left, 0); assert.equal(await b.pause(t, sleep), false); assert.equal(await b.pause(t + 5 * MIN, sleep), false); assert.equal(slept, 0, '要等太久的就不等');
+  const end = t + 18 * MIN; let n = 0; do n += await spend(b); while (await b.pause(end, sleep)); assert.equal(n, 250, '等一下就補得完一整輪'); assert.ok(t < end + 5 * MIN);
+  for (const [x] of b.book) assert.ok(b.book.reduce((s, [y, k]) => y > x - 60 * MIN && y <= x ? s + k : s, 0) <= 250);
+  assert.equal(await makeMeter({ limit: 0, clock }).pause(t + MIN, sleep), false, '沒有次數可用時不會一直空轉');
+  const c = makeMeter({ limit: 9, clock }); await c.call(async () => { throw new Error('HTTP 402'); }); assert.equal(await c.pause(t + 18 * MIN, sleep), false, '被拒絕就停，不會等一下又去問');
+});
 test('日 K 換成官方逐日成交：補回漏掉的日子、更正價格與成交量，除權息照官方參考價', async () => {
   const real = bars(100, 5e6).map((r, i) => i >= 150 ? [r[0], 95, 96, 94, 95 + (i % 2 ? 0.5 : 0), 5e6] : r), src = real.filter((_, i) => i !== 40).map((r, i) => i < 100 ? [r[0], ...r.slice(1, 5).map(v => v * 0.98), 3e6] : r); // 來源：少一天、早年價格偏低 2%、量少算
   const f = 95.5 / 100.5, { mem, F } = setup({ 'k/1111': { k: kOf(src), dv: [[CAL[150], 5, 0, 5]], sp: [], at: TODAY } }, { price: { 1111: real }, ex: { 1111: { [CAL[150]]: f } } });

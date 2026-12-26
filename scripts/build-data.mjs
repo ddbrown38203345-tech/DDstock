@@ -113,12 +113,11 @@ async function real() {
   else {
     // 平常：法人和 Yahoo 的日 K 同時抓，並留一些次數給有異常的日 K。只補歷史（--fill）時，這些都不用做
     const daily = async () => { await chipDaily(); const upto = await F.ready(), T = await F.chips(top, upto); await F.run(T, Math.min(45, Math.floor(meter.left / 5))); return [upto, T]; };
+    // 兩輪靠得太近時，免費次數還沒恢復：先等，才問得到法人資料出到哪一天。--fill 後面沒有寫小時的不等
+    const end = Date.now() + Number(FILL?.split('=')[1] || 0) * 36e5, pause = () => meter.pause(end, sleep, log); if (FILL) await pause();
     const [upto, T] = FILL ? [await F.ready()] : (await Promise.all([daily(), price().then(usa), big()]))[0], H = await F.history(top, rest);
     const queue = [...H.urgent, ...(T || await F.chips(top, upto)), ...H.top, ...await F.chips(rest.filter(id => !/^00/.test(id)), upto), ...H.rest], n0 = queue.length;
-    for (const end = Date.now() + Number(FILL?.split('=')[1] || 0) * 36e5; ;) {
-      await F.run(queue); await writeCache('fm-used', meter.book); const wait = meter.wait(); if (!queue.length || Date.now() + wait >= end) break;
-      log(`  等 ${Math.ceil(wait / 6e4)} 分鐘，免費次數恢復後再繼續`); await sleep(wait + 1000); meter.refill();
-    }
+    do { await F.run(queue); await writeCache('fm-used', meter.book); } while (queue.length && await pause());
     // 給 GitHub 的流程判斷：什麼都沒補到就不用再存一份快取
     if (FILL) { log(queue.length ? `還有 ${queue.length} 件沒補，下次接著補` : '歷史都補齊了'); if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `changed=${queue.length < n0}\n`); return null; }
   }

@@ -43,7 +43,7 @@ jobs:
       # 還沒有完整更新過，就先不補
       - id: fill
         if: steps.cache.outputs.cache-matched-key != ''
-        run: npm run fill
+        run: npm run data -- --fill=0.3   # GitHub 常晚半小時以上才開始，兩輪會靠得太近。免費次數還沒恢復時，最多等 18 分鐘
         env:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
           FIRST_FILE: ${{ runner.temp }}/first.json
