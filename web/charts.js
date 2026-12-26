@@ -5,8 +5,8 @@ import { sma } from './core/indicators.js';
 // 容器寬度改變時重畫；高度變動不重畫，避免來回觸發
 const fit = (el, draw) => { let w = 0; const go = () => { const c = el.clientWidth; if (c && c !== w) { w = c; draw(c); } }; new ResizeObserver(go).observe(el); go(); };
 const mount = (el, h, fn) => { el.style.position = 'relative'; const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; fit(el, w => { el.innerHTML = fn(w, h); el.append(tip); }); return tip; };
-const hover = (el, tip, rows, L, html) => {
-  const mv = e => { const r = el.getBoundingClientRect(), i = Math.floor((e.clientX - r.left - L) / (r.width - L) * rows.length); if (i < 0 || i >= rows.length) { tip.hidden = true; return; } tip.hidden = false; tip.innerHTML = html(rows[i], i); const x = e.clientX - r.left; tip.style.left = Math.max(0, Math.min(r.width - tip.offsetWidth, x - tip.offsetWidth / 2)) + 'px'; tip.style.top = '0'; };
+const hover = (el, tip, rows, L, html, R = 0) => {
+  const mv = e => { const r = el.getBoundingClientRect(), i = Math.floor((e.clientX - r.left - L) / (r.width - L - R) * rows.length); if (i < 0 || i >= rows.length) { tip.hidden = true; return; } tip.hidden = false; tip.innerHTML = html(rows[i], i); const x = e.clientX - r.left; tip.style.left = Math.max(0, Math.min(r.width - tip.offsetWidth, x - tip.offsetWidth / 2)) + 'px'; tip.style.top = '0'; };
   el.addEventListener('pointermove', mv); el.addEventListener('pointerdown', mv); el.addEventListener('pointerleave', () => { tip.hidden = true; });
 };
 
@@ -42,6 +42,23 @@ export function line(el, rows, { h = 190, series = [{ k: 1, color: null, name: '
   const f = v => log ? Math.log(v) : v, un = v => log ? Math.exp(v) : v, vals = rows.flatMap(r => series.map(s => r[s.k]).filter(v => v != null).map(f)).concat(zero ? [0] : []), lo = Math.min(...vals), hi = Math.max(...vals), L = 60, B = 22, far = v => Math.abs(v) > (hi - lo) * 0.09, G = zero ? [...[hi, lo].filter(far), 0] : [hi, (hi + lo) / 2, lo];
   const tip = mount(el, h, (w, H) => { const x = i => L + i / (rows.length - 1) * (w - L - 6), y = v => 8 + (hi - v) / (hi - lo || 1) * (H - B - 16); return `<svg width="${w}" height="${H}" role="img" aria-label="${esc(label)}">${G.map(v => `<line x1="${L}" x2="${w}" y1="${y(v)}" y2="${y(v)}" stroke="var(--${zero && !v ? 'axis' : 'grid'})"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${n(un(v), d)}${unit === '%' ? '%' : ''}</text>`).join('')}${series.map(s => `<path d="${rows.map((r, i) => r[s.k] == null ? '' : `${i && rows[i - 1][s.k] != null ? 'L' : 'M'}${x(i).toFixed(1)} ${y(f(r[s.k])).toFixed(1)}`).join('')}" fill="none" stroke="${s.color || 'var(--blue)'}" stroke-width="2" stroke-linejoin="round"/>`).join('')}<text x="${L}" y="${H - 5}">${esc(rows[0][0])}</text><text x="${w}" y="${H - 5}" text-anchor="end">${esc(rows.at(-1)[0])}</text></svg>`; });
   hover(el, tip, rows, L, r => series.filter(s => r[s.k] != null).map(s => `<b>${n(r[s.k], d)}${esc(unit)}</b> ${esc(s.name)}`).join('　') + `　${esc(r[0])}`);
+}
+
+// 河流圖：把每股獲利（或淨值）乘上幾個倍數，畫成由淺到深的色帶，股價在哪一帶一眼看得出來
+// pts：[[日期, 股價, 每股獲利或淨值（可以沒有）, 倍數], …]；q：由小到大的倍數。直的用比例尺：漲一倍的高度都一樣，十年前的起伏才看得到
+export function river(el, pts, { q, h = 240, name = '本益比', dp = 1, label = '河流圖' }) {
+  const L = 50, R = 46, B = 22, T = 8, ln = Math.log, P = pts.map(p => p[1]), top = Math.max(...P), low = Math.min(...P), E = pts.filter(p => p[2]).map(p => p[2]), hi = ln(Math.max(top * 1.06, Math.min(top * 1.6, Math.max(...E) * q.at(-1)))), lo = ln(Math.min(low * 0.94, Math.max(low * 0.6, Math.min(...E) * q[0])));
+  const seg = []; pts.forEach((p, i) => { if (!p[2]) return; if (i && pts[i - 1][2]) seg.at(-1).push(i); else seg.push([i]); });
+  const nice = []; for (let k = -2; k < 6; k++) for (const m of [1, 2, 3, 5, 7]) { const v = m * 10 ** k; if (ln(v) > lo + (hi - lo) * 0.04 && ln(v) < hi - (hi - lo) * 0.02) nice.push(v); } const step = Math.ceil(nice.length / 4), G = nice.filter((_, i) => i % step === 0);
+  const tip = mount(el, h, (w, H) => {
+    const x = i => L + i / (pts.length - 1) * (w - L - R), yy = v => T + (hi - v) / (hi - lo) * (H - B - T), y = v => Math.max(T, Math.min(H - B, yy(ln(v)))), pt = (i, k) => `${x(i).toFixed(1)} ${y(pts[i][2] * q[k]).toFixed(1)}`;
+    const area = k => seg.map(s => `M${s.map(i => pt(i, k)).join('L')}L${[...s].reverse().map(i => pt(i, k + 1)).join('L')}Z`).join('');
+    // 右邊寫倍數；兩條線太近時字往下讓，超出範圍的不寫
+    const last = pts.findLast(p => p[2]), tags = pts.at(-1)[2] ? q.map(v => [v, yy(ln(last[2] * v))]).filter(t => t[1] >= T - 1 && t[1] <= H - B + 1).sort((a, b) => a[1] - b[1]) : []; tags.forEach((t, i) => { if (i) t[1] = Math.max(t[1], tags[i - 1][1] + 14); });
+    const Y = []; pts.forEach((p, i) => { if (i && p[0].slice(0, 4) !== pts[i - 1][0].slice(0, 4)) Y.push([i, p[0].slice(0, 4)]); }); const every = Math.max(1, Math.ceil(Y.length / ((w - L - R) / 46)));
+    return `<svg width="${w}" height="${H}" role="img" aria-label="${esc(label)}">${G.map(v => `<line x1="${L}" x2="${w - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${n(v, v < 1 ? 1 : 0)}</text>`).join('')}${[.13, .27, .42, .58].slice(0, q.length - 1).map((o, k) => `<path d="${area(k)}" fill="var(--blue)" opacity="${o}"/>`).join('')}<path d="${pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p[1]).toFixed(1)}`).join('')}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>${tags.filter(t => t[1] <= H - B + 6).map(t => `<text x="${w - R + 5}" y="${(t[1] + 4).toFixed(1)}">${n(t[0], dp)}倍</text>`).join('')}${Y.filter((_, i) => (Y.length - 1 - i) % every === 0).map(([i, t]) => `<text x="${x(i).toFixed(1)}" y="${H - 5}" text-anchor="middle">${t}</text>`).join('')}</svg>`;
+  });
+  hover(el, tip, pts, L, p => `<b>${n(p[1], p[1] < 1000 ? 1 : 0)} 元</b>　${p[3] == null ? `沒有${esc(name)}` : `${esc(name)} ${n(p[3], dp)} 倍`}　${esc(p[0].replaceAll('-', '/'))}`, R);
 }
 
 // color：旁邊已經有今天的漲跌時用灰色，免得走勢往下、今天卻是漲，看起來互相矛盾

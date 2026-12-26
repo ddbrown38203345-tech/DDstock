@@ -1,11 +1,11 @@
 // 共用：格式化、資料讀取、本機儲存、自選清單
-export const VERSION = '1.5.1';
+export const VERSION = '1.6.0';
 import { unpack, alignChip } from './core/kbars.js';
 import { LOCKED, open } from './lock.js';
 import { ID } from './core/backup.js';
 import * as A from './core/alarm.js';
 import { syncable } from './core/merge.js';
-import { fmURL, parseInstStock, parseMarginHist, parseRevHist, parseFinHist, withRev } from './core/finmind.js';
+import { fmURL, parseInstStock, parseMarginHist, parseRevHist, parseFinHist, withRev, parsePER, parseCash, parseStockpile, parseShorts } from './core/finmind.js';
 import { parseStockNews } from './core/news.js';
 import { CHIP } from './core/stock.js';
 import { dayWord } from './core/dates.js';
@@ -119,6 +119,10 @@ export const newsLive = async id => {
 };
 export const chipLive = async (id, bars, asOf, sp) => { const r = await day('c', id, asOf, async () => { const from = ago(asOf, 560), [a, b] = await Promise.all([fm('TaiwanStockInstitutionalInvestorsBuySell', id, from), fm('TaiwanStockMarginPurchaseShortSale', id, from)]); return { inst: parseInstStock(a), mg: parseMarginHist(b) }; }); if (!r?.inst?.length) return null; const i = alignChip(bars, r.inst, true, 3, sp), m = alignChip(bars, r.mg, false, 2, sp), lots = (a, k = 1000) => a.map(v => v == null ? null : Math.round(v / k)); return { last: r.inst.at(-1)[0], ...(i ? { f: lots(i[0]), t: lots(i[1]), d: lots(i[2]) } : {}), ...(m ? { m: lots(m[0], 1), sh: lots(m[1], 1) } : {}) }; };
 export const finLive = (id, asOf) => day('f', id, asOf, async () => { const [a, b] = await Promise.all([fm('TaiwanStockMonthRevenue', id, ago(asOf, 1900)), fm('TaiwanStockFinancialStatements', id, ago(asOf, 2000))]), yi = v => v == null ? null : Math.round(v / 1e6) / 100; const rev = parseRevHist(a); return { rev: rev.map(r => [r[0], yi(r[1])]), fin: withRev(parseFinHist(b), rev).map(r => [r[0], ...r.slice(1, 5).map(yi), r[5]]) }; });
+// 個股頁的深入檢查，打開分頁才查：十年的本益比與淨值比、五年多的現金流和存貨、一年多的借券賣出、當沖和外資持股
+export const valueLive = (id, asOf) => day('v', id, asOf, async () => parsePER(await fm('TaiwanStockPER', id, ago(asOf, 3660))));
+export const cashLive = (id, asOf) => day('q', id, asOf, async () => { const [a, b] = await Promise.all([fm('TaiwanStockCashFlowsStatement', id, `${asOf.slice(0, 4) - 5}-01-01`), fm('TaiwanStockBalanceSheet', id, ago(asOf, 620))]), yi = l => l.map(r => [r[0], ...r.slice(1).map(v => v == null ? null : Math.round(v / 1e6) / 100)]); return { cash: yi(parseCash(a)), pile: yi(parseStockpile(b)) }; });
+export const shortLive = (id, asOf) => day('s', id, asOf, async () => { const l = await Promise.allSettled(['TaiwanDailyShortSaleBalances', 'TaiwanStockDayTrading', 'TaiwanStockShareholding'].map(k => fm(k, id, ago(asOf, 400)))); if (l.every(x => x.status === 'rejected')) throw l[0].reason; return parseShorts(...l.map(x => x.value)); });
 
 // ── 小工具 ──
 // undo：[按鈕文字, 函式]，剛剛那一步可以復原

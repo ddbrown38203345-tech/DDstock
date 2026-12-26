@@ -1,6 +1,7 @@
 // 個股：兩大條件篩選、技術／籌碼／基本面評分、買賣區間與停損。全部是固定規則，畫面上都看得到理由。
 import { enrich, clamp, mean } from './indicators.js';
 import { onTick } from './risk.js';
+import { trapWarn } from './trap.js';
 
 export const DEFAULT_RULES = { maxPE: 25, minRevYoY: 0, minMonthRev: 1e8, maxNonOp: 50 };
 const pct = (v, d = 1) => v == null ? '無資料' : `${v > 0 ? '+' : ''}${v.toFixed(d)}%`, yi = v => (v / 1e8).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -63,7 +64,7 @@ const active = (flags, date) => (flags || []).filter(f => FLAG[f.k] && !(f.k ===
 
 const THIN = 1e7; // 近 20 日平均一天成交不到 1,000 萬元，算成交太少
 // 買之前要先知道的事：交易所警示、財務體質、質押、內部人賣股、除權息、流動性。回傳 [嚴重度, 標題, 說明]
-export function cautions({ flags = [], fund = {}, exdiv = [], asOf = '', turnover = null, etf = false, kind = '' } = {}) {
+export function cautions({ flags = [], traps = [], fund = {}, exdiv = [], asOf = '', turnover = null, etf = false, kind = '' } = {}) {
   const o = [], on = active(flags, asOf), get = k => on.find(f => f.k === k), md = d => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
   if (RISKY[kind]) o.push(['critical', kind === 'inv' ? '反向型 ETF，和大盤相反' : '槓桿型 ETF，漲跌放大', RISKY[kind][1]]); if (kind === 'fut') o.push(['warning', '期貨型 ETF', '買的是期貨，每個月換約都有成本，長期會比現貨的價格少賺。']);
   if (get('stop')) o.push(['critical', '停止交易', '目前暫停買賣，買不到也賣不掉。']);
@@ -74,6 +75,7 @@ export function cautions({ flags = [], fund = {}, exdiv = [], asOf = '', turnove
   const nw = get('fresh'); if (nw) o.push(['serious', '剛掛牌不久', `${md(nw.from)} 才在目前的市場掛牌。之前如果是興櫃，那段 K 線沒有漲跌幅限制、成交也少，所以均線、支撐和大跌機率都比較不準。`]);
   if (get('tv')) o.push(['serious', '被投資節目異常推介', '證交所公告這檔股票被投資理財節目異常推介，追高的風險比較大，先不要跟。']);
   if (!etf) {
+    o.push(...trapWarn(traps, asOf));
     if (fund.debt > 70 && fund.industry !== '金融保險業') o.push(['warning', '負債比偏高', `負債占資產 ${fund.debt.toFixed(0)}%，景氣差或升息時壓力大。`]);
     if (fund.cur != null && fund.cur < 100 && fund.industry !== '金融保險業') o.push(['warning', '短期償債能力偏弱', `流動比 ${fund.cur.toFixed(0)}%，一年內要還的錢比手上能動用的多。`]);
     if (fund.pledge >= 50) o.push(['warning', '董監事質押比例高', `董監事把 ${fund.pledge.toFixed(0)}% 的持股拿去借錢，股價大跌時可能被迫賣股。`]);

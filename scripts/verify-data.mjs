@@ -10,6 +10,7 @@ import { CASES } from '../web/core/macro.js';
 import { safe } from '../web/core/news.js';
 import { GROUPS } from '../web/core/etf.js';
 import { etfKind } from '../web/core/stock.js';
+import { TRAP } from '../web/core/trap.js';
 import { THEMES } from '../lib/universe.mjs';
 
 export function verify(dir, { cache = null, now = Date.now() } = {}) {
@@ -85,7 +86,9 @@ export function verify(dir, { cache = null, now = Date.now() } = {}) {
   const soft = rows.filter(r => ['lev', 'inv'].includes(etfKind(g(r, 'id'))) && (g(r, 'risk') < 65 || !['avoid', null, undefined, ''].includes(g(r, 'act')))).map(r => g(r, 'id')); must(!soft.length, '槓桿和反向 ETF 都標成高風險', soft.slice(0, 5).join('、'));
   // 新聞：連結安全、時間合理。抓不到只提醒，不擋發布
   const W = read('news'), wl = W ? [...Object.values(W.mk).flat()] : []; must(W && wl.every(r => r.length === 4 && safe(r[3]) && r[1]) && W.co.every(r => /^\d{4}-\d{2}-\d{2}$/.test(r[0]) && r[3]), '新聞與公告的格式正確'); if (W) { hope(W.at && now - Date.parse(W.at) < 864e5, '新聞在一天內更新過', W.at || '還沒抓過'); hope(W.mk.tw.length >= 5, '有台股財經新聞', `台股 ${W.mk.tw.length}、國際 ${W.mk.intl.length}、證交所 ${W.mk.ex.length} 則`); hope(W.co.length > 0, '有公司公告', `${W.co.length} 則`); }
-  const big = ['market', 'stocks', 'themes', 'us', 'check', 'cal', 'lab', 'news', 'etf', 'macro'].map(f => [f, statSync(`${dir}/${f}.json`).size]).filter(([, s]) => s > 2.5e6); must(!big.length, '檔案大小正常', big.map(([f, s]) => `${f} ${(s / 1e6).toFixed(1)}MB`).join('、'));
+  // 避雷名單：種類認得、日期合理，而且和總表說的一樣。抓不到只提醒
+  const Z = read('trap'), zb = (Z?.rows || []).filter(r => !r.l.length || r.l.some(x => !Object.hasOwn(TRAP, x.k) || !/^\d{4}-\d{2}-\d{2}$/.test(x.d) || x.d > new Date(now + 864e5).toISOString().slice(0, 10) && x.k !== 'biz' || !x.t)).map(r => r.id), zs = rows.filter(r => g(r, 'tr')).length; must(Z && !zb.length && zs <= Z.rows.length, '避雷名單的格式正確', zb.slice(0, 5).join('、')); hope(Z?.rows.length > 20, '有避雷名單', `${Z?.rows.length ?? 0} 家`);
+  const big = ['market', 'stocks', 'themes', 'us', 'check', 'cal', 'lab', 'news', 'etf', 'macro', 'trap'].map(f => [f, statSync(`${dir}/${f}.json`).size]).filter(([, s]) => s > 2.5e6); must(!big.length, '檔案大小正常', big.map(([f, s]) => `${f} ${(s / 1e6).toFixed(1)}MB`).join('、'));
   for (const f of M.failures || []) add('warn', `${f.name} 這次沒有更新`, f.stale ? `沿用 ${f.stale.slice(0, 16)}` : '相關欄位會空白'); return out;
 }
 

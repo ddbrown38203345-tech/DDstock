@@ -14,6 +14,7 @@ import { collect } from '../lib/news.mjs';
 import { unpack, later } from '../web/core/kbars.js';
 import { THEMES, US } from '../lib/universe.mjs';
 import { INDEX } from '../web/core/indices.js';
+import { mergeTraps } from '../web/core/trap.js';
 
 const OUT = process.env.OUT_DIR || 'web/data', CACHE = process.env.CACHE_DIR || 'cache', args = process.argv.slice(2), has = a => args.includes(a), log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const MAX_CORE = Number(process.env.MAX_DEEP || 950), YAHOO_MS = Number(process.env.YAHOO_MIN || 25) * 60e3, FILL = args.find(a => /^--fill(=[\d.]+)?$/.test(a)), NEWS = has('--news'), OFFLINE = has('--no-fetch') || NEWS || !!FILL;
@@ -38,7 +39,7 @@ async function real() {
   })();
   const all = (async () => {
     raw.quotes = await use('quotes', 2, P.quotes) || {}; raw.list = await use('listed', 72, P.list) || []; raw.val = await use('valuation', 2, P.valuation) || {}; raw.rev = await use('revenue', 12, P.revenue) || {}; raw.eps = await use('eps', 12, P.eps) || {}; const bul = await use('bulletin2', NEWS ? 1 : 2, P.bulletin, OFFLINE && !NEWS) || {}; raw.co = bul.news || []; raw.confNew = bul.conf || [];
-    raw.flags = await use('flags', 3, P.flags) || {}; raw.exdiv = await use('exdiv', 6, P.exDiv) || {}; raw.ratios = await use('ratios', 24, P.ratios) || {}; raw.balance = await use('balance', 24, P.balance) || {}; raw.pledge = await use('pledge', 72, P.pledge) || {}; raw.insider = await use('insider', 6, P.insider) || {};
+    raw.flags = await use('flags', 3, P.flags) || {}; raw.exdiv = await use('exdiv', 6, P.exDiv) || {}; raw.ratios = await use('ratios', 24, P.ratios) || {}; raw.balance = await use('balance', 24, P.balance) || {}; raw.pledge = await use('pledge', 72, P.pledge) || {}; raw.insider = await use('insider', 6, P.insider) || {}; raw.traps = await use('traps', 12, P.traps) || {};
     raw.meetings = await use('meetings', 24, P.meetings) || []; raw.halts = await use('halts', 6, P.halts) || []; raw.holidays = await use('holidays', 72, P.holidays) || []; raw.etf = await use('etf', 72, P.etf) || {}; raw.directors = await use('directors', 72, P.directors) || { rows: {} };
     raw.marginStock = await use('marginStock', 3, P.marginStock) || {}; raw.instOTC = await use('instOTC', 2, P.instOTC) || { rows: {} };
   })();
@@ -65,6 +66,8 @@ async function real() {
   // 法說會只會在公告當天出現，所以逐日累積；董監持股每月公布一次，留下歷史才能看增減
   const conf = new Map((await readCache('confAll') || []).concat(raw.confNew).map(c => [c[0] + c[1], c])); raw.conf = [...conf.values()].filter(c => c[1] >= addDays(last, -10)).sort((a, b) => a[1] < b[1] ? -1 : 1); const dirs = await readCache('dirHist') || {}; if (raw.directors.ym) dirs[raw.directors.ym] = Object.fromEntries(Object.entries(raw.directors.rows).map(([id, v]) => [id, v[0]])); raw.dirHist = dirs; for (const k of Object.keys(dirs).sort((a, b) => a - b).slice(0, -13)) delete dirs[k];
   if (!OFFLINE || NEWS) { await writeCache('confAll', raw.conf); await writeCache('dirHist', dirs); }
+  // 裁罰、經營權異動這些名單會換年度，所以自己留一年
+  raw.traps = mergeTraps(await readCache('trapAll'), raw.traps, today); if (!OFFLINE) await writeCache('trapAll', raw.traps);
   // 每天留一份全市場官方行情，漏跑一兩天時可以補
   const qd = {}; for (const id of quoted) { const q = raw.quotes[id]; if (q.date) (qd[q.date] ??= {})[id] = [q.o, q.h, q.l, q.c, q.v]; } if (!OFFLINE) for (const [d, rows] of Object.entries(qd)) if (Object.keys(rows).length > 300) await writeCache(`day/${d}`, rows);
   const dayRows = {}; const dayOf = async d => dayRows[d] ??= await readCache(`day/${d}`) || {};

@@ -1,4 +1,5 @@
 // 持股健檢：把「我的風控規則」一條一條拿來檢查，列出盲點與該做的事。純函式。
+import { TRAP } from './trap.js';
 export const RULES = { risk: 1, one: 20, group: 40, stop: 8, all: 6, back: 50 };
 export const RULE_TEXT = {
   risk: ['一筆買進最多賠總資金的', '%', 0.25, 5, '賠錢是一定會發生的，先決定賠多少，再決定買幾股。'],
@@ -42,6 +43,7 @@ export function health({ rows, capital = 0, rules = {}, light = {}, like = null,
   const open = rows.reduce((s, r) => s + Math.max(0, r.value - r.value / r.price * (r.stop > 0 ? r.stop : r.price * (1 - R.stop / 100))), 0), back = rows.filter(r => r.peak && r.peak.pct >= 20 && (r.peak.pct - r.peak.now) / r.peak.pct * 100 > R.back), poor = rows.filter(r => r.ok2 === false), thin = rows.filter(r => !r.us && r.amt != null && r.amt < 0.3), down = rows.filter(r => r.down > 0 && r.pnlPct < 0), cyc = rows.filter(r => r.cyc), wild = cyc.filter(r => none.includes(r)), deep = rows.filter(r => !hit.includes(r) && r.pnlPct <= -15);
   add('hit', '沒有跌破停損還抱著', '跌破停損還抱著', !hit.length, 'critical', hit.length ? `${names(hit)}已經跌破你設的停損價。` : '目前沒有股票跌破停損價。', '照原本的計畫出場。最貴的虧損，都是從「再等等看」開始的。');
   add('flag', '沒有被交易所處置的股票', '有被交易所處置的股票', !flag.length, 'critical', flag.length ? `${names(flag)}被處置、變更交易或停止交易，想賣可能賣不掉。` : soft.length ? `${names(soft)}有注意或接近處置的紀錄，先不要加碼。` : '都沒有處置或變更交易的紀錄。', '先看個股頁的說明，能減碼就先減碼。');
+  const trap = rows.filter(r => r.tr); add('trap', '公司都沒有出過事', '有公司出過事', !trap.length, 'warning', trap.length ? `${trap.slice(0, 4).map(r => `${r.name}：${r.tr.split(' ').map(k => TRAP[k]?.[0]).filter(Boolean).join('、')}`).join('；')}${trap.length > 4 ? `；另外還有 ${trap.length - 4} 檔` : ''}。` : '最近一年沒有被罰、換經營權或董監持股不足的紀錄。', '到個股頁的「風險」看發生什麼事。公司不老實，財報好看也要打折，部位不要大。');
   add('stop', '每檔都有停損價', `有 ${none.length} 檔還沒設停損價`, !none.length, 'serious', none.length ? `${names(none)}還沒有停損價。${wild.length ? `${wild.length < none.length ? `其中${names(wild)}` : wild.length > 1 ? '這幾檔都' : '它'}是景氣循環股，獲利最好的時候往往就是股價高點，更不能沒有停損。` : ''}` : '每檔股票都設好停損價了。', '寫下「跌到多少就賣」。寫不出來，代表還沒想好就買了。');
   add('back', '獲利沒有大幅吐回', '獲利大幅吐回', !back.length, 'serious', back.length ? back.slice(0, 3).map(r => `${r.name}最多曾賺 ${n(r.peak.pct)}%，現在${r.peak.now >= 0 ? `剩 ${n(r.peak.now)}%` : `變成賠 ${n(-r.peak.now)}%`}`).join('；') + '。' : '沒有「抱上去又抱下來」的情形。', '用移動停利保住剩下的獲利，不要等它漲回最高點。');
   ask('one', `單一個股不超過 ${n(R.one)}%`, `單一個股超過 ${n(R.one)}%`, !big.length, 'serious', big.length ? big.slice(0, 3).map(r => `${r.name}占 ${n(pct(r.value))}%`).join('、') + '。' : `最大的一檔占 ${n(Math.max(...rows.map(r => pct(r.value))))}%。`, '一檔出事就會傷到整體，分批降到上限以下。');

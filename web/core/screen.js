@@ -6,7 +6,7 @@ import { RULES } from './strategy.js';
 // [欄位, 名稱, 單位, 白話說明, 預設運算, 預設值, 小數位]
 export const FIELDS = {
   安全檢查: [
-    ['pass', '通過兩大條件', null, `本益比 ${DEFAULT_RULES.maxPE} 倍以下，而且有營收、有獲利、營收還在成長。`], ['healthy', '沒有虧損或轉型問題', null, '近四季和本業都有賺錢，不是靠業外，營收有成長。沒有限制本益比。'], ['clean', '沒有交易所警示', null, '沒有被列為注意、處置、變更交易。'], ['ok', '燈號不是避開', null, '排除趨勢向下或風險高、現在先不要買的股票。'], ['go', '燈號是可分批', null, '只留下現在條件不錯、可以分批買的股票。'], ['nocyc', '不是景氣循環股', null, '排除載板、記憶體、航運、鋼鐵這類獲利起落很大的股票。'],
+    ['pass', '通過兩大條件', null, `本益比 ${DEFAULT_RULES.maxPE} 倍以下，而且有營收、有獲利、營收還在成長。`], ['healthy', '沒有虧損或轉型問題', null, '近四季和本業都有賺錢，不是靠業外，營收有成長。沒有限制本益比。'], ['clean', '沒有交易所警示', null, '沒有被列為注意、處置、變更交易。'], ['notrap', '公司沒有出過事', null, '最近一年沒有被金管會罰、被交易所罰違約金、換經營權或本業大改，董監事持股也夠。'], ['ok', '燈號不是避開', null, '排除趨勢向下或風險高、現在先不要買的股票。'], ['go', '燈號是可分批', null, '只留下現在條件不錯、可以分批買的股票。'], ['nocyc', '不是景氣循環股', null, '排除載板、記憶體、航運、鋼鐵這類獲利起落很大的股票。'],
     ['risk', '風險分數', '分', '5 到 100，越低越穩。看平常的波動、是不是漲過頭、近半年最深的跌幅；成交太少的至少 40。', '<=', 50], ['vol', '一年的波動', '%', '股價平常上下震動多大。台積電約 30 到 40。', '<=', 40], ['mdd', '近半年從高點最深跌', '%', '負數。-20 代表曾經從高點跌掉兩成。', '>=', -20], ['amt', '當日成交金額', '億', '太小的股票急著賣時會賣不掉。', '>=', 0.5, 1],
   ],
   基本面: [
@@ -25,7 +25,7 @@ export const F = Object.fromEntries(Object.entries(FIELDS).flatMap(([g, l]) => l
 // 建立一個欄位的預設條件
 export const make = k => F[k].yes ? { f: k } : F[k].op === 'in' ? { f: k, op: 'in', v: F[k].v, w: F[k].w } : { f: k, op: F[k].op, v: F[k].v };
 // 總表的一列加上是非題的答案
-export const widen = r => { const q = qualify(rowFund(r)), sg = (r.sg || '').split(' '); return { ...r, ...Object.fromEntries(RULES.map(x => ['g_' + x.id, sg.includes(x.id) ? 1 : 0])), pass: q.pass ? 1 : 0, healthy: q.healthy ? 1 : 0, clean: r.w ? 0 : 1, ok: r.act && r.act !== 'avoid' ? 1 : 0, go: r.act === 'buy' ? 1 : 0, nocyc: rowCyclic(r) ? 0 : 1 }; };
+export const widen = r => { const q = qualify(rowFund(r)), sg = (r.sg || '').split(' '); return { ...r, ...Object.fromEntries(RULES.map(x => ['g_' + x.id, sg.includes(x.id) ? 1 : 0])), pass: q.pass ? 1 : 0, healthy: q.healthy ? 1 : 0, clean: r.w ? 0 : 1, notrap: r.tr ? 0 : 1, ok: r.act && r.act !== 'avoid' ? 1 : 0, go: r.act === 'buy' ? 1 : 0, nocyc: rowCyclic(r) ? 0 : 1 }; };
 export function hit(r, c) { const d = F[c.f], x = r[c.f]; if (!d) return true; if (d.yes) return x === 1; if (c.f === 'debt' && r.ind === '金融保險業') return true; if (c.f === 'pl' && x == null) return true; if (x == null) return false; return c.op === '>=' ? x >= c.v : c.op === '<=' ? x <= c.v : x >= c.v && x <= c.w; }
 // 逐條篩選，並記下每加一條剩幾檔
 export function run(rows, conds) { let v = rows; const left = conds.map(c => (v = v.filter(r => hit(r, c))).length); return { rows: v, left }; }
