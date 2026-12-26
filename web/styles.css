@@ -79,7 +79,7 @@ footer{max-width:1240px;margin:24px auto 0;padding:16px;color:var(--mute);font-s
 .mon12{display:grid;gap:6px;grid-template-columns:repeat(6,1fr);margin:12px 0}.mon12>div{background:var(--card2);border-radius:8px;padding:6px 8px;min-width:0}.mon12 small{display:block;font-size:.875rem}.mon12 b{font-size:.9375rem;white-space:nowrap}
 @media(min-width:900px){.mon12{grid-template-columns:repeat(12,1fr)}}@media(max-width:480px){.mon12{grid-template-columns:repeat(4,1fr)}}
 .kpis{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}@media(min-width:760px){.kpis.ten{grid-template-columns:repeat(5,minmax(0,1fr))}}@media(min-width:600px) and (max-width:999px){.kpis:has(>:nth-child(6):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}}
-.kpis>*{background:var(--card);border-radius:10px;padding:10px 12px;text-decoration:none}.kpis b{display:block;font-size:1.25rem;line-height:1.35}.kpis small{font-size:.875rem}
+.kpis>*{background:var(--card);border-radius:10px;padding:10px 12px;text-decoration:none;container-type:inline-size}.kpis b{display:block;font-size:1.25rem;font-size:min(1.25rem,15.5cqi);line-height:1.35}/* 格子窄的時候字跟著縮，八位數的金額才不會跑出去 */.kpis small{font-size:.875rem}
 a.tile{display:block}a.tile:hover{background:var(--card2)}.lst+small,.card+small{display:block;margin-top:8px}
 .scroll{position:relative;overflow-x:auto;-webkit-overflow-scrolling:touch}.scroll[data-more]{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 44px),#0000);mask-image:linear-gradient(90deg,#000 calc(100% - 44px),#0000)}
 details>summary{cursor:pointer;padding:10px 0;min-height:44px}
