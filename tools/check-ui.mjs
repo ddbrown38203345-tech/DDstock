@@ -27,6 +27,8 @@ const clash = () => {
   };
   const pair = (a, b, t) => { const see = x => box(x).filter(q => q.right - q.left > 1), A = see(a), B = see(b); if (A.some(p => B.some(q => p.right - q.left > 1.5 && q.right - p.left > 1.5 && p.bottom - q.top > 4 && q.bottom - p.top > 4))) out.add(`${t}疊在一起：「${say(a)}」和「${say(b)}」`); }, next = (l, t) => { for (let i = 0; i + 1 < l.length; i++) pair(l[i], l[i + 1], t); };
   for (const tr of document.querySelectorAll('tr')) if (tr.offsetParent) next([...tr.cells].filter(x => x.offsetParent), '表格');
+  // 表格比卡片裡的空間寬：這台剛好沒被切到，換一支字比較寬的手機就會
+  for (const t of document.querySelectorAll('#view table')) { const f = t.parentElement; if (!t.offsetParent || getComputedStyle(f).overflowX !== 'visible') continue; const c = getComputedStyle(f), over = t.getBoundingClientRect().right - f.getBoundingClientRect().right + parseFloat(c.paddingRight); if (over > 1.5) out.add(`表格比卡片寬 ${Math.round(over)}px：「${say(t)}」`); }
   for (const e of document.querySelectorAll('#view *')) if (e.offsetParent && !e.closest('svg,table,canvas') && e.children.length <= 40 && /flex|grid/.test(getComputedStyle(e).display)) next([...e.children].filter(x => x.offsetParent && getComputedStyle(x).position !== 'absolute'), '並排');
   for (const q of box(document.querySelector('#view'))) if (q.cut && !q.n.parentElement.closest('svg')) out.add(`字被切掉：「${say(q.n.parentElement)}」`);
   for (const e of document.querySelectorAll('#view :is(b,small,span,button,a,td,h1,h2,h3)')) { const f = e.offsetParent && !e.closest('svg,.slide,.scroll') && e.closest('.card,.kpis>div,.board>a,.fc'), z = f && f.getBoundingClientRect().right + 1; if (f && box(e).some(x => x.right > z)) out.add(`字超出框：「${say(e)}」`); }

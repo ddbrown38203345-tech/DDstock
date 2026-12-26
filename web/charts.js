@@ -62,7 +62,7 @@ export function river(el, pts, { q, h = 240, name = '本益比', dp = 1, label =
 }
 
 // color：旁邊已經有今天的漲跌時用灰色，免得走勢往下、今天卻是漲，看起來互相矛盾
-export const spark = (a, w = 96, h = 28, color) => { if (!a?.length) return ''; const v = a.filter(x => x != null), lo = Math.min(...v), hi = Math.max(...v); return `<svg width="${w}" height="${h}" aria-hidden="true"><path d="${a.map((y, i) => `${i ? 'L' : 'M'}${(i / (a.length - 1) * (w - 4) + 2).toFixed(1)} ${(3 + (hi - y) / (hi - lo || 1) * (h - 6)).toFixed(1)}`).join('')}" fill="none" stroke="${color || (a.at(-1) >= a[0] ? 'var(--up)' : 'var(--dn)')}" stroke-width="2"/></svg>`; };
+export const spark = (a, w = 96, h = 28, color) => { if (!a?.length) return ''; const v = a.filter(x => x != null), lo = Math.min(...v), hi = Math.max(...v); return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="${a.map((y, i) => `${i ? 'L' : 'M'}${(i / (a.length - 1) * (w - 4) + 2).toFixed(1)} ${(3 + (hi - y) / (hi - lo || 1) * (h - 6)).toFixed(1)}`).join('')}" fill="none" stroke="${color || (a.at(-1) >= a[0] ? 'var(--up)' : 'var(--dn)')}" stroke-width="2"/></svg>`; };
 
 // 漲跌底色：越紅漲越多、越綠跌越多（跟著使用者選的顏色）；full＝漲跌幾 % 算最深
 const rgb = v => (css(v).match(/\d+/g) || [64, 64, 64]).map(Number);
