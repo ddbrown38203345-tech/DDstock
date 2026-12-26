@@ -1,7 +1,7 @@
 // 共用：格式化、資料讀取、本機儲存、自選清單
-export const VERSION = '1.6.1';
+export const VERSION = '1.7.0';
 import { unpack, alignChip } from './core/kbars.js';
-import { LOCKED, open } from './lock.js';
+import { GUEST, LOCKED, open } from './lock.js';
 import { ID } from './core/backup.js';
 import * as A from './core/alarm.js';
 import { syncable } from './core/merge.js';
@@ -50,8 +50,8 @@ const memo = {};
 // 快照版（npm run snapshot）把個股資料合併成少數幾包，頁面上的 dd-pack 記錄包數，例如 s:48,k:120
 const PK = Object.fromEntries((document.querySelector('meta[name="dd-pack"]')?.content || '').split(',').filter(Boolean).map(x => x.split(':')).map(([k, v]) => [k, +v]));
 export const PACK = Object.keys(PK).length > 0;
-// 讀一個資料檔；上鎖的網站會先解密
-export const pull = async (f, init) => { const r = await fetch(`data/${f}.json`, init); if (!r.ok) throw new Error(`讀不到 ${f}（${r.status}）`); return LOCKED ? open(await r.arrayBuffer(), f) : r.json(); };
+// 讀一個資料檔；上鎖的網站會先解密。訪客讀的是另外一份示意資料，沒有上鎖
+export const pull = async (f, init) => { const r = await fetch(`${GUEST ? 'tour' : 'data'}/${f}.json`, init); if (!r.ok) throw new Error(`讀不到 ${f}（${r.status}）`); return LOCKED && !GUEST ? open(await r.arrayBuffer(), f) : r.json(); };
 const get = f => memo[f] ??= pull(f).catch(e => { delete memo[f]; throw e; });
 export const packOf = (id, k) => [...id].reduce((s, c) => (s * 31 + c.charCodeAt(0)) >>> 0, 7) % k;
 // 總表的欄名只寫一次，讀進來再展開成物件
@@ -64,21 +64,23 @@ export const loadK = async id => { const r = await load('k/' + id), { k, id: _, 
 export const all = async () => { const [a, b] = await Promise.all([load('stocks'), load('us').catch(() => ({ rows: [] }))]); const by = Object.fromEntries([...a.rows, ...b.rows].map(r => [r.id, r])); refit(by); return by; };
 
 // ── 只存在這個瀏覽器的資料 ──
+// 訪客的紀錄用另一個字首。示意資料的分割和股價是編的，混在一起會改掉真的停損價
+const NS = GUEST ? 'ddv.' : 'dd.';
 // 瀏覽器不給存的時候（例如某些無痕模式），先放在記憶體，關掉頁面就沒了；KEPT 會是 false，頁面上方會提醒
 const LS = (() => { try { localStorage.setItem('dd._', '1'); localStorage.removeItem('dd._'); return localStorage; } catch { return null; } })(), mem = new Map();
 export const KEPT = !!LS; const heard = new Set();
 export const store = {
-  get(k, d) { try { return JSON.parse(LS ? LS.getItem('dd.' + k) : mem.get('dd.' + k)) ?? d; } catch { return d; } },
+  get(k, d) { try { return JSON.parse(LS ? LS.getItem(NS + k) : mem.get(NS + k)) ?? d; } catch { return d; } },
   // raw：只寫入，不算使用者的修改（同步寫回時用）
-  raw(k, v) { try { const s = JSON.stringify(v); if (LS) LS.setItem('dd.' + k, s); else mem.set('dd.' + k, s); return true; } catch { return false; } },
+  raw(k, v) { try { const s = JSON.stringify(v); if (LS) LS.setItem(NS + k, s); else mem.set(NS + k, s); return true; } catch { return false; } },
   // set：內容真的有變才寫，並記下修改時間，登入時會自動同步
   set(k, v) { if (JSON.stringify(v) === JSON.stringify(this.get(k, null))) return true; if (!this.raw(k, v)) return false; if (syncable(k)) { this.raw('tm', { ...this.get('tm', {}), [k]: Date.now() }); for (const f of heard) f(k); } return true; },
-  del(k) { if (LS) try { LS.removeItem('dd.' + k); } catch { /* 無法存取時略過 */ } else mem.delete('dd.' + k); },
-  keys() { return (LS ? Object.keys(LS) : [...mem.keys()]).filter(k => k.startsWith('dd.')).map(k => k.slice(3)); },
+  del(k) { if (LS) try { LS.removeItem(NS + k); } catch { /* 無法存取時略過 */ } else mem.delete(NS + k); },
+  keys() { return (LS ? Object.keys(LS) : [...mem.keys()]).filter(k => k.startsWith(NS)).map(k => k.slice(NS.length)); },
   // 使用者改了什麼就通知（雲端同步、手機推播用）
   on(f) { heard.add(f); },
 };
-export const settings = () => ({ color: 'tw', fm: true, mode: 'pro', theme: 'dark', size: 'm', ...store.get('set', {}) });
+export const settings = () => ({ color: 'tw', fm: true, mode: 'pro', theme: 'dark', size: 'm', ...store.get('set', {}), ...(GUEST && { fm: false } /* 真的查詢結果不和示意資料混在一起 */) });
 // 顏色、深淺、字級、簡易或專業都是換 <html> 上的標記，規則在 look.js
 export const applySettings = () => self.ddLook?.(settings());
 

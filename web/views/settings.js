@@ -4,25 +4,27 @@ import { makeBackup, readBackup } from '../core/backup.js';
 import { install } from '../pwa.js';
 import { S as account, signOut } from '../cloud.js';
 import { lookHTML } from '../aa.js';
-import { LOCKED, forget } from '../lock.js';
+import { GUEST, LOCKED, forget, how, ownKey } from '../lock.js';
 import * as push from '../push.js';
 
 const clock = t => { const d = new Date(t + 288e5).toISOString(); return `${md(d)} ${d.slice(11, 16)}`; };
 export default function (box) {
-  const s = settings(), set = o => { if (!store.set('set', { ...settings(), ...o })) toast('瀏覽器不允許儲存設定'); applySettings(); }, inn = account.kind === 'in'; let dead = false;
+  const s = settings(), set = o => { if (!store.set('set', { ...settings(), ...o })) toast('瀏覽器不允許儲存設定'); applySettings(); }, inn = account.kind === 'in' && account.sync; let dead = false;
   box.innerHTML = `<h1>設定與備份</h1>
   <h2>畫面</h2><div class="card">${lookHTML()}</div>
-  ${PACK ? '' : '<h2>手機推播</h2><div class="card" id="ps"></div>'}
-  <h2>備份</h2><div class="card"><p>自選、持股紀錄、策略筆記、選股條件、提醒、畫線和設定都存在這個瀏覽器。${inn ? '你已經登入，雲端也有一份；想自己多留一份就下載備份。' : `換手機、換瀏覽器或清除瀏覽資料前，先備份一次${account.kind === 'off' ? '' : '，或用<a href="#acct">登入同步</a>'}。`}</p><div class="row" style="margin-top:12px"><button id="dl" class="main">下載備份檔</button><button id="cp">複製備份文字</button></div></div>
+  ${PACK || GUEST ? '' : '<h2>手機推播</h2><div class="card" id="ps"></div>'}
+  <h2>備份</h2><div class="card"><p>自選、持股紀錄、策略筆記、選股條件、提醒、畫線和設定都存在這個瀏覽器。${inn ? '你已經登入，雲端也有一份；想自己多留一份就下載備份。' : `換手機、換瀏覽器或清除瀏覽資料前，先備份一次${account.kind === 'off' || GUEST ? '' : '，或打開<a href="#acct">雲端同步</a>'}。`}</p><div class="row" style="margin-top:12px"><button id="dl" class="main">下載備份檔</button><button id="cp">複製備份文字</button></div></div>
   <details class="fold"><summary>還原備份</summary><div class="card"><label for="bk">貼上備份文字，或選擇備份檔<textarea id="bk" rows="4" spellcheck="false"></textarea></label><div class="row" style="margin-top:12px"><label for="bf" class="sr">選擇備份檔</label><input id="bf" type="file" accept=".json,application/json" style="flex:1 1 220px;padding:8px"><button id="rs">檢查內容</button></div><div id="ro" style="margin-top:10px" aria-live="polite"></div></div></details>
-  ${PACK ? '' : `<h2>查詢更多股票的資料</h2><div class="card"><label class="ck"><input type="checkbox" id="fm" ${s.fm ? 'checked' : ''}>看個股時，自動向 FinMind 查更多資料</label><small>所有台股的河流圖、現金流、借券和當沖，還有冷門股的法人、融資、財報和新聞，都要打開才看得到。你的瀏覽器會把股票代號送到 FinMind（api.finmindtrade.com），不會送出其他資料。免費次數每小時約 300 次，一檔全部看完約用 10 次，同一天再看不會重查。</small></div>`}
-  ${LOCKED ? '<h2>密碼鎖</h2><div class="card"><p>這個網站的資料是加密的。這台裝置要借人或不再使用時，可以先鎖上，下次打開要重新輸入密碼。你的持股和筆記不會消失。</p><p style="margin-top:12px"><button id="lk">在這台裝置鎖上</button></p></div>' : ''}
+  ${PACK || GUEST ? '' : `<h2>查詢更多股票的資料</h2><div class="card"><label class="ck"><input type="checkbox" id="fm" ${s.fm ? 'checked' : ''}>看個股時，自動向 FinMind 查更多資料</label><small>所有台股的河流圖、現金流、借券和當沖，還有冷門股的法人、融資、財報和新聞，都要打開才看得到。你的瀏覽器會把股票代號送到 FinMind（api.finmindtrade.com），不會送出其他資料。免費次數每小時約 300 次，一檔全部看完約用 10 次，同一天再看不會重查。</small></div>`}
+  ${LOCKED && !GUEST ? '<h2>鎖上這台裝置</h2><div class="card"><p>這個網站的資料是加密的。這台裝置要借人或不再使用時，可以先鎖上，下次打開要重新登入或輸入密碼。你的持股和筆記不會消失。</p><p style="margin-top:12px"><button id="lk">在這台裝置鎖上</button></p></div>' : ''}
   <h2>清除資料</h2><div class="card"><p>刪除這個瀏覽器裡的自選、持股紀錄、策略筆記、選股條件、提醒、畫線和設定。${inn ? '會一起登出，雲端那份不會刪；要刪雲端的請到<a href="#acct">帳號與同步</a>。' : '刪掉後救不回來，建議先備份。'}</p><p style="margin-top:12px"><button id="cl">清除全部</button></p></div><div id="ins" style="margin-top:14px"></div>`;
-  const fm = $('#fm', box); if (fm) fm.onchange = e => set({ fm: e.target.checked }); if (!PACK) pushCard();
+  const fm = $('#fm', box); if (fm) fm.onchange = e => set({ fm: e.target.checked }); if (!PACK && !GUEST) pushCard();
 
   // 推播：主題名稱由網站密碼算出來，所以換手機、清除資料都不會變
   async function pushCard() {
     const el = $('#ps', box); if (!LOCKED) { el.innerHTML = '<p>手機推播要在你自己的網站上打開：先在 GitHub 設好網站密碼（SITE_PASSWORD），等第一次發布完成，再用手機打開那個網站的這一頁。</p><small>現在看的是自己電腦上的版本，沒有固定在跑的主機，所以不能推播。</small>'; return; }
+    // 推播用的是網站主人的 GitHub，只有輸入過密碼的裝置才有那把鑰匙
+    if (!ownKey()) { el.innerHTML = how() === 'google' ? '<p>手機推播目前只有網站主人能用，因為是他的 GitHub 在盯盤。</p><small>你可以在個股頁設提醒和停損，打開網站時會告訴你有沒有碰到。想要一碰到就通知，請用券商 App 的到價提醒或智慧單。</small>' : '<p>推播設定改用另一把鑰匙保護，要再輸入一次密碼才能打開。</p><p style="margin-top:10px"><button id="pk">重新輸入密碼</button></p><small>你的紀錄不會消失。</small>'; const b = $('#pk', el); if (b) b.onclick = async () => { await forget(); location.reload(); }; return; }
     const T = await push.topic(), W = push.what(), on = push.isOn(); if (dead) return;
     el.innerHTML = `<p>把今天的燈號、你的提醒和碰到停損的持股送到手機。免費，設定一次就好，之後改提醒或停損會自動跟上。</p>
     <ol class="steps"><li><b>手機安裝 ntfy。</b>在 App Store 或 Google Play 搜尋「ntfy」，按加號，訂閱下面這個主題。<span class="row" style="margin-top:8px;gap:8px"><code>${T}</code><button data-p="cp">複製主題名稱</button></span></li><li><b>按「打開推播」。</b>手機馬上會收到一則測試訊息。</li></ol>
@@ -43,7 +45,7 @@ export default function (box) {
     o.innerHTML = `<p>備份日期 ${esc(r.at.replaceAll('-', '/'))}：自選 ${r.watch} 檔、買賣與股利紀錄 ${r.pos} 筆、筆記與策略 ${r.data.notes?.filter(x => !x.x).length || 0} 則、提醒 ${r.alarms} 個。還原會蓋掉現在的內容${account.kind === 'in' ? '，雲端比較新的紀錄會再合併回來' : ''}。</p><p style="margin-top:10px"><button class="main">確定還原</button></p>`;
     $('button', o).onclick = () => { for (const [k, v] of Object.entries(r.data)) if (!store.set(k, v)) return toast('瀏覽器不允許儲存，還原沒有完成'); applySettings(); toast('已還原'); location.hash = '#watch'; };
   };
-  $('#rs', box).onclick = check; if (LOCKED) $('#lk', box).onclick = async () => { await forget(); location.reload(); };
-  $('#cl', box).onclick = async e => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '確定清除，救不回來'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = '清除全部'; } }, 4000); return; } if (account.kind === 'in') await signOut(); if (push.isOn()) await push.turn(false).catch(() => {}); const keep = store.get('cloud', null); for (const k of store.keys()) store.del(k); if (keep) store.raw('cloud', keep); applySettings(); toast('已清除'); location.hash = '#home'; };
+  $('#rs', box).onclick = check; if (LOCKED && !GUEST) $('#lk', box).onclick = async () => { if (how() === 'google') await signOut(); await forget(); location.reload(); };
+  $('#cl', box).onclick = async e => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '確定清除，救不回來'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = '清除全部'; } }, 4000); return; } if (account.kind === 'in') await signOut(); if (push.isOn()) await push.turn(false).catch(() => {}); const keep = store.get('cloud', null); for (const k of store.keys()) store.del(k); if (keep) store.raw('cloud', keep); applySettings(); if (how() === 'google') { await forget(); location.reload(); return; } toast('已清除'); location.hash = '#home'; };
   const off = install($('#ins', box)); return () => { dead = true; off?.(); };
 }

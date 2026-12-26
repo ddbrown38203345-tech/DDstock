@@ -1,0 +1,37 @@
+# 網站自己照顧自己：更新失敗的，等 10 分鐘再試（最多跑 3 遍）；超過 30 小時沒有成功更新的，補跑一次；順便讓 GitHub 不要因為 60 天沒有修改就停掉排程。
+# 只會重跑原本的流程，不會改程式、不會放寬檢查。資料不合格還是不發布。不使用 AI。
+name: 自己修復
+on:
+  workflow_run:
+    workflows: [更新看盤資料]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/care.yml', 'scripts/care.mjs']   # 改到這支時跑一次確認沒壞，只說要做什麼，不真的做
+  schedule:
+    - cron: '41 2 * * *'    # 台灣 10:41，每天看一次
+permissions:
+  actions: write
+  contents: read
+concurrency:
+  group: care-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  care:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # 來源網站一時連不上最常見，馬上重試多半還是一樣
+      - if: github.event_name == 'workflow_run'
+        run: sleep 600
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: node scripts/care.mjs ${{ github.event_name == 'push' && '--dry' || '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}

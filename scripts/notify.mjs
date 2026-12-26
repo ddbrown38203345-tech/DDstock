@@ -14,8 +14,9 @@ import { hit, say, now, refit, isPrice, touched } from '../web/core/alarm.js';
 import { clock, dayOf } from '../web/core/live.js';
 import { quotes } from '../lib/quotes.mjs';
 import { box, pack, readBox, tidy, topicOf, unpack } from '../web/core/push.js';
-import { keyOf, weak } from '../web/core/lock.js';
+import { keyOf, ownSalt, weak } from '../web/core/lock.js';
 import { saltOf } from './lock.mjs';
+import { TRIES } from './care.mjs';
 
 const n = (v, d = 0) => (+v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }), md = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
 // 讀懂使用者貼進來的提醒；格式不對的略過
@@ -53,6 +54,8 @@ export function watch({ q, rows = {}, al = [], st = [], sent = {}, live = {}, da
   return { out, live: { day, k } };
 }
 
+// 更新失敗：第一遍先說會自己再試，中間不吵，試完還是不行才請人看。程式或密碼的問題再試也沒用，直接說（care.yml）
+export const failText = (n, stuck) => { const a = '資料更新失敗，網站維持前一次的內容。'; return stuck || n >= TRIES ? `${stuck ? '' : `試了 ${n} 遍，`}${a}請到 GitHub 的 Actions 看原因，或把畫面截圖給 Claude。` : n === 1 ? `${a}大約 10 分鐘後會自己再試，先不用處理。` : ''; };
 export async function send(list, { topic, base = 'https://ntfy.sh', click = '', get = fetch }) {
   let ok = 0; for (const x of list) { const r = await get(`${base}/${topic}`, { method: 'POST', body: x.text, headers: { 'X-Title': 'DDstock', 'X-Priority': String(x.pri), ...(click ? { 'X-Click': click } : {}) }, signal: AbortSignal.timeout(20000) }); if (r.ok) ok++; else throw new Error(`ntfy 回應 ${r.status}`); } return ok;
 }
@@ -70,7 +73,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const click = env.SITE_URL || (repo.includes('/') ? `https://${repo.split('/')[0].toLowerCase()}.github.io/${repo.split('/')[1]}/` : ''), pass = env.SITE_PASSWORD || '';
   try {
     let topic = env.NTFY_TOPIC || '', key = null, cfg = null; if (topic && !/^[\w-]{10,64}$/.test(topic)) { console.log('::warning::NTFY_TOPIC 要用 10 到 64 個英文、數字、底線或減號，而且別人猜不到'); topic = ''; }
-    if (pass && !weak(pass)) { key = await keyOf(pass, saltOf(repo || undefined)); const o = await unpack(key, read(FILE, {}).t || ''); cfg = o ? tidy(o) : null; }
+    if (pass && !weak(pass)) { key = await keyOf(pass, await ownSalt(saltOf(repo || undefined))); const o = await unpack(key, read(FILE, {}).t || ''); cfg = o ? tidy(o) : null; }
     if (has('--try')) { const q = await quotes(['2330', '0050', '6488'], { otc: { 6488: true }, day: env.TRY_DAY || dayOf(Date.now()), key: env.FUGLE_KEY }); console.log(`抓到 ${Object.keys(q).length} 檔今天的盤中報價${Object.keys(q).length ? '' : '（還沒開盤或今天休市）'}`); }
     else if (has('--pull')) {
       if (!key) console.log('沒有設定 SITE_PASSWORD，略過手機推播的設定'); else {
@@ -88,7 +91,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const S = !has('--live') && !has('--fail') && read(`${data}/stocks.json`), rows = S ? [...S.rows.map(r => Object.fromEntries(S.cols.map((c, i) => [c, r[i]]))), ...read(`${data}/us.json`, { rows: [] }).rows] : [];
       if (S) save('px', { day: S.asOf, rows: Object.fromEntries(rows.filter(r => /^\d/.test(r.id)).map(r => [r.id, [r.name, r.mk === '上櫃' ? 1 : 0, r.c, r.sp || null, r.ex || null]])) });
       if (!topic) console.log('沒有打開手機推播');
-      else if (has('--fail')) { await send([{ pri: 4, text: '這次資料更新失敗，網站維持前一次的內容。請到 GitHub 的 Actions 看原因。' }], { topic, base, click: env.RUN_URL || '' }); console.log('已送出失敗通知'); }
+      else if (has('--fail')) { const text = failText(+env.TRY || 1, env.STUCK === 'true'); if (text) await send([{ pri: 4, text }], { topic, base, click: env.RUN_URL || '' }); console.log(text ? '已送出失敗通知' : '還會自己再試，先不通知'); }
       else if (has('--live')) {
         const day = dayOf(Date.now()), { rows = {} } = read(`${cache}/px.json`, {}), ids = [...new Set([...mix.st, ...mix.al.filter(x => ['up', 'dn', 'pu', 'pd'].includes(x.op))].map(x => x.id))].filter(id => /^\d/.test(id)), q = ids.length ? await quotes(ids, { otc: Object.fromEntries(Object.entries(rows).map(([id, r]) => [id, !!r[1]])), day, key: env.FUGLE_KEY }) : {};
         const r = watch({ q, rows, ...mix, day }), c = await send(r.out, { topic, base, click }); if (c) { save('live', r.live); tell('changed=true'); } console.log(!ids.length ? '沒有設停損或到價提醒' : Object.keys(q).length ? `盤中檢查完成，送出 ${c} 則` : '今天還沒有報價（還沒開盤或今天休市）');

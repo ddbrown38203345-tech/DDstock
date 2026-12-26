@@ -1,6 +1,7 @@
 // 進入點：換頁、搜尋、頂端提示、離線與更新
 import { $, $$, esc, load, pull, twDay, store, PACK, KEPT, applySettings, toast, hush } from './util.js';
-import { gate } from './lock.js';
+import { gate, recheck } from './gate.js';
+import { GUEST } from './lock.js';
 import { INDEX } from './core/indices.js';
 import { register } from './pwa.js';
 import * as cloud from './cloud.js';
@@ -11,9 +12,9 @@ import { openLook, setLook } from './aa.js';
 
 applySettings();
 // 從 Google 登入回來：憑證先收起來，立刻從網址列拿掉
-const back = cloud.returning() ? location.hash : ''; if (back) history.replaceState(null, '', location.pathname + '#acct');
-// 上鎖的網站：密碼對了才往下走。沒有上鎖的會直接通過
-await gate($('#view'));
+let back = cloud.returning() ? location.hash : ''; if (back) history.replaceState(null, '', location.pathname);
+// 上鎖的網站：登入、輸入密碼，或當訪客，才往下走。沒有上鎖的會直接通過。已經進得來的人在「帳號」按登入，回來時留在那一頁
+back = await gate($('#view'), back); if (back) history.replaceState(null, '', '#acct');
 // 用到才載入，首頁不必等 K 線元件
 const V = { home: () => import('./views/home.js'), watch: () => import('./views/watch.js'), flow: () => import('./views/flow.js'), tag: () => import('./views/tag.js'), inst: () => import('./views/inst.js'), map: () => import('./views/map.js'), pick: () => import('./views/pick.js'), hold: () => import('./views/hold.js'), log: () => import('./views/log.js'), plan: () => import('./views/plan.js'), risk: () => import('./views/risk.js'), more: () => import('./views/more.js'), cal: () => import('./views/cal.js'), us: () => import('./views/us.js'), check: () => import('./views/check.js'), gloss: () => import('./views/gloss.js'), macro: () => import('./views/macro.js'), crash: () => import('./views/crash.js'), exam: () => import('./views/exam.js'), set: () => import('./views/settings.js'), about: () => import('./views/about.js'), acct: () => import('./views/acct.js'), live: () => import('./views/live.js'), news: () => import('./views/news.js'), rank: () => import('./views/rank.js'), learn: () => import('./views/learn.js'), shape: () => import('./views/shape.js'), myth: () => import('./views/myth.js'), perf: () => import('./views/perf.js'), paper: () => import('./views/paper.js'), etf: () => import('./views/etf.js'), vs: () => import('./views/vs.js'), trap: () => import('./views/trap.js'), quiz: () => import('./views/quiz.js'), ver: () => import('./views/ver.js') }, SUB = { ...Object.fromEntries(Object.entries(SUBS).flatMap(([g, l]) => l.map(([k]) => [k, g === 'learn' ? 'more' : g]))), check: 'more', set: 'more', about: 'more', ver: 'more', acct: 'more' };
 let clean = null, seq = 0, tab = 'home', stamp = 0, last = null; const seen = new Map();
@@ -50,8 +51,8 @@ addEventListener('scroll', e => { if (e.target.classList?.contains('scroll')) mo
 // 頂端提示：示意資料 > 離線 > 有新資料 > 資料過舊 > 快照
 let info = null, fresh = false, stale = false;
 function notice() {
-  const e = $('#notice'); let t = '', b = null, quiet = false; const old = info && (Date.now() - Date.parse(info.asOf + 'T14:00:00+08:00')) / 864e5 > 5 && !(twDay() < info.nextOpen); // 連假還沒開市不算過舊
-  if (info?.demo) t = '目前顯示的是示意資料（亂數產生），不是真實行情。'; else if (!navigator.onLine) t = `目前沒有網路，顯示的是${info ? ` ${info.asOf} ` : ''}存下來的資料。`; else if (fresh) { t = '有新的資料。'; b = ['載入', () => location.reload()]; } else if (stale) { t = '已從雲端帶回其他裝置的修改。'; b = ['更新畫面', () => route()]; } else if (old) t = PACK ? `這份快照停在 ${info.asOf}，已經超過 5 天，而且不會自動更新，請先不要拿來判斷進出。` : `資料停在 ${info.asOf}，已經超過 5 天沒有更新，請先不要拿來判斷進出。`; else if (!KEPT && cloud.S.kind !== 'in') t = '這個瀏覽器不允許儲存，關掉頁面後，自選和持股紀錄會不見。'; else if (PACK) { t = `${info?.asOf || ''} 收盤的快照，不會自動更新`; quiet = true; }
+  const e = $('#notice'); let t = '', b = null, quiet = false; const old = info && !GUEST && (Date.now() - Date.parse(info.asOf + 'T14:00:00+08:00')) / 864e5 > 5 && !(twDay() < info.nextOpen); // 連假還沒開市不算過舊
+  if (GUEST) { t = '你現在是 DD 的訪客，只是來參觀，沒有建立帳號。畫面上是示意資料，不是真實行情。'; b = ['登入', () => location.assign('./')]; } else if (info?.demo) t = '目前顯示的是示意資料（亂數產生），不是真實行情。'; else if (!navigator.onLine) t = `目前沒有網路，顯示的是${info ? ` ${info.asOf} ` : ''}存下來的資料。`; else if (fresh) { t = '有新的資料。'; b = ['載入', () => location.reload()]; } else if (stale) { t = '已從雲端帶回其他裝置的修改。'; b = ['更新畫面', () => route()]; } else if (old) t = PACK ? `這份快照停在 ${info.asOf}，已經超過 5 天，而且不會自動更新，請先不要拿來判斷進出。` : `資料停在 ${info.asOf}，已經超過 5 天沒有更新，請先不要拿來判斷進出。`; else if (!KEPT && cloud.S.kind !== 'in') t = '這個瀏覽器不允許儲存，關掉頁面後，自選和持股紀錄會不見。'; else if (PACK) { t = `${info?.asOf || ''} 收盤的快照，不會自動更新`; quiet = true; }
   e.hidden = !t; e.classList.toggle('quiet', quiet); e.textContent = t; if (b) { const x = document.createElement('button'); x.textContent = b[0]; x.onclick = b[1]; e.append(x); }
 }
 addEventListener('online', notice); addEventListener('offline', notice);
@@ -87,5 +88,5 @@ cloud.watch(S => { const e = $('#me'), n = S.claude ? '我' : S.who?.name || S.w
   document.addEventListener('click', e => { const k = e.target.closest('[data-look]')?.dataset.look.split(':'); if (!k) return; setLook(...k); if (!e.target.closest('.seg')) toast(k[1] === 'easy' ? '已切換到簡易版，只留結論和該做什麼' : '已切換到專業版，顯示全部數據'); });
   // 「/」快速搜尋
   addEventListener('keydown', e => { if (e.key === '/' && !e.target.closest?.('input,textarea,select')) { e.preventDefault(); q.focus(); } });
-  register(); cloud.start(back); push.start();
+  register(); if (GUEST) return; cloud.start(back); push.start(); recheck();
 })();

@@ -28,7 +28,7 @@ test('備份：壞掉或惡意的內容會被擋下或濾掉', () => {
 const ROOT = fileURLToPath(new URL('../web/', import.meta.url)), read = f => readFileSync(join(ROOT, f), 'utf8'), walk = d => readdirSync(join(ROOT, d), { withFileTypes: true }).flatMap(e => e.isDirectory() ? (/^(data|know)/.test(e.name) ? [] : walk(posix.join(d, e.name))) : posix.join(d, e.name)), files = walk('.'), code = files.filter(f => f.endsWith('.js'));
 test('離線清單和實際檔案一致', () => { const s = JSON.parse(/SHELL = (\[[^\]]+\])/.exec(read('sw.js'))[1].replaceAll("'", '"')).filter(f => f !== './'); assert.deepEqual([...s].sort(), files.filter(f => f !== 'sw.js' && !f.endsWith('.txt')).sort()); });
 // 存在瀏覽器裡的東西：使用者自己的紀錄要進得了備份和同步；其餘是憑證或畫面停在哪，只留在這台。新增一種時，兩邊選一邊登記
-const STAY = { auth: '登入憑證', oauth: '登入到一半', cloud: '同步設定', nosync: '先不要同步', sync: '上次同步時的內容', tm: '每項的修改時間', pushed: '上次送出的推播設定', fg: '富果金鑰，不可以離開這台', seen: '最近看過', tag: '畫面', trap: '畫面', dca: '畫面', crash: '畫面', etf: '畫面', flow: '畫面', hv: '畫面', map: '畫面', news: '畫面', pick3: '畫面', rank: '畫面', vs: '畫面', vspan: '畫面', wcur: '畫面', wide: '畫面' };
+const STAY = { auth: '登入憑證', oauth: '登入到一半', cloud: '同步設定', nosync: '先不要同步', syncon: '這台有沒有打開同步', sync: '上次同步時的內容', tm: '每項的修改時間', pushed: '上次送出的推播設定', fg: '富果金鑰，不可以離開這台', seen: '最近看過', tag: '畫面', trap: '畫面', dca: '畫面', crash: '畫面', etf: '畫面', flow: '畫面', hv: '畫面', map: '畫面', news: '畫面', pick3: '畫面', rank: '畫面', vs: '畫面', vspan: '畫面', wcur: '畫面', wide: '畫面' };
 test('存在瀏覽器的每一種紀錄，進得了備份，不然就要寫明只留在這台', () => { const keys = new Set(code.flatMap(f => [...read(f).matchAll(/\b(?:store\.(?:set|raw)|put)\('(\w+)'/g)].map(m => m[1]))); assert.ok(keys.size > 25); for (const k of keys) assert.ok(canSave(k) !== Object.hasOwn(STAY, k), `${k}：到 core/backup.js 的 RULES 加格式檢查，或在這裡的 STAY 寫明只留在這台`); });
 test('版本號三個地方一致', () => { const v = JSON.parse(readFileSync(join(ROOT, '../package.json'), 'utf8')).version; assert.equal(/VERSION = '([\d.]+)'/.exec(read('util.js'))[1], v); assert.equal(/dd-app-([\d.]+)'/.exec(read('sw.js'))[1], v); });
 test('每個 import 都找得到檔案', () => { for (const f of code) for (const m of read(f).matchAll(/(?:from|import\()\s*'(\.[^']+)'/g)) assert.ok(existsSync(join(ROOT, dirname(f), m[1])), `${f} → ${m[1]}`); });
@@ -36,12 +36,12 @@ test('安全：不允許行內程式，外部連線只有 FinMind、富果即時
 test('站內連結都有對應的頁面', () => { const V = new Set(Object.values(/const V = \{(.+?)\}, SUB/s.exec(read('app.js'))[1].matchAll(/(\w+): \(\)/g).map(m => m[1]).toArray())); for (const f of ['index.html', ...code]) for (const m of read(f).matchAll(/href="#([a-z]+)"/g)) if (m[1] !== 'view') assert.ok(V.has(m[1]), `${f} → #${m[1]}`); });
 test('同一個 id 不會在畫面上出現兩次：一直都在的元件和彈出視窗，不和各頁面撞名', () => {
   const ids = f => new Set([...read(f).matchAll(/\bid="([a-zA-Z][\w-]*)"|\.id = '([a-zA-Z][\w-]*)'|stockField\('([\w-]+)'/g)].map(m => m[1] || m[2] || m[3])), up = ['index.html', 'app.js', 'term.js', 'util.js', 'views/parts.js', 'views/forms.js'], own = Object.fromEntries(['index.html', ...code].map(f => [f, ids(f)]));
-  for (const f of up) for (const id of own[f]) for (const g of Object.keys(own)) if (g !== f && g !== 'lock.js') assert.ok(!own[g].has(id), `id「${id}」同時在 ${f} 和 ${g}`);
+  for (const f of up) for (const id of own[f]) for (const g of Object.keys(own)) if (g !== f) assert.ok(!own[g].has(id), `id「${id}」同時在 ${f} 和 ${g}`);
 });
 test('新分頁連結都有 rel=noopener', () => { for (const f of ['index.html', ...code]) for (const m of read(f).matchAll(/<a [^>]*target="_blank"[^>]*>/g)) assert.match(m[0], /rel="noopener"/, f); });
 test('預先下載的清單＝進入點和首頁真正用到的模組，一個不多、一個不少', () => {
   const seen = new Set(), walk = f => { if (seen.has(f)) return; seen.add(f); for (const m of read(f).matchAll(/^import [^'"(]*?['"](\.[^'"]+)['"]/gm)) walk(posix.join(posix.dirname(f), m[1])); }; walk('app.js'); walk('views/home.js');
-  assert.deepEqual([...read('index.html').matchAll(/rel="modulepreload" href="([^"]+)"/g)].map(m => m[1]).sort(), [...seen].sort()); assert.deepEqual([...read('index.html').matchAll(/rel="preload" as="fetch" crossorigin href="([^"]+)"/g)].map(m => m[1]), ['data/market.json', 'data/stocks.json']);
+  assert.deepEqual([...read('index.html').matchAll(/rel="modulepreload" href="([^"]+)"/g)].map(m => m[1]).sort(), [...seen].sort()); assert.ok(!/rel="preload"/.test(read('index.html')), '資料由 look.js 決定要不要先抓，門口的人不抓'); assert.match(read('look.js'), /if \(lock && !tour && !known\) return;\s+\['market', 'stocks'\]/);
 });
 
 test('名詞小卡：每個標籤都對得到說明，頁面直接寫的也是', () => { for (const [k, t] of Object.entries(LABEL)) assert.ok(TERMS.has(t), `${k} → ${t}`); for (const [t, d] of TERMS) assert.ok(d.length >= 12, t); for (const f of code) for (const m of read(f).matchAll(/\btm\('([^']+)'(?:, '([^']+)')?\)/g)) assert.ok(m[2] ? TERMS.has(m[2]) : LABEL[m[1]], `${f}：${m[0]}`); });

@@ -5,7 +5,8 @@ export const ready = c => /^[\w-]{20,80}$/.test(c?.apiKey || '') && /^[a-z][a-z0
 export function readConfig(text) { const g = k => new RegExp(`${k}["']?\\s*[:=]\\s*["']([^"'\\s]+)["']`).exec(text)?.[1] || ''; return { apiKey: g('apiKey'), projectId: g('projectId'), clientId: /[\w-]{10,100}\.apps\.googleusercontent\.com/.exec(text)?.[0] || '' }; }
 
 // ── 登入：導向 Google，帶著一次性的 state 與 nonce，回來時逐項核對 ──
-export const signInURL = ({ clientId, redirect, state, nonce }) => `${AUTH}?${new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: 'id_token', scope: 'openid email profile', state, nonce, prompt: 'select_account' })}`;
+// 只要信箱，不要姓名和照片：信箱是用來核對名單的
+export const signInURL = ({ clientId, redirect, state, nonce }) => `${AUTH}?${new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: 'id_token', scope: 'openid email', state, nonce, prompt: 'select_account' })}`;
 export function readReturn(hash) { const p = new URLSearchParams(String(hash).replace(/^#/, '')); return p.get('state') && (p.get('id_token') || p.get('error')) ? { state: p.get('state'), token: p.get('id_token') || '', error: p.get('error') || '' } : null; }
 export function claims(jwt) { try { return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(String(jwt).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)))); } catch { return null; } }
 // 憑證必須是發給這個網站、這一次登入、還沒過期的。簽章由 Firebase 檢查
@@ -34,7 +35,8 @@ export function firebase({ conf, auth, net = (...a) => fetch(...a), now = Date.n
     try { const r = await call(TOKEN + key, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: a.rt }).toString() }); keep(r.id_token, r.expires_in); if (r.refresh_token && r.refresh_token !== a.rt) auth.set({ ...a, rt: r.refresh_token }); return id; }
     catch (e) { if (/TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_DISABLED|USER_NOT_FOUND/.test(e.code || '')) e.out = true; throw e; }
   }
-  const root = `${conf.projectId}/databases/(default)/documents`, mine = () => `${root}/users/${auth.get()?.uid || ''}`, doc = () => DB + mine();
+  const root = `${conf.projectId}/databases/(default)/documents`, mine = () => `${root}/users/${auth.get()?.uid || ''}`, doc = () => DB + mine(), who = mail => `${DB}${root}/members/${encodeURIComponent(mail)}`, KEY = `${DB}${root}/site/key`;
+  const none = e => e.status === 404 && !/database/i.test(e.code.replace(/databases\/\(default\)\/documents/, '')), field = v => ({ method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: v }) }); // none：資料庫在，只是還沒有這一份
   async function db(url, o = {}, again = true) { const t = await token(); try { return await call(url, { ...o, headers: { ...o.headers, Authorization: 'Bearer ' + t } }); } catch (e) { if (e.status !== 401 || !again) throw e; await token(true); return db(url, o, false); } }
   return {
     async enter(jwt, raw) {
@@ -42,7 +44,7 @@ export function firebase({ conf, auth, net = (...a) => fetch(...a), now = Date.n
       let r; try { r = await go({}); } catch (e) { if (!/NONCE/.test(e.code || '')) throw e; r = await go({ nonce: raw }); } if (!r.idToken || !r.refreshToken || !r.localId) throw new Error('Firebase 沒有完成登入，請再試一次');
       keep(r.idToken, r.expiresIn); auth.set({ rt: r.refreshToken, uid: r.localId, email: r.email || '', name: r.displayName || '' }); return auth.get();
     },
-    async read() { try { const r = await db(doc()); return { text: r.fields?.d?.stringValue || '', rev: r.updateTime }; } catch (e) { if (e.status === 404 && !/database/i.test(e.code.replace(/databases\/\(default\)\/documents/, ''))) return null; throw e; } },
+    async read() { try { const r = await db(doc()); return { text: r.fields?.d?.stringValue || '', rev: r.updateTime }; } catch (e) { if (none(e)) return null; throw e; } },
     // rev：讀到的版本。雲端在這之間被別台改過就不寫入，回報 conflict 讓流程重新合併
     async write(text, rev) {
       const w = { update: { name: 'projects/' + mine(), fields: { d: { stringValue: text }, v: { integerValue: '1' } } }, currentDocument: rev ? { updateTime: rev } : { exists: false } };
@@ -50,6 +52,15 @@ export function firebase({ conf, auth, net = (...a) => fetch(...a), now = Date.n
     },
     // 先刪資料，再刪登入帳號。登入太久時 Google 會要求重新登入才能刪帳號，這時回傳 false
     async drop() { try { await db(doc(), { method: 'DELETE' }); } catch (e) { if (e.status !== 404) throw e; } try { await call(`${IDP}delete${key}`, json({ idToken: await token() })); return true; } catch { return false; } },
+    // 只刪登入帳號，不動資料。不在名單上的人登入過，不留下他的信箱
+    async leave() { try { await call(`${IDP}delete${key}`, json({ idToken: await token() })); } catch { /* 刪不掉就算了，不影響使用 */ } },
+    // ── 家人朋友 ──。鑰匙：名單上的人讀得到，不在名單上會是 403，主人還沒放是 null
+    async key() { try { return (await db(KEY)).fields?.k?.stringValue || null; } catch (e) { if (none(e)) return null; throw e; } },
+    async share(k) { await db(KEY, k ? field({ k: { stringValue: k }, v: { integerValue: '1' } }) : { method: 'DELETE' }); },
+    // 名單只有主人看得到、改得了
+    async members() { return ((await db(`${DB}${root}/members?pageSize=300`)).documents || []).map(d => decodeURIComponent(d.name.split('/').at(-1))).sort(); },
+    async invite(mail) { await db(who(mail), field({ v: { integerValue: '1' } })); },
+    async remove(mail) { await db(who(mail), { method: 'DELETE' }); },
     forget() { id = ''; exp = 0; },
   };
 }
