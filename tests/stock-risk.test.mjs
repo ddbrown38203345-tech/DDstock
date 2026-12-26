@@ -24,7 +24,7 @@ test('指數的說明寫「指數」，不寫「股價」', () => { const b = wa
 test('連續買賣超天數', () => { assert.equal(streak([[0, 1], [0, -2], [0, 3], [0, 4]], 1), 2); assert.equal(streak([[0, 5], [0, -2], [0, -1]], 1), -2); assert.equal(streak([[0, 5], [0, 0]], 1), 0); });
 test('個股分析：停損距離在 4%～12%，紅燈時不會叫人買', () => {
   const D = weekdaysBack('2026-12-24', 400); let buys = 0;
-  for (let k = 0; k < 40; k++) { const b = walk(rng(k), D, 50, 0.02), g = analyze({ bars: b, level: 3 }), r = analyze({ bars: b, level: 0 }), s = 1 - g.levels.stop / g.close; assert.ok(s >= 0.0399 && s <= 0.1201); assert.ok(g.score >= 0 && g.score <= 100 && g.risk >= 0 && g.risk <= 100); if (g.act === 'buy') { buys++; assert.equal(r.act, 'watch'); } assert.notEqual(r.act, 'buy'); }
+  for (let k = 0; k < 40; k++) { const b = walk(rng(k), D, 50, 0.02), g = analyze({ bars: b, level: 3 }), r = analyze({ bars: b, level: 0 }), s = 1 - g.levels.stop / g.close; assert.ok(s >= 0.0399 && s <= 0.1201); assert.ok(g.score >= 0 && g.score <= 100 && g.risk >= 0 && g.risk <= 100); if (g.act === 'buy') { buys++; assert.equal(r.act, 'watch'); const at = f => analyze({ bars: b, level: 3, flags: [f] }).act; assert.equal(at({ k: 'fresh', from: D.at(-20) }), 'watch', '剛掛牌不久的最多只給觀察'); assert.equal(at({ k: 'punish', from: D.at(-2), to: '2027-01-05', min: 5 }), 'avoid', '處置中的先避開'); } assert.notEqual(r.act, 'buy'); }
   assert.ok(buys > 0); assert.equal(analyze({ bars: walk(rng(1), D.slice(0, 40), 50, 0.02) }).ok, false);
 });
 test('部位試算：停損時賠的錢不超過設定，三個上限取最小', () => {

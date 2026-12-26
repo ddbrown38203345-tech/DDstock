@@ -8,6 +8,8 @@
 
 這是輔助判斷的工具，不是投資建議，也不保證獲利。
 
+**要繼續修改這個專案**：看[交接流程和維護.md](交接流程和維護.md)。以前改過什麼、為什麼：看[所有歷史紀錄修改.md](所有歷史紀錄修改.md)。
+
 ## 有什麼
 
 | 分頁 | 內容 |
@@ -162,8 +164,20 @@ GitHub 會照時間執行固定的程式：抓資料、計算、檢查，合格�
 
 ## 開發
 
+流程、規則、想改什麼要改哪個檔案，都在[交接流程和維護.md](交接流程和維護.md)。改完要通過這兩個：
+
 ```bash
 npm test
+```
+
+```bash
+npm run lint
+```
+
+動到畫面，再把每一頁打開檢查一次（`npm run look` 可以截圖自己看）：
+
+```bash
+npm run ui
 ```
 
 | 位置 | 內容 |
@@ -173,5 +187,6 @@ npm test
 | `web/views/` | 每一頁的畫面 |
 | `scripts/` | 更新資料、檢查資料、上鎖、打包快照、推播 |
 | `tests/` | 自動測試 |
+| `tools/` | 看現況、檢查每一頁、截圖 |
 
 沒有建置步驟，也沒有執行期的套件相依。K 線圖使用 [TradingView Lightweight Charts](https://github.com/tradingview/lightweight-charts)（Apache-2.0，已放在 `web/vendor/`）。最初的想法和證交所、櫃買中心的欄位對照參考了 [tw-trading-dashboard](https://github.com/wakin61043/tw-trading-dashboard)（MIT），程式碼為重新撰寫。

@@ -1,6 +1,7 @@
 // 關於：這個網頁做什麼、資料來源與授權、方法出處、隱私、免責聲明
 import { esc, load, n, PACK, VERSION } from '../util.js';
 import { rowsTable } from './parts.js';
+import { DEFAULT_RULES } from '../core/stock.js';
 import { LOCKED } from '../lock.js';
 const link = (t, h) => `<a href="${esc(h)}" target="_blank" rel="noopener">${esc(t)}</a>`;
 const SOURCES = [
@@ -14,7 +15,7 @@ const SOURCES = [
   ['富果行情 API（選用）', 'https://developer.fugle.tw/', '盤中看盤頁的即時價、五檔與分時走勢，用你自己申請的金鑰', '依富果的使用規範，只給自己看，不能轉傳給別人'],
 ];
 const METHODS = [
-  ['兩大條件（本益比不過高、不是轉型或虧損的公司）', '創站時訂下的條件', '', '本益比上限 25 倍、營收與本業獲利的細項門檻是本站設定，可以在選股頁調整。'],
+  ['兩大條件（本益比不過高、不是轉型或虧損的公司）', '創站時訂下的條件', '', `本益比上限 ${DEFAULT_RULES.maxPE} 倍、營收與本業獲利的細項門檻是本站設定，可以在選股頁調整。`],
   ['用長期均線決定持股水位', 'Mebane Faber，2007 年論文', 'https://papers.ssrn.com/sol3/papers.cfm?abstract_id=962461', '原方法用 10 個月均線決定要不要持有。本站改用月線、季線、年線，和其他四項一起算成市場溫度。'],
   ['出貨日', "William O'Neil，Investor's Business Daily", 'https://www.luxalgo.com/library/concept/distribution-days/', '原定義是下跌 0.2% 以上且量增。本站用 0.5%，25 天內 5 次以上才算。'],
   ['RSI、ATR、DMI／ADX', 'J. Welles Wilder，1978 年著作', 'https://en.wikipedia.org/wiki/Relative_strength_index', '用原始的 14 期設定。'],

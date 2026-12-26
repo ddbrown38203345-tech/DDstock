@@ -89,6 +89,9 @@ test('發布前檢查：示意資料、過期資料、收盤價對不上都會�
     assert.deepEqual(verify(dir).map(x => x.lv), ['bad']); for (const k in out) put(k, out[k]); assert.ok(bad({ now }).includes('是真實資料，不是示意資料')); assert.ok(!bad({ now }).includes('K 棒的高低與日期順序正確'));
     const cache = join(dir, 'c'); put('c/tradingDates', { data: ['2026-12-24', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31'] }); assert.ok(!bad({ now, cache }).includes('大盤資料是最近的交易日')); assert.ok(bad({ now: Date.parse('2026-12-31T02:00:00Z'), cache }).includes('大盤資料是最近的交易日'));
     const S = structuredClone(out.stocks), c = S.cols.indexOf('c'); S.rows.forEach(r => { r[c] *= 1.05; }); put('stocks', S); assert.ok(bad({ now }).includes('最後一根 K 棒和官方收盤相同'));
+    // 族群裡的股票改名或下市：只提醒，不擋發布，而且說得出是哪一檔
+    const N = structuredClone(out.stocks), all = THEMES.flatMap(t => t.stocks.map(s => [s.id, s.name])); N.rows = [...new Map(all)].map(([id, name]) => { const r = N.rows[0].slice(); r[N.cols.indexOf('id')] = id; r[N.cols.indexOf('name')] = name; return r; }); const list = () => { put('stocks', N); return verify(dir, { now }).find(x => x.name === '族群名單和官方名單一致'); };
+    assert.equal(list().lv, 'ok'); N.rows = N.rows.filter(r => r[0] !== '2408'); N.rows.find(r => r[0] === '2330')[N.cols.indexOf('name')] = '新名字'; const m = list(); assert.equal(m.lv, 'warn'); assert.match(m.note, /2330 台積電 改名為 新名字/); assert.match(m.note, /2408 南亞科 沒有行情/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 test('族群太少時不給回測結論', () => { assert.equal(themeBacktest([], [1, 2, 3], [1, 1, 1]).ok, false); });
@@ -100,7 +103,7 @@ test('掛牌日期、減資參考價的解析', () => {
   assert.deepEqual(P.parseExRef([{ date: '2026-06-02', before_price: 80, after_price: 76 }, { date: '2025-06-02', before_price: 0, after_price: 76 }, { date: '2026-10-27', before_price: 109, after_price: 106.15, reference_price: 109 }]), { '2026-06-02': 0.95, '2026-10-27': 1 }, '現金增資除權：當天漲跌以前一天收盤計算');
 });
 test('剛掛牌不久：頁面會提醒、總表有標記，而且不會給「可以買」', () => {
-  const files = {}, raw = demo(), last = raw.twii.at(-1)[0], id = raw.list[0].id; raw.list[0].on = last; const emit = (k, v) => { files[k] = v; }; compose(raw, emit); const s = files[`s/${id}`]; assert.ok(s.warn.some(w => w[1] === '剛掛牌不久')); assert.notEqual(s.a?.act, 'buy'); const c = files.stocks.cols, r = files.stocks.rows.find(x => x[c.indexOf('id')] === id); assert.match(r[c.indexOf('w')] || '', /fresh/);
+  const files = {}, raw = demo('2026-12-24', { days: 700, stocks: 12 }), last = raw.twii.at(-1)[0], id = raw.list[0].id; raw.list[0].on = last; const emit = (k, v) => { files[k] = v; }; compose(raw, emit); const s = files[`s/${id}`]; assert.ok(s.warn.some(w => w[1] === '剛掛牌不久')); assert.notEqual(s.a?.act, 'buy'); const c = files.stocks.cols, r = files.stocks.rows.find(x => x[c.indexOf('id')] === id); assert.match(r[c.indexOf('w')] || '', /fresh/);
   const o = raw.list[1].id; assert.ok(!files[`s/${o}`].warn.some(w => w[1] === '剛掛牌不久'));
 });
 test('同一天配息又配股：來源把現金除了倍數的乘回公告金額，本來就整齊的不動', () => {

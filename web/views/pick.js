@@ -1,6 +1,7 @@
 // 選股：現成組合、自己組條件、存成我的選股。條件收成一排小標籤，結果直接接在下面
 import { $, esc, load, n, px, pc, delta, money, store, act, go, trail, lists, toast, twDay, RANK, chipWord } from '../util.js';
 import { FIELDS, F, SETS, make, widen, run, say, cleanConds } from '../core/screen.js';
+import { DEFAULT_RULES } from '../core/stock.js';
 import { mine } from '../book.js';
 import { modal } from './forms.js';
 import { sortRows, listTable, nameCell, wideBtn, turn, subnav, easyNote, EASY } from './parts.js';
@@ -32,7 +33,7 @@ export default async function (box) {
     $('#out', box).innerHTML = `<div class="head"><h2>找到 ${n(v.length)} 檔</h2><span class="row" style="gap:8px;flex-wrap:nowrap">${v.length ? `${wideBtn()}<button id="wl">${v.length > MAX ? `前 ${MAX} 檔` : ''}加入自選</button>` : ''}</span></div>
     ${bad ? `<div class="alert"><b class="serious">先看燈號</b><span>其中 <b>${n(bad)} 檔現在是「避開」</b>，條件再好也先不要買。${bad < v.length ? '<button type="button" class="text" data-ok="1">排除這些</button>' : ''}</span></div>` : no && v.length ? '<p class="mute">已排除現在是「避開」的股票。<button type="button" class="text" data-ok="0">全部顯示</button></p>' : ''}
     ${v.length ? `<div style="margin-top:10px">${listTable({ first: r => nameCell(r, r.nocyc ? '' : ' <span class="tag">循環</span>'), cols, rows: v.slice(0, count), st, href: r => go(r.id), easy: EASY })}</div>${v.length > count ? `<p class="pro" style="margin-top:10px"><button id="more">再看 100 檔</button></p>` : ''}<small>按欄位名稱可以排序。沒有資料的股票一律算不符合。${inst ? `法人資料目前涵蓋 ${n(cover)}／${n(pool.length)} 檔，其餘還在分批補齊。` : ''}</small>` : `<div class="card"><p>沒有股票符合全部條件。${worst?.[1] ? `最嚴格的是「${esc(worst[0])}」，拿掉它就有 ${n(worst[1])} 檔。` : st.c.length > 1 ? '只拿掉其中一條也還是沒有。' : ''}</p><p class="mute">找不到也是一種答案：代表現在不是出手的時候。</p></div>`}
-    <details class="fold"><summary>兩大條件怎麼判斷</summary><div class="card"><p>1. 本益比 25 倍以下（證交所、櫃買公布，以近四季獲利計算）。想改倍數，就用「沒有虧損或轉型問題」加上「本益比」。<br>2. 近四季有賺錢、今年累計本業有賺錢、業外收入不超過獲利的一半、今年累計營收比去年成長、單月營收至少 1 億。</p><p class="mute" style="margin-top:8px">要小心的盲點：載板、記憶體、航運這類循環股，在景氣最高點時本益比反而最低。名稱旁有「循環」標記的就是這類股票。</p></div></details>${easyNote(`${v.length > EASY ? `第 ${EASY + 1} 檔以後的股票，和` : ''}自己改條件的功能`)}`;
+    <details class="fold"><summary>兩大條件怎麼判斷</summary><div class="card"><p>1. 本益比 ${DEFAULT_RULES.maxPE} 倍以下（證交所、櫃買公布，以近四季獲利計算）。想改倍數，就用「沒有虧損或轉型問題」加上「本益比」。<br>2. 近四季有賺錢、今年累計本業有賺錢、業外收入不超過獲利的一半、今年累計營收比去年成長、單月營收至少 1 億。</p><p class="mute" style="margin-top:8px">要小心的盲點：載板、記憶體、航運這類循環股，在景氣最高點時本益比反而最低。名稱旁有「循環」標記的就是這類股票。</p></div></details>${easyNote(`${v.length > EASY ? `第 ${EASY + 1} 檔以後的股票，和` : ''}自己改條件的功能`)}`;
   }
   // 事件都掛在外層，重畫後不用重綁
   box.addEventListener('click', e => {

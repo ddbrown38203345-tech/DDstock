@@ -17,6 +17,7 @@
     "test": "node --test \"tests/*.test.mjs\"",
     "lint": "npx --yes eslint@10.17.0 -c tools/eslint.config.mjs .",
     "ui": "node tools/check-ui.mjs",
-    "look": "node tools/look.mjs"
+    "look": "node tools/look.mjs",
+    "status": "node tools/status.mjs"
   }
 }

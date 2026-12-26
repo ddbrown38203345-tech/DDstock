@@ -9,6 +9,7 @@ import { PATTERNS, RULES } from '../web/core/strategy.js';
 import { safe } from '../web/core/news.js';
 import { GROUPS } from '../web/core/etf.js';
 import { etfKind } from '../web/core/stock.js';
+import { THEMES } from '../lib/universe.mjs';
 
 export function verify(dir, { cache = null, now = Date.now() } = {}) {
   const out = [], add = (lv, name, note = '') => out.push({ lv, name, note }), must = (ok, name, note) => add(ok ? 'ok' : 'bad', name, note), hope = (ok, name, note) => add(ok ? 'ok' : 'warn', name, note);
@@ -58,6 +59,9 @@ export function verify(dir, { cache = null, now = Date.now() } = {}) {
   const okay = paid.filter(v => Math.abs(v - 1) < 0.1).length / paid.length; if (!M.demo) { hope(paid.length > N * 0.3 && okay > 0.85, '歷年配息和交易所公布的殖利率相符', `${paid.length} 檔裡有 ${(okay * 100).toFixed(0)}% 差距在一成以內`); must(!(paid.length > 100 && okay < 0.6), '配息資料沒有整批算錯');
     // 每一次配息，還原價的變化要等於那次的現金加配股；對不上，代表金額或還原價有一個是錯的
     must(bad.div.length <= divN * 0.02, '配息金額和還原價互相對得上', `${divN} 筆裡有 ${bad.div.length} 筆對不上${bad.div.length ? '：' + bad.div.slice(0, 5).join('、') : ''}`); }
+
+  // 族群名單是人工整理的：有沒有下市、停止交易或改名的（名稱以官方清單為準）
+  const nameOf = new Map(rows.map(r => [g(r, 'id'), g(r, 'name')])), mine = [...new Map(THEMES.flatMap(t => t.stocks.map(s => [s.id, s.name])))], moved = mine.filter(([id, n]) => nameOf.get(id) !== n); hope(!moved.length, '族群名單和官方名單一致', moved.slice(0, 8).map(([id, n]) => nameOf.has(id) ? `${id} ${n} 改名為 ${nameOf.get(id)}` : `${id} ${n} 沒有行情（停止交易或下市）`).join('、') + (moved.length > 8 ? ` 等 ${moved.length} 檔` : ''));
 
   // 指數、族群、美股、檔案大小
   const miss = INDEX.filter(x => !ids.has('IX_' + x.k)).map(x => x.name); must(miss.length <= 3, '國際指數大多有資料', miss.join('、')); hope(U.rows?.length >= 25, '美股有資料', `${U.rows?.length} 檔`);
