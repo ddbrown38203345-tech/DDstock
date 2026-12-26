@@ -283,3 +283,14 @@ test('停券新回應整份格式錯誤時不寫壞快取，空名單可清除�
     assert.deepEqual(rows, [['9991', '2026-12-28', '2027-01-04', '更新'], ...(!accepted ? [old] : response.length ? [period] : [])]);
   }
 });
+
+test('清單或行情只要有一方列為上市，就不套上櫃停券預告，四欄舊表和上市預告仍保留', () => {
+  const id = period[0], halts = [legacy.with(0, id), period];
+  const ends = (markets, mk) => calendar({ last: date, name: v => v, raw: {
+    halts, list: markets.map(market => ({ id, market })), quotes: mk ? { [id]: { mk } } : {},
+  } }).events.filter(e => e[1] === 'halt').map(e => e[4]);
+  for (const result of [ends(['上市'], '上櫃'), ends(['上櫃'], '上市'), ends(['上市']), ends(['上市', '上櫃'])]) {
+    assert.deepEqual(result, [legacy[2]]);
+  }
+  for (const result of [ends([]), ends(['上櫃'])]) assert.deepEqual(result, [legacy[2], period[2]]);
+});
