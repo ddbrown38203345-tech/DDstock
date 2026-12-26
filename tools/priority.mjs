@@ -66,7 +66,7 @@ try {
     const pending = tab.waitForRequest(req => new URL(req.url()).pathname.endsWith('/themes.json'));
     assert.equal(await visit(tab, 'watch'), false); await pending;
     await tab.waitForSelector('#ai', { state: 'attached' });
-    assert.equal(await visit(tab, 'index'), false);
+    assert.equal(await visit(tab, 'i-TWII'), false);
     assert.equal(await tab.locator('#ai').count(), 0);
     release();
     await tab.evaluate(async () => {
