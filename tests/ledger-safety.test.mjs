@@ -283,3 +283,38 @@ test('最近刪除只復原畫面上的版本，不能把另一頁已改過再�
   assert.equal(mine.back(latest.i, Object.fromEntries(Object.entries(latest).reverse())), true);
   assert.equal(mine.calc().hold[0].shares, 2);
 });
+
+test('先刪舊賣單、再賣完，不能復原舊單排擠後面的賣出，也不能直接刪除原買進', async t => {
+  const { mine, store } = await localLedger(t);
+  const entry = row('buy1', 0, 'buy', 10, 100), old = row('sell1', 1, 'sell', 8, 110), later = row('sell2', 2, 'sell', 10, 120);
+  store.raw('tx', [entry, old]);
+  assert.ok(mine.drop(old.i));
+  const gone = mine.tx()[1];
+  assert.ok(mine.put(later));
+  const before = mine.tx();
+  assert.equal(mine.calc().closed[0].pnl, 200);
+  assert.match(mine.changeDeleted(old.i, false, gone), /復原.*2330.*2026-12-03.*超過/);
+  assert.equal(mine.back(old.i, gone), false);
+  assert.equal(mine.drop(entry.i), false);
+  assert.deepEqual(mine.tx(), before);
+  assert.equal(mine.calc().closed[0].pnl, 200);
+  assert.ok(mine.drop(later.i)); assert.ok(mine.back(old.i, gone));
+  assert.equal(mine.calc().closed[0].pnl, 80);
+});
+test('買進和失去依據的自動分割一起刪除，不可部分寫入，原來的其他超賣不妨礙更正', async t => {
+  const { mine, store, original } = await localLedger(t);
+  const entry = row('buy1', 0, 'buy', 10, 100), split = { ...row('split1', 1, 'split', 2, 0), n: '自動補記' };
+  const wrong = row('warn1', 1, 'sell', 1, 200, 0, 0, '2454');
+  store.raw('tx', [entry, split, wrong, row('sale1', 2, 'sell', 15, 100)]);
+  assert.equal(mine.drop(entry.i), false);
+  assert.equal(mine.drop(split.i), false);
+  assert.ok(mine.drop('sale1'));
+  const before = mine.tx();
+  store.raw = function (k, v) { return k !== 'tx' && original.call(this, k, v); };
+  assert.equal(mine.drop(entry.i), false);
+  assert.deepEqual(mine.tx(), before);
+  store.raw = original;
+  assert.ok(mine.drop(entry.i));
+  assert.deepEqual(mine.tx().filter(x => x.x).map(x => x.i), ['buy1', 'split1', 'sale1']);
+  assert.deepEqual(mine.tx()[2], wrong);
+});

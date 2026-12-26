@@ -66,14 +66,31 @@ export const mine = {
     for (const id of new Set(added.map(t => t.id))) mine.settle(id);
     return '';
   },
-  drop(i) { const t = this.tx().find(x => x.i === i), ok = !!t && put('tx', this.tx(), { ...t, x: 1, u: Date.now() }); if (ok) mine.settle(t.id); return ok; },
-  back(i, expected) {
+  // 刪除與復原也會改變後續交易的可用股數。自動補記的分割跟原交易一起檢查、一次寫入。
+  changeDeleted(i, deleted, expected) {
     const tx = this.tx(), current = tx.find(t => t.i === i);
-    if (!current?.x || expected && !sameTx(current, expected)) return false;
-    const { x: _, ...t } = current;
-    if (!put('tx', tx, { ...t, u: Date.now() })) return false;
-    mine.settle(t.id); return true;
+    if (!current || !!current.x === deleted || expected && !sameTx(current, expected)) return '這筆紀錄在另一頁有變動，請關閉後重新確認';
+    const now = Date.now(), next = tx.map(t => t.id === current.id ? { ...t } : t), row = next.find(t => t.i === i);
+    row.u = now;
+    if (deleted) {
+      row.x = 1;
+      if (row.t === 'buy') {
+        const first = live(next).find(t => t.id === row.id && t.t === 'buy');
+        for (const t of next) {
+          if (t.id === row.id && !t.x && t.t === 'split' && t.n === '自動補記' && (!first || first.d >= t.d)) {
+            t.x = 1; t.u = now;
+          }
+        }
+      }
+    } else delete row.x;
+    const affected = t => t.id === row.id, bad = oversoldAfter(tx.filter(affected), next.filter(affected));
+    if (bad) return `${deleted ? '刪除' : '復原'}會讓 ${bad.id} 在 ${bad.d} 的賣出超過當時持股。請先核對當天的交易。`;
+    if (!store.set('tx', next)) return '瀏覽器不允許儲存，交易未更動';
+    mine.settle(current.id);
+    return '';
   },
+  drop(i) { return !this.changeDeleted(i, true); },
+  back(i, expected) { return !this.changeDeleted(i, false, expected); },
   fees: () => ({ ...FEES, ...store.get('fee', {}) }), feeOf: t => feeOf(t, mine.fees()),
   memo: id => store.get('memo', {})[id] || {}, setMemo(id, o) { const m = store.get('memo', {}); m[id] = { ...m[id], ...o, u: Date.now() }; return store.set('memo', m); },
   // 賣光之後把計畫收進 old，重新買進時會再問一次；那筆賣出刪掉或改成沒賣光，就放回來

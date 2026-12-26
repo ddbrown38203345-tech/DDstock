@@ -36,8 +36,8 @@ export default async function (box) {
     if (d.y != null) { year = d.y; show = 50; draw(); } else if (d.k != null) { kind = d.k; show = 50; draw(); } else if (d.sort) { turn(st, d.sort); draw().then(() => $(`[data-sort="${d.sort}"]`, box)?.focus()); } else if (d.e) txForm(mine.tx().find(t => t.i === d.e), draw); else if (d.b) {
       // 保留畫面上那一版。別頁可能已復原、更改股數，再刪了一次。
       const shown = gone.find(t => t.i === d.b);
-      if (!shown || !mine.back(d.b, shown)) toast('紀錄已變動或無法儲存，沒有復原。請重新確認');
-      else toast('已復原');
+      const message = shown ? mine.changeDeleted(d.b, false, shown) : '找不到原紀錄，請重新確認';
+      toast(message || '已復原');
       draw();
     } else if (b.id === 'more') { show += 50; draw(); }
   };
