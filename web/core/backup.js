@@ -36,14 +36,25 @@ export function listLimit(data, old) {
 const pos0 = v => Number.isFinite(+v) && +v >= 0, uid = /^[a-z0-9]{4,24}$/, stamp = v => Number.isFinite(+v) ? Math.max(0, Math.floor(+v)) : 0, dead = o => o?.x ? { x: 1 } : {}, text = (v, n) => String(v ?? '').replace(/[\u0000-\u0008\u000b-\u001f]/g, '').slice(0, n), arr = (v, max, f) => Array.isArray(v) ? v.slice(-max).map(f).filter(Boolean) : null;
 const within = (v, spec) => isObj(v) ? Object.fromEntries(Object.entries(spec).filter(([k, [a, b]]) => +v[k] >= a && +v[k] <= b).map(([k]) => [k, +v[k]])) : null;
 
+// 舊檔的數量和價格可能是十進位字串，不能把 null、空白或陣列轉成有效金額。
+const amount = (v, zero = false) => (typeof v === 'number' || typeof v === 'string' && /^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(v.trim()))
+  && Number.isFinite(+v) && (zero ? +v >= 0 : +v > 0);
+function trade(t) {
+  if (!(typeof t?.i === 'string' || Number.isSafeInteger(t?.i)) || !uid.test(t.i)) return null;
+  if (!['buy', 'sell', 'div', 'stk', 'split'].includes(t.t) || !ID.test(t.id || '') || !day(t.d)) return null;
+  const noPrice = t.t === 'stk' || t.t === 'split', p = noPrice && t.p == null ? 0 : t.p;
+  if (!amount(t.q) || !amount(p, noPrice) || !Number.isFinite(t.q * p)) return null;
+  return { i: t.i, t: t.t, id: t.id, d: t.d, q: +t.q, p: +p, fee: pos0(t.fee) ? +t.fee : 0, tax: pos0(t.tax) ? +t.tax : 0, n: text(t.n, 100), u: stamp(t.u), ...dead(t) };
+}
+
 const RULES = {
-  tx: v => arr(v, caps.tx[0], t => uid.test(t?.i || '') && ['buy', 'sell', 'div', 'stk', 'split'].includes(t.t) && ID.test(t.id || '') && day(t.d) && num(t.q) && pos0(t.p) ? { i: t.i, t: t.t, id: t.id, d: t.d, q: +t.q, p: +t.p, fee: pos0(t.fee) ? +t.fee : 0, tax: pos0(t.tax) ? +t.tax : 0, n: text(t.n, 100), u: stamp(t.u), ...dead(t) } : null),
+  tx: v => arr(v, caps.tx[0], trade),
   memo: v => isObj(v) ? Object.fromEntries(Object.entries(v).filter(([k, m]) => ID.test(k) && isObj(m)).slice(0, 1000).map(([k, m]) => [k, { stop: num(m.stop) ? +m.stop : null, target: num(m.target) ? +m.target : null, s: uid.test(m.s || '') ? m.s : '', why: text(m.why, 2000), u: stamp(m.u), ...(Array.isArray(m.old) && m.old.length ? { old: m.old.slice(-10).filter(o => isObj(o) && uid.test(o.i || '') && day(o.d)).map(o => ({ i: o.i, d: o.d, stop: num(o.stop) ? +o.stop : null, target: num(o.target) ? +o.target : null, s: uid.test(o.s || '') ? o.s : '', why: text(o.why, 2000) })) } : {}) }])) : null,
   notes: v => arr(v, caps.notes[0], o => uid.test(o?.i || '') && ['plan', 'note'].includes(o.k) && day(o.d) ? { i: o.i, k: o.k, t: text(o.t, 40), b: text(o.b, 5000), d: o.d, id: ID.test(o.id || '') ? o.id : '', u: stamp(o.u), ...dead(o) } : null),
   rules: v => within(v, { risk: [0.25, 5], one: [5, 100], group: [10, 100], stop: [2, 30], all: [1, 30], back: [20, 90] }), fee: v => within(v, { rate: [0, 1], off: [0.01, 1], min: [0, 100], us: [0, 5] }),
   skip: v => Array.isArray(v) ? v.map(String).filter(x => /^[\w.^=-]{1,12}\|\d{4}-\d{2}-\d{2}$/.test(x)).slice(-caps.skip[0]) : null,
   wls: v => { const g = Array.isArray(v?.g) ? v.g.map(x => ({ n: str(x?.n, 12) || '自選', ids: ids(x?.ids) })) : []; return g.length ? { cur: Math.min(Math.max(0, Math.floor(+v.cur) || 0), g.length - 1), g } : null; },
-  wl: v => Array.isArray(v) ? ids(v) : null, pos: v => Array.isArray(v) ? v.slice(0, caps.pos[0]).filter(p => ID.test(p?.id || '') && num(p.shares) && num(p.cost)).map(p => ({ id: p.id, shares: +p.shares, cost: +p.cost, stop: num(p.stop) ? +p.stop : null })) : null,
+  wl: v => Array.isArray(v) ? ids(v) : null, pos: v => Array.isArray(v) ? v.slice(0, caps.pos[0]).filter(p => ID.test(p?.id || '') && amount(p.shares) && amount(p.cost) && Number.isFinite(p.shares * p.cost)).map(p => ({ id: p.id, shares: +p.shares, cost: +p.cost, stop: num(p.stop) ? +p.stop : null })) : null,
   al: v => arr(v, MAX_ALARMS, a => cleanAlarm(a, ID, day)), cal: v => isObj(v) ? { scope: ['mine', 'all', 'mk'].includes(v.scope) ? v.scope : 'all', off: Array.isArray(v.off) ? v.off.map(String).filter(x => /^[a-z]{2,8}$/.test(x)).slice(0, 10) : [] } : null,
   // 模擬帳戶：下過的單和一開始的假錢
   sim: v => arr(v, caps.sim[0], o => uid.test(o?.i || '') && ['buy', 'sell', 'stop'].includes(o.t) && /^\d\w{3,5}$/.test(o.id || '') && day(o.d) && (num(o.q) || o.t === 'stop' && num(o.s)) ? { i: o.i, t: o.t, id: o.id, q: num(o.q) ? Math.floor(+o.q) : 0, d: o.d, p: num(o.p) ? +o.p : 0, s: num(o.s) ? +o.s : 0, u: stamp(o.u), ...dead(o) } : null), simc: v => num(v) && +v <= 1e11 ? +v : null,
@@ -68,6 +79,8 @@ export function readBackup(text) {
   // 只有舊版清單時，也要能還原到已經有新群組的裝置。兩者並存時以新版為準。
   if (data.wl) { data.wls ??= { cur: 0, g: [{ n: '我的自選', ids: data.wl }] }; delete data.wl; }
   // 過濾無效紀錄仍可供檢查。真正還原前必須明確告知並停下，以免覆寫完整帳本。
-  const incomplete = ['tx', 'notes', 'sim', 'pos'].some(k => o.data[k] != null && (!Array.isArray(o.data[k]) || o.data[k].length !== data[k]?.length));
+  // 同一份帳本裡的編號必須唯一，否則同步依編號合併時會悄悄少一筆。
+  const duplicate = data.tx && new Set(data.tx.map(t => String(t.i))).size !== data.tx.length;
+  const incomplete = duplicate || ['tx', 'notes', 'sim', 'pos'].some(k => o.data[k] != null && (!Array.isArray(o.data[k]) || o.data[k].length !== data[k]?.length));
   return { ok: true, ...(incomplete && { incomplete }), at: twDate(o.at), data, pos: data.tx?.filter(t => !t.x).length || data.pos?.length || 0, watch: data.wls ? data.wls.g.reduce((s, g) => s + g.ids.length, 0) : 0, alarms: data.al?.length || 0 };
 }

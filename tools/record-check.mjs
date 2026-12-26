@@ -74,7 +74,62 @@ async function restore(size) {
   assert.deepEqual(errors, [[], []]); await c.close();
   console.log('通過 ' + size + ' 的兩頁還原保護、無關變動和重新確認');
 }
+// 兩個裝置各自補記同一批股利，先用記憶體模擬已連結的私人儲存空間。
+async function twicePosted(size, changed = false) {
+  const event = (i, t, q, p) => ({ i, t, id: '2330', d: '2026-01-06', q, p, n: '自動補記', u: 10 });
+  const account = prefix => [
+    { ...event('buy1', 'buy', 10, 100), d: '2026-01-05', n: '' },
+    event(prefix + 'div', 'div', 10, 2), event(prefix + 'stk', 'stk', 2, 0),
+  ];
+  const tx = account('mine'), uid = 'example';
+  const c = await open(layout(size), { h: 844, state: { tx, sync: { uid, base: {} } } });
+  c.setDefaultTimeout(18000);
+  await c.addInitScript(([uid, tx]) => {
+    const head = { g: 'one', n: 0, d: JSON.stringify({ app: 'ddstock', v: 1, data: { tx }, t: {} }) };
+    const db = new Map([['sync', head]]);
+    const doc = k => ({
+      async get() { return { exists: db.has(k), data: () => structuredClone(db.get(k)) }; },
+      async set(v) { db.set(k, structuredClone(v)); },
+      async acquire() { return { acquired: true }; },
+    });
+    window.claude = { use: async name => name === 'db' ? { collection: () => ({ doc }) } : { id: async () => uid } };
+    window.remote = () => JSON.parse(db.get('sync').d).data.tx;
+    window.revise = () => {
+      const remote = window.remote(); remote[1].p = 3;
+      db.set('sync', { g: 'two', n: 0, d: JSON.stringify({ app: 'ddstock', v: 1, data: { tx: remote }, t: {} }) });
+    };
+  }, [uid, account('away')]);
+  const page = await c.newPage(), errors = watch(page);
+  try {
+    assert.equal(await visit(page, 'acct', 18000), false);
+    await page.waitForSelector('#oneEvent');
+    const get = () => page.evaluate(() => [JSON.parse(localStorage['dd.tx']), window.remote()]);
+    assert.deepEqual((await get()).map(rows => rows.map(x => x.i)), [['buy1', 'minediv', 'minestk'], ['buy1', 'awaydiv', 'awaystk']]);
+    assert.match(await page.innerText('#view'), /2330 2026-01-06 配股/);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    if (changed) await page.evaluate(() => window.revise());
+    await page.click('#oneEvent');
+    if (changed) {
+      await page.getByText(/確認前有紀錄變動/).waitFor();
+      assert.equal(await page.locator('#oneEvent').count(), 0);
+      assert.deepEqual((await get()).map(rows => rows.find(x => x.t === 'div').p), [2, 3]);
+      await page.click('#allEvents');
+      assert.deepEqual((await get()).map(rows => rows.length), [3, 3]);
+      await page.click('#allEvents');
+    }
+    await page.waitForSelector('#allEvents', { state: 'detached' });
+    for (const rows of await get()) {
+      assert.equal(rows.filter(t => t.t === 'buy').length, 1);
+      assert.equal(rows.filter(t => t.t === 'div').reduce((sum, t) => sum + t.q * t.p, 0), changed ? 50 : 20);
+      assert.equal(rows.filter(t => t.t === 'stk').length, changed ? 2 : 1);
+    }
+    assert.deepEqual(errors, []);
+    console.log('通過', size, changed ? '雲端更新後再次確認，明選保留不同的兩筆' : '兩台離線補記股利，合併相同項目');
+  } finally { await c.close(); }
+}
+
 try {
+  await twicePosted('390'); await twicePosted('360:xl:easy:light', true); await twicePosted('1280');
   for (const size of ['390', '360:xl:easy:light', '1280']) await restore(size);
   const c = await open(layout('390'), { h: 844, state: { wls: groups(single), al: STATE.al, hi: 1, cap: 5000, set: { fm: false } } });
   c.setDefaultTimeout(20000);

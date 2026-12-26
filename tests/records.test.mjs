@@ -62,7 +62,7 @@ test('雲端讀入超額資料先報錯。合併以去重後計數，不能把�
 function device(here, there) {
   const data = structuredClone(here), P = { read: async () => ({ text: encode(state(there)) }), write: async () => { P.writes++; }, writes: 0 };
   const store = { keys: () => Object.keys(data), get: (k, d) => data[k] ?? d, raw: (k, v) => { data[k] = v; return true; }, del: k => delete data[k] };
-  return { P, data, run: choice => syncOnce({ store, P, uid: 'test', choice }) };
+  return { P, data, run: (choice, review) => syncOnce({ store, P, uid: 'test', choice, review }) };
 }
 test('兩邊合併超額時不寫任一端。使用者明選用這台或雲端，仍能完成初次同步', async () => {
   const here = { al: alerts(100) }, there = { al: [alert(5000)] };
@@ -145,4 +145,134 @@ test('同步前遇到讀不完整的紀錄或尚未轉入的舊版持股，兩�
     const h = device(a, b);
     await assert.rejects(h.run('all'), /暫停同步/); assert.equal(h.P.writes, 0); assert.deepEqual(h.data, a);
   }
+});
+
+test('同份帳本的交易編號重複，還原和同步必須先停下。不同裝置的同一筆仍能更新', async () => {
+  const buy = trade(0), good = { tx: [trade(1)] };
+  for (const second of [{ ...buy, t: 'div', p: 2, u: 2 }, { ...buy, x: 1, u: 3 }, buy]) {
+    const bad = { tx: [buy, second] };
+    assert.ok(backup(bad).incomplete);
+    for (const [here, there] of [[bad, good], [good, bad]]) {
+      const h = device(here, there);
+      await assert.rejects(h.run('all'), /暫停同步/);
+      assert.equal(h.P.writes, 0); assert.deepEqual(h.data, here);
+    }
+  }
+  const h = device({ tx: [buy] }, { tx: [{ ...buy, p: 102, u: 2 }] });
+  assert.equal((await h.run('all')).state, 'ok');
+  assert.deepEqual(h.data.tx.map(t => [t.i, t.p]), [[buy.i, 102]]);
+  const same = backup({ tx: [buy, { ...buy, i: 'test2' }] });
+  assert.ok(!same.incomplete); assert.equal(same.data.tx.length, 2);
+});
+
+test('缺少買價不能變成零成本獲利。買賣和現金股利的單價、股數都要是有效正數', async () => {
+  for (const t of ['buy', 'sell', 'div']) for (const k of ['p', 'q']) {
+    for (const value of [null, undefined, '', '  ', 0, -1, true, false, [10], {}, '0x10', '1e999']) {
+      const bad = { tx: [{ ...trade(0), t, [k]: value }, trade(1)] };
+      assert.ok(backup(bad).incomplete, t + ' ' + k + ' ' + JSON.stringify(value));
+      assert.throws(() => decode(encode(state(bad)), { strict: true }), /暫停同步/);
+    }
+  }
+  const bad = { tx: [{ ...trade(0), p: null }, trade(1)] }, ok = { tx: [trade(3)] };
+  for (const [here, there] of [[bad, ok], [ok, bad]]) {
+    const h = device(here, there);
+    await assert.rejects(h.run('all'), /暫停同步/);
+    assert.equal(h.P.writes, 0); assert.deepEqual(h.data, here);
+  }
+});
+
+test('舊備份保留期初成本、分割倍數、配股零價及現金股利小數', () => {
+  const old = backup({ pos: [{ id: '2330', shares: '12', cost: '100.50', stop: 90 }] });
+  assert.ok(!old.incomplete);
+  assert.deepEqual(old.data.pos, [{ id: '2330', shares: 12, cost: 100.5, stop: 90 }]);
+  const data = { tx: [
+    { ...trade(0), n: '期初持股', p: '100.50', q: '12' },
+    { ...trade(1), t: 'split', q: 0.5, p: 0 },
+    { ...trade(2), t: 'stk', q: 2, p: '0' },
+    { ...trade(3), t: 'div', q: '8', p: '0.025' },
+    { ...trade(4), t: 'buy', id: 'AAPL', q: '1e-7', p: '80' },
+  ] };
+  const r = backup(data); assert.ok(!r.incomplete);
+  assert.deepEqual(r.data.tx.map(x => [x.q, x.p]), [[12, 100.5], [0.5, 0], [2, 0], [8, 0.025], [1e-7, 80]]);
+  assert.deepEqual(decode(encode(state(data)), { strict: true }).data.tx, r.data.tx);
+});
+
+test('期初股數與成本不可用布林或陣列代替，備份仍相容未填單價的配股和分割', () => {
+  const old = { id: '2330', shares: 10, cost: 100 };
+  for (const change of [{ cost: [100] }, { shares: true }, { cost: null }, { cost: 1e308, shares: 1e308 }]) {
+    assert.ok(backup({ pos: [{ ...old, ...change }] }).incomplete);
+  }
+  const tx = [{ ...trade(0), t: 'stk', p: null }, { ...trade(1), t: 'split', p: undefined }];
+  assert.deepEqual(decode(encode(state({ tx })), { strict: true }).data.tx.map(t => t.p), [0, 0]);
+  assert.ok(backup({ tx: [{ ...trade(0), q: 1e308, p: 1e308 }] }).incomplete);
+  assert.ok(backup({ tx: [{ ...trade(0), i: ['test0'] }] }).incomplete);
+  assert.ok(backup({ tx: [{ ...trade(0), i: '1234' }, { ...trade(1), i: 1234 }] }).incomplete);
+});
+
+// 相同的一筆配息或分割可能由兩台離線各自補記，回到線上前仍須各自保留原帳本。
+const connected = tx => ({ sync: { uid: 'test', base: {} }, tx });
+const posting = (i, t, extra = {}) => ({ i, t, id: '2330', d: '2026-01-06', q: t === 'div' ? 10 : 2, p: t === 'div' ? 2 : 0, n: '自動補記', ...extra });
+test('已連結的兩邊補記同一批配息，先詢問。只留一份仍保留兩筆真正的同價買進', async () => {
+  const side = prefix => [posting(prefix + 'div', 'div'), posting(prefix + 'stk', 'stk'), posting(prefix + 'buy', 'buy', { p: 100, n: '' })];
+  const here = connected(side('here')), there = { tx: side('away').reverse() }, h = device(here, there);
+  const ask = await h.run();
+  assert.equal(ask.state, 'ask'); assert.ok(ask.events.same); assert.equal(ask.events.here, 2);
+  assert.deepEqual(h.data, here); assert.equal(h.P.writes, 0);
+  assert.equal((await h.run('eventsOne', ask.review)).state, 'ok');
+  assert.equal(h.P.writes, 1);
+  assert.deepEqual(h.data.tx.map(t => t.t).sort(), ['buy', 'buy', 'div', 'stk']);
+  assert.equal(h.data.tx.filter(t => t.t === 'div').reduce((v, t) => v + t.p * t.q, 0), 20);
+});
+test('不同的配股、不同備註或費稅只可明選都保留。相同買賣不另跳股利確認', async () => {
+  for (const change of [{ p: 3 }, { q: 9 }, { n: '另外一筆' }, { fee: 1 }, { tax: 2 }]) {
+    const here = connected([posting('here', 'div')]), there = { tx: [posting('away', 'div', change)] };
+    const h = device(here, there), ask = await h.run();
+    assert.equal(ask.events.same, false);
+    assert.equal((await h.run('eventsOne', ask.review)).state, 'ask');
+    assert.equal(h.P.writes, 0);
+    assert.equal((await h.run('eventsAll', ask.review)).state, 'ok');
+    assert.equal(h.data.tx.length, 2);
+  }
+  for (const t of ['buy', 'sell']) {
+    const h = device(connected([posting('here', t, { p: 130 })]), { tx: [posting('away', t, { p: 130 })] });
+    assert.equal((await h.run()).state, 'ok'); assert.equal(h.data.tx.length, 2);
+  }
+});
+test('不重複的事件、已刪除的紀錄與相同編號正常同步', async () => {
+  for (const other of [posting('away', 'div'), posting('away', 'stk', { id: '2331' }), posting('away', 'stk', { d: '2026-01-07' }),
+    posting('here', 'stk'), posting('away', 'stk', { x: 1, u: Date.now() })]) {
+    const h = device(connected([posting('here', 'stk')]), { tx: [other] });
+    assert.equal((await h.run()).state, 'ok');
+  }
+});
+test('確認前雲端修正分割或寫入衝突，不能套用上次的選擇', async () => {
+  for (const conflict of [false, true]) {
+    const here = connected([posting('here', 'split')]), there = { tx: [posting('away', 'split')] };
+    const h = device(here, there), ask = await h.run();
+    assert.ok(ask.events.same);
+    if (conflict) h.P.write = async () => { there.tx[0].q = 3; throw Object.assign(new Error('別台更新'), { conflict: true }); };
+    else there.tx[0].q = 3;
+    const again = await h.run(conflict ? 'eventsAll' : 'eventsOne', ask.review);
+    assert.equal(again.state, 'ask'); assert.ok(again.changed); assert.equal(again.events.same, false);
+    assert.deepEqual(h.data, here); assert.equal(h.P.writes, 0);
+  }
+});
+test('首次合併兩邊的內容改了，重新詢問。上傳途中更正的買入也不被原先的去重選擇刪除', async () => {
+  const a = posting('here', 'buy', { q: 10, p: 100, n: '' }), b = { ...a, i: 'away' };
+  const h = device({ tx: [a], al: [alert(101)] }, { tx: [b] });
+  const ask = await h.run();
+  assert.equal(ask.twin, 1);
+  h.data.tx[0].q = 11;
+  assert.equal((await h.run('both', ask.review)).state, 'ask'); assert.equal(h.P.writes, 0);
+  h.data.tx[0].q = 10;
+  h.P.write = async () => { h.data.tx[0].q = 11; };
+  await assert.rejects(h.run('both', ask.review), /原本相同的紀錄有變動/);
+  assert.equal(h.data.tx[0].q, 11); assert.equal(h.data.sync, undefined);
+});
+test('上傳途中才在本機補記同一筆股利，不會在寫回時算兩次', async () => {
+  const h = device({ ...connected([]), al: [alert(101)] }, { tx: [posting('away', 'div')] });
+  h.P.write = async () => { h.data.tx.push(posting('here', 'div')); };
+  await assert.rejects(h.run(), /新增了可能重複的股利/);
+  assert.deepEqual(h.data.tx.map(t => t.i), ['here']);
+  assert.equal((await h.run()).state, 'ask');
 });
