@@ -64,6 +64,13 @@ async function restore(size) {
     await old({ tx: [{ ...tx[0], i: 'a1' }] }); await a.click('#rs');
     assert.match(await a.innerText('#ro'), /無法讀取/); assert.equal(await a.locator('#ro button').count(), 0);
     assert.equal((await get('tx'))[0].q, 12);
+    // 反過來，這台舊版持股還沒轉入時也不能讓新交易藏掉它。
+    const pending = [{ id: '2330', shares: 12, cost: 50, stop: 40 }];
+    await put('tx', []); await put('pos', pending); await old({ tx }); await a.click('#rs');
+    assert.match(await a.innerText('#ro'), /未轉入的舊版持股/);
+    assert.equal(await a.locator('#ro button').count(), 0);
+    assert.deepEqual(await get('pos'), pending); assert.deepEqual(await get('tx'), []);
+    await put('pos', []); await put('tx', [{ ...tx[0], q: 12 }]);
     await a.fill('#bk', buffer.toString());
   }
   // 已重新檢查後，只改畫面暫存或檔案裡沒有的資料，不會覆寫就不該擋。

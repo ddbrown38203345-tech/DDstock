@@ -2,7 +2,51 @@
 import { merge, encode, decode, syncable, count, twins, based } from './merge.js';
 
 export function snapshot(store) { const data = {}, t = {}, tm = store.get('tm', {}); for (const k of store.keys()) if (syncable(k)) { const v = store.get(k, null); if (v !== null) { data[k] = v; t[k] = tm[k] || 0; } } return { data, t }; }
-function put(store, out, keys) { const tm = store.get('tm', {}); for (const k of keys) { if (out.data[k] === undefined) { store.del(k); delete tm[k]; } else { if (!store.raw(k, out.data[k])) throw new Error('這台瀏覽器的儲存空間不夠，沒有同步完成'); tm[k] = out.t[k] || 0; } } store.raw('tm', tm); }
+// 還原與同步寫回共用。localStorage 只有單欄寫入保證，後一欄失敗就依反序復原。
+// 只復原這次仍留在原處的值，不能蓋過別頁剛寫入的內容。
+export function writeBatch(store, entries, message) {
+  const written = [], same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // get 讀取失敗也會回 undefined，不能把現有但讀不到的欄位當作空白。
+  const read = (k, keys) => {
+    const value = store.get(k);
+    if (value === undefined && (keys ? keys.has(k) : store.keys().includes(k))) throw new Error(message);
+    return value;
+  };
+  const write = (k, v) => {
+    if (v !== undefined) return store.raw(k, v);
+    store.del(k);
+    return !store.keys().includes(k);
+  };
+  try {
+    const keys = new Set(store.keys());
+    for (const [k, v] of entries) {
+      const old = read(k, keys);
+      if (same(old, v)) continue;
+      written.push([k, old, v]);
+      if (!write(k, v)) throw new Error(message);
+    }
+  } catch {
+    let restored = true;
+    for (const [k, old, v] of written.reverse()) {
+      try {
+        const now = read(k);
+        if (same(now, old)) continue;
+        if (!same(now, v) || !write(k, old)) restored = false;
+      } catch { restored = false; }
+    }
+    throw new Error(restored ? message : message + '。部分資料未能復原，請保留備份並核對這台的紀錄。');
+  }
+}
+function put(store, out, keys, sync, sent) {
+  const tm = { ...store.get('tm', {}) }, entries = [];
+  for (const k of keys) {
+    if (out.data[k] === undefined) delete tm[k];
+    else tm[k] = out.t[k] || 0;
+    entries.push([k, out.data[k]]);
+  }
+  entries.push(['tm', tm], ['sync', sync]);
+  writeBatch(store, entries, (sent ? '已上傳到雲端。' : '') + '這台無法儲存，沒有同步完成。請檢查儲存空間後再同步');
+}
 const size = d => { const c = count(d); return c.tx + c.notes + c.scr + c.watch + c.al + c.memo; }, wait = ms => new Promise(ok => setTimeout(ok, ms));
 
 // 已連結的兩台也可能各自離線補記同一次配息。只比較兩邊各自新增、編號不同的股利或分割，不碰正常的分批買賣。
@@ -74,8 +118,10 @@ export async function syncOnce({ store, P, uid, choice, review, auto = false }) 
     const now = filtered(current);
     if (late && events(now.data.tx, r.out.data.tx)) throw new Error('合併期間新增了可能重複的股利或分割。這台保留新內容，請重新同步並核對。');
     const m = late ? merge(now, r.out, choice === 'cloud' ? local.data : based(local.data)) : r;
-    if (cut.length && !m.down.includes('tx')) m.down.push('tx'); put(store, m.out, m.down); store.raw('sync', { uid, at: Date.now(), base: based(r.out.data) });
-    return { state: 'ok', down: m.down, sent: r.up || !cur, more: late };
+    if (cut.length && !m.down.includes('tx')) m.down.push('tx');
+    const sent = r.up || !cur;
+    put(store, m.out, m.down, { uid, at: Date.now(), base: based(r.out.data) }, sent);
+    return { state: 'ok', down: m.down, sent, more: late };
   }
   throw Object.assign(new Error('別的裝置正在同步，稍後會自動再試'), { net: true });
 }

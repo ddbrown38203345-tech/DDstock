@@ -5,6 +5,7 @@ import { GUEST, LOCKED, open } from './lock.js';
 import { ID, listLimit, MAX_ALARMS } from './core/backup.js';
 import * as A from './core/alarm.js';
 import { syncable } from './core/merge.js';
+import { writeBatch } from './core/sync.js';
 import { fmURL, parseInstStock, parseMarginHist, parseRevHist, parseFinHist, withRev, parsePER, parseCash, parseStockpile, parseShorts } from './core/finmind.js';
 import { parseStockNews } from './core/news.js';
 import { CHIP } from './core/stock.js';
@@ -75,6 +76,18 @@ export const store = {
   raw(k, v) { try { const s = JSON.stringify(v); if (LS) LS.setItem(NS + k, s); else mem.set(NS + k, s); return true; } catch { return false; } },
   // set：內容真的有變才寫，並記下修改時間，登入時會自動同步
   set(k, v) { if (JSON.stringify(v) === JSON.stringify(this.get(k, null))) return true; if (!this.raw(k, v)) return false; if (syncable(k)) { this.raw('tm', { ...this.get('tm', {}), [k]: Date.now() }); for (const f of heard) f(k); } return true; },
+  // 連修改時間都寫入後才通知同步與推播，失敗復原時不送出中間的資料。
+  restore(data) {
+    const entries = Object.entries(data).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(this.get(k, null)));
+    const changed = entries.map(([k]) => k).filter(syncable);
+    if (changed.length) {
+      const tm = { ...this.get('tm', {}) };
+      for (const k of changed) tm[k] = Date.now();
+      entries.push(['tm', tm]);
+    }
+    writeBatch(this, entries, '瀏覽器不允許儲存，還原沒有完成');
+    for (const k of changed) for (const f of heard) f(k);
+  },
   del(k) { if (LS) try { LS.removeItem(NS + k); } catch { /* 無法存取時略過 */ } else mem.delete(NS + k); },
   keys() { return (LS ? Object.keys(LS) : [...mem.keys()]).filter(k => k.startsWith(NS)).map(k => k.slice(NS.length)); },
   // 使用者改了什麼就通知（雲端同步、手機推播用）
