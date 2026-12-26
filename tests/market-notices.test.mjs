@@ -1,5 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { demo } from '../lib/demo.mjs';
+import { compose } from '../lib/compose.mjs';
+import { verify } from '../scripts/verify-data.mjs';
 import { parseFlags } from '../lib/providers.mjs';
 import { validNotice } from '../lib/market-notices.mjs';
 import { calendar } from '../lib/calendar.mjs';
@@ -112,4 +118,26 @@ test('清單或行情只要有一方列為上市，就不套上櫃交易條件�
     assert.deepEqual(result.trading[id].mode.flags, ['變更交易', '分盤交易']);
     assert.deepEqual(ends(result), [last, '2026-12-30']);
   }
+});
+
+test('11396 公告日在台北午夜起才可通過核對，允許行情較早、處置期間與 11736 日期在未來', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dd-notices-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const put = (key, data) => {
+    const file = join(dir, key + '.json');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(data));
+  };
+  const raw = demo(last, { days: 320, stocks: 2, tour: true });
+  const future = { ...second, Date: '1151228', DispositionPeriod: '1151229~1160105' };
+  raw.flags = parseFlags({ punishO: [first, future], modeO: [{ ...mode, Date: '1151229' }] });
+  compose(raw, put);
+  const check = now => verify(dir, { now: Date.parse(now) }).find(r => r.name.startsWith('上櫃交易條件'))?.lv;
+  assert.equal(check('2026-12-27T15:59:59.999Z'), 'bad');
+  assert.equal(check('2026-12-27T16:00:00Z'), 'ok');
+  // 舊快取或輸出檔只要有一筆公告日在核對日之後，也不能刊出。
+  const cal = build(parseFlags({ punishO: [first, { ...second, Date: '1160107' }] }));
+  assert.deepEqual(ends(cal), [last, '2026-12-30']);
+  put('cal', cal);
+  assert.equal(check('2026-12-29T04:00:00Z'), 'bad');
 });
