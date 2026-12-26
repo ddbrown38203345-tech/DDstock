@@ -1,5 +1,5 @@
 // 共用：格式化、資料讀取、本機儲存、自選清單
-export const VERSION = '1.4.0';
+export const VERSION = '1.5.0';
 import { unpack, alignChip } from './core/kbars.js';
 import { LOCKED, open } from './lock.js';
 import { ID } from './core/backup.js';
@@ -125,4 +125,14 @@ export const finLive = (id, asOf) => day('f', id, asOf, async () => { const [a, 
 let timer; export const hush = () => { $('#toast')?.remove(); clearTimeout(timer); };
 export function toast(t, undo = null) { hush(); const e = document.createElement('div'); e.id = 'toast'; e.setAttribute('role', 'status'); e.textContent = t; if (undo) { const b = document.createElement('button'); b.type = 'button'; b.textContent = undo[0]; b.onclick = () => { hush(); undo[1](); }; e.append(b); } document.body.append(e); timer = setTimeout(() => e.remove(), undo ? 6000 : 3200); }
 export async function copy(t, ok = '已複製') { try { await navigator.clipboard.writeText(t); toast(ok); } catch { toast('瀏覽器不允許複製，請長按文字自行選取'); } }
+// 存成檔案。一般網頁直接下載；放在私人連結裡時，要用平台的下載功能，會先問要不要存。ok：成功時的提示。沒存成會回傳原因
+const DENY = { declined: '沒有存檔', rate_limited: '存檔的次數太多，等一下再試', host_unavailable: '這個 App 裡不能存檔，請改用電腦或瀏覽器打開' }, NOSAVE = '這裡不能存檔';
+async function viaClaude(C, filename, data) {
+  let t; const D = await Promise.race([Promise.resolve(C.use('downloads')).catch(() => null), new Promise(r => { t = setTimeout(r, 4000, null); })]); clearTimeout(t); if (!D) return NOSAVE;
+  try { await D.save({ filename, data }); return ''; } catch (e) { return DENY[e?.code] || NOSAVE; }
+}
+export async function saveFile(name, text, type, ok = '已下載') {
+  let why = ''; if (globalThis.claude?.use) why = await viaClaude(globalThis.claude, name, text); else { const a = document.createElement('a'), u = URL.createObjectURL(new Blob([text], { type })); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 9000); }
+  toast(why || ok); return why;
+}
 export const press = (g, b) => $$('button', g).forEach(x => x.setAttribute('aria-pressed', x === b));

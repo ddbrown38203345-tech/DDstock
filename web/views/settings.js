@@ -1,12 +1,11 @@
 // 設定：畫面、手機推播、備份與還原、資料查詢、密碼鎖、清除
-import { $, esc, store, settings, applySettings, copy, toast, twDay, md, PACK } from '../util.js';
+import { $, esc, store, settings, applySettings, copy, toast, twDay, md, PACK, saveFile } from '../util.js';
 import { makeBackup, readBackup } from '../core/backup.js';
 import { install } from '../pwa.js';
 import { S as account, signOut } from '../cloud.js';
 import { lookHTML } from '../aa.js';
 import { LOCKED, forget } from '../lock.js';
 import * as push from '../push.js';
-import { save } from './log.js';
 
 const clock = t => { const d = new Date(t + 288e5).toISOString(); return `${md(d)} ${d.slice(11, 16)}`; };
 export default function (box) {
@@ -36,7 +35,7 @@ export default function (box) {
   }
 
   const text = () => JSON.stringify(makeBackup(store.keys(), k => store.get(k, null)));
-  $('#dl', box).onclick = () => { save(`dd-backup-${twDay()}.json`, text(), 'application/json'); toast('已下載。沒有反應時，請改用「複製備份文字」'); };
+  $('#dl', box).onclick = () => { saveFile(`dd-backup-${twDay()}.json`, text(), 'application/json', '已下載。沒有反應時，請改用「複製備份文字」'); };
   $('#cp', box).onclick = () => copy(text(), '已複製，貼到記事本或傳給自己保存');
   $('#bf', box).onchange = async e => { const f = e.target.files[0]; if (!f) return; if (f.size > 2e6) return toast('檔案太大，不是本站的備份'); $('#bk', box).value = await f.text(); check(); };
   const check = () => {

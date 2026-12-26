@@ -1,5 +1,5 @@
 // 行事曆：先看接下來五週哪天有事，點日期看內容；可以一次加到手機的行事曆。除權息、法說會、股東會、處置、停止融券、期貨結算、公布期限、休市
-import { $, esc, load, lists, store, go, twDay, toast, md } from '../util.js';
+import { $, esc, load, lists, store, go, twDay, toast, md, saveFile } from '../util.js';
 import { WD, wd, addDays, alive, byDay, dayName, toICS, weeks, when } from '../core/dates.js';
 import { mine } from '../book.js';
 import { subnav, tm } from './parts.js';
@@ -51,7 +51,7 @@ export default async function (box) {
   // 只放接下來 120 天、和自己有關的事件，手機行事曆才不會被塞滿
   $('#ics', box).onclick = () => {
     const l = own(C, st.scope === 'mk' ? new Set() : ids).filter(e => !st.off.includes(e[1]) && e[0] >= T && e[0] <= addDays(T, 120)); if (!l.length) return toast('接下來沒有可以加入的事件');
-    const s = toICS(l.map(e => ({ uid: `${e[1]}-${e[2] || 'mk'}-${e[0]}`, d: e[0], to: e[4], time: e[1] === 'conf' ? e[3].slice(0, 5) : '', title: `${e[2] ? `${C.names[e[2]] || e[2]} ` : ''}${C.kinds[e[1]]}`, note: `${e[3]}。${WHY[e[1]]}` }))), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([s], { type: 'text/calendar;charset=utf-8' })); a.download = `DDstock-行事曆-${T}.ics`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3); toast(`已下載 ${l.length} 件事，打開檔案後按「加入」，前一天晚上 8 點會提醒你`);
+    const s = toICS(l.map(e => ({ uid: `${e[1]}-${e[2] || 'mk'}-${e[0]}`, d: e[0], to: e[4], time: e[1] === 'conf' ? e[3].slice(0, 5) : '', title: `${e[2] ? `${C.names[e[2]] || e[2]} ` : ''}${C.kinds[e[1]]}`, note: `${e[3]}。${WHY[e[1]]}` }))); saveFile(`DDstock-行事曆-${T}.ics`, s, 'text/calendar;charset=utf-8', `已下載 ${l.length} 件事，打開檔案後按「加入」，前一天晚上 8 點會提醒你`);
   };
   draw();
 }

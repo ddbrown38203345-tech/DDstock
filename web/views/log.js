@@ -1,18 +1,17 @@
 // 交易紀錄：每一筆買賣與股利、成績檢討（哪些習慣要改）、匯出
-import { $, esc, all, load, n, px, pc, cls, toast, store, twDay } from '../util.js';
+import { $, esc, all, load, n, px, pc, cls, toast, store, twDay, saveFile } from '../util.js';
 import { mine, ledger } from '../book.js';
 import { TYPES, FEES, live, stats, toCSV, isUS } from '../core/ledger.js';
 import { subnav, easyNote, listTable, nameCell, sortRows, turn, wideBtn } from './parts.js';
 import { txForm, record } from './forms.js';
 
 const sign = v => `<span class="num ${cls(v)}">${v > 0 ? '+' : ''}${n(v)}</span>`, D = d => d.replaceAll('-', '/');
-export function save(name, text, type = 'text/csv;charset=utf-8') { const a = document.createElement('a'), u = URL.createObjectURL(new Blob([text], { type })); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
 
 export default async function (box) {
   const [by, M] = await Promise.all([all(), load('market').catch(() => null)]), name = id => by[id]?.name || id, rate = M?.indices.find(x => x.k === 'TWD')?.c || 32, fx = id => isUS(id) ? rate : 1, st = { sort: 'd', dir: -1 }; let kind = '', year = '', show = 50, dead = false;
   box.innerHTML = `${subnav('hold', 'log')}<div class="row between"><h1>交易紀錄</h1><div class="row" style="gap:8px"><button class="main" id="add">記一筆</button><button id="csv">匯出 CSV</button></div></div><div id="out"></div>
   <h2>手續費設定</h2><form class="card fields" id="fee" style="align-items:end">${[['off', '台股手續費打幾折（6 折填 0.6）', 0.01, 1, 0.01], ['min', '台股每筆最低手續費（元）', 0, 100, 1], ['us', '美股手續費（%，不知道就填 0）', 0, 5, 0.01]].map(([k, t, a, b, s]) => `<label for="f-${k}">${t}<input id="f-${k}" type="number" inputmode="decimal" min="${a}" max="${b}" step="${s}" value="${mine.fees()[k]}"></label>`).join('')}<button class="main">存起來</button><small style="grid-column:1/-1">台股牌告費率 ${FEES.rate}%。賣出股票另有 0.3% 交易稅，ETF 是 0.1%，債券 ETF 免稅。記錄時會先幫你算好，你可以改成對帳單上的數字。</small></form>`;
-  $('#add', box).onclick = () => record({}, draw); $('#csv', box).onclick = () => { const t = mine.tx(); if (!live(t).length) return toast('還沒有紀錄可以匯出'); save(`ddstock-${twDay()}.csv`, toCSV(t, name)); toast('已下載'); };
+  $('#add', box).onclick = () => record({}, draw); $('#csv', box).onclick = () => { const t = mine.tx(); if (!live(t).length) return toast('還沒有紀錄可以匯出'); saveFile(`ddstock-${twDay()}.csv`, toCSV(t, name), 'text/csv;charset=utf-8'); };
   $('#fee', box).onsubmit = e => { e.preventDefault(); const off = +$('#f-off', box).value, min = +$('#f-min', box).value, us = +$('#f-us', box).value; if (!(off > 0 && off <= 1) || !(min >= 0)) return toast('折數請填 0.01 到 1'); if (!(us >= 0 && us <= 5)) return toast('美股手續費請填 0 到 5'); toast(store.set('fee', { ...mine.fees(), off, min, us }) ? '已存好，之後記的紀錄會用新的費率' : '瀏覽器不允許儲存'); };
 
   async function draw() {

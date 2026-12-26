@@ -54,3 +54,22 @@ test('三台隨機增刪改、同時同步：最後每台都一樣，沒刪的�
     for (let k = 0; k < 3; k++) for (const x of D) { F.now += 31000; await go(x); } for (const x of D) assert.deepEqual(x.d.get('tx', []).filter(t => !t.x).map(t => t.i).sort(), [...alive].sort());
   }));
 });
+
+test('私人連結裡存檔走平台的下載功能；使用者按不要、或這個 App 不能存檔時，說清楚', async () => {
+  await import('./dom.mjs'); const { saveFile } = await import('../web/util.js'), old = document.body.append, said = [], got = []; let fail = null; document.body.append = e => said.push(e.textContent);
+  try {
+    globalThis.claude = { use: async n => n === 'downloads' ? { save: async o => { if (fail) throw { code: fail }; got.push(o); } } : null };
+    assert.equal(await saveFile('a.csv', '內容', 'text/csv', '存好了'), ''); assert.deepEqual(got, [{ filename: 'a.csv', data: '內容' }]); assert.equal(said.at(-1), '存好了');
+    fail = 'declined'; assert.equal(await saveFile('a.csv', 'x', 'text/csv'), '沒有存檔'); assert.equal(said.at(-1), '沒有存檔'); fail = 'host_unavailable'; await saveFile('a.csv', 'x', 'text/csv'); assert.match(said.at(-1), /改用電腦/); assert.equal(got.length, 1, '失敗時不會再試一次');
+    globalThis.claude = { use: async () => null }; assert.equal(await saveFile('a.csv', 'x', 'text/csv'), '這裡不能存檔'); assert.equal(said.at(-1), '這裡不能存檔');
+  } finally { delete globalThis.claude; document.body.append = old; }
+});
+
+test('私人連結裡只有能安裝時才出現「裝成電腦 App」；已經裝好的改成打開', async () => {
+  await import('./dom.mjs'); const { install } = await import('../web/pwa.js'), b = {}, box = () => ({ innerHTML: '', isConnected: true, querySelector: () => b }), wait = () => new Promise(r => setTimeout(r, 5)); let state = 'available', did = [];
+  const I = { state: async () => state, request: async () => { did.push('裝'); state = 'installed'; }, open: async () => { did.push('開'); } };
+  try {
+    globalThis.claude = { use: async () => ({ install: I }) }; const e = box(); install(e); await wait(); assert.match(e.innerHTML, /裝成電腦 App.*安裝/s); await b.onclick(); await wait(); assert.match(e.innerHTML, /打開 App/); await b.onclick(); assert.deepEqual(did, ['裝', '開']);
+    for (const d of [null, { install: { ...I, state: async () => 'unavailable' } }, { install: I, fs: {} }]) { globalThis.claude = { use: async () => d }; const x = box(); install(x); await wait(); assert.equal(x.innerHTML, ''); }
+  } finally { delete globalThis.claude; }
+});
