@@ -4,6 +4,8 @@
 
 ## 動手之前
 
+接手先讀 [Team 交接站](Team/README.md) 與 [ChatGPT 的交接](Team/ChatGPT/README.md)。重測後在 [Claude 資料夾](Team/claude/README.md) 留下可公開的結果和需要對方處理的事項。只讀審查不改檔。
+
 1. 讀 [交接流程和維護.md](交接流程和維護.md) 的第二部分（第 5 到 8 節）：現在的狀況、使用者要什麼、修改流程、不能違反的規則。要改哪個檔案，查第 10、11 節。
 2. 跑 `npm run status` 看現況。有還沒合併的 `claude/…` 分支，先看它改了什麼，再問使用者要不要接著做，不要重做一次。
 3. 有兩個 AI 在分工：GPT（Codex）照 [GPT分工.md](GPT分工.md) 的工作單做、開 PR；Claude 照那份的第五部分檢查和合併。派給 GPT 的工作不要重做一次。
