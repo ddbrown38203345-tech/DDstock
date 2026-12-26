@@ -146,7 +146,7 @@ export function analyze({ bars, inst = [], fund = {}, margin = null, index = nul
     up: ['多頭中，持有者續抱', '趨勢向上但離月線有段距離；想買等回檔，已持有用移動停利保護。', 'hold'],
     mixed: ['方向不明，等訊號', '均線糾結或正在轉折，等站穩月線與季線再決定。', 'watch'],
   }[state];
-  let act = S[2], title = S[0], why = S[1]; if (act === 'buy' && level <= 1) { act = 'watch'; title = '個股條件可以，但大盤燈號不佳，先觀察'; }
+  let act = S[2], title = S[0], why = S[1]; if (act === 'buy' && level <= 1) { act = 'watch'; title = kind === 'us' ? '個股條件可以，但標普 500 跌破 200 日線，先觀察' : '個股條件可以，但大盤燈號不佳，先觀察'; }
   // 你的兩大條件是底線：沒通過就最多只給「觀察」，走勢再漂亮也一樣
   const no = kind === 'stock' && !q.pass ? q.why : ''; if (no && act !== 'avoid') { act = 'watch'; title = `${no}，不符合你的條件`; why = '兩大條件是底線，沒通過就先不買，走勢再漂亮也一樣。已經持有的照停損價執行。'; }
   // 槓桿和反向 ETF：均線那套判斷不適用

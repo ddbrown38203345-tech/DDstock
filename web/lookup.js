@@ -11,7 +11,7 @@ let F = null;
 export const finderOf = () => F ??= (async () => {
   const [by, tt, T] = await Promise.all([all(), load('themes').catch(() => ({ themes: [] })), know('tags').catch(() => ({ rows: [] }))]);
   const list = [
-    ...Object.values(by).map(r => ({ id: r.id, name: r.name, kind: /^\d/.test(r.id) ? 'tw' : 'us', amt: r.amt || 0, c: r.c, chg: r.chg, href: /^\d/.test(r.id) ? `#s-${r.id}` : `#s-us-${r.id}`, note: r.id })),
+    ...Object.values(by).map(r => ({ id: r.id, name: r.name, kind: /^\d/.test(r.id) ? 'tw' : 'us', amt: r.amt || 0, c: r.c, chg: r.chg, href: /^\d/.test(r.id) ? `#s-${r.id}` : `#s-us-${r.id}`, note: /^\d/.test(r.id) ? r.id : `${r.id} 美股` })),
     ...INDEX.filter(x => x.k !== 'TSM').map(x => ({ id: x.k, key: 'i-' + x.k, name: x.name, kind: 'index', href: '#i-' + x.k, note: '指數' })),
     ...tt.themes.map(t => ({ id: t.id, key: 't-' + t.id, name: t.name, kind: 'theme', href: '#t-' + t.id, note: '族群', more: t.name.replace(/[／/]/g, ' ') })),
     ...T.rows.map((t, i) => ({ id: 'tag' + i, name: t.n, kind: 'tag', href: '#tag-' + i, note: `題材，${t.core.length} 家`, more: t.d.replace(/[、，／]/g, ' ') })),
