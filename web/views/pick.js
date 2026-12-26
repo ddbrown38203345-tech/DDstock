@@ -10,6 +10,14 @@ const show = { act: r => act(r.act), c: r => px(r.c), chg: r => delta(r.chg), cv
 const cell = k => show[k] || (r => { const d = F[k], v = r[k]; if (v == null) return '—'; if (/^(f|t)[15]$/.test(k)) return money(v); if (/^(r\d|d\d|off|mdd)/.test(k)) return delta(v, 1); if (/^(rc|ry)$/.test(k)) return pc(v); if (/^(fs|ts)$/.test(k)) return v ? `<span class="${v > 0 ? 'up' : 'dn'}">${v > 0 ? '買' : '賣'} ${Math.abs(v)}</span>` : '—'; return n(v, d?.dp || 0) + (d?.unit === '%' ? '%' : ''); });
 const BASE = ['c', 'chg', 'act', 'risk', 'cv', 'score', 'pe', 'rc', 'yd', 'r20', 'f5', 't5'], KEEP = ['c', 'chg', 'act', 'risk', 'cv', 'pe', 'rc'], LOW = ['risk', 'pe', 'pb', 'debt', 'vol', 'atr', 'mu', 'pl'], MAX = 100;
 
+// 選股結果存成自選群組。同名的群組裡有這次沒選到的（多半是自己加的），先列出來讓他選，不直接蓋掉
+function toList(name, ids) {
+  const W = lists.all(), g = W.g.find(x => x.n === name), gone = g ? g.ids.filter(x => !ids.includes(x)) : [], add = g ? ids.filter(x => !g.ids.includes(x)) : ids, was = JSON.stringify(W);
+  if (!g && W.g.length >= 12) return toast('自選群組已經有 12 個，請先刪掉一個'); if (g && !add.length && !gone.length) return toast(`自選群組「${name}」已經是這 ${ids.length} 檔`);
+  const save = l => { if (g) g.ids = l; else W.g.push({ n: name, ids: l }); toast(...(lists.save(W) ? [`自選群組「${name}」現在有 ${l.length} 檔`, ['復原', () => { lists.save(JSON.parse(was)); toast('已復原'); }]] : ['瀏覽器不允許儲存'])); };
+  if (!gone.length) return save(g ? [...g.ids, ...add] : ids);
+  modal('要怎麼存？', `<p style="margin-top:12px">自選群組「${esc(name)}」已經有 ${g.ids.length} 檔。這次選到 ${ids.length} 檔，${add.length ? `其中 ${add.length} 檔是新的` : '都已經在群組裡'}。群組裡另外有 ${gone.length} 檔這次沒有選到，可能是你自己加的。</p><p class="row" style="gap:8px;margin-top:14px"><button class="main" value="keep">${add.length ? `加 ${add.length} 檔進去，原本的都留著` : '維持原樣'}</button><button value="swap">只留這次的 ${ids.length} 檔，拿掉 ${gone.length} 檔</button></p>`, (_, b) => { if (b?.value === 'swap') save(ids); else if (add.length) save([...g.ids, ...add]); });
+}
 export default async function (box) {
   const [S, T, G] = await Promise.all([load('stocks'), load('themes'), know('tags').catch(() => ({ rows: [] }))]), groups = Object.fromEntries([...T.themes.map(t => [t.id, new Set(t.members.map(m => m.id))]), ...G.rows.map((x, i) => ['g:' + i, new Set(x.core)])]), any = new Set(T.themes.flatMap(t => t.members.map(m => m.id))), rows = S.rows.filter(r => r.ind !== 'ETF').map(widen);
   const st = { set: 'safe', th: 'mkt', sort: 'risk', dir: 1, c: SETS[0][2], ...store.get('pick3', {}) }; st.c = cleanConds(st.c); let count = 50, edit = false;
@@ -45,7 +53,7 @@ export default async function (box) {
     else if (d.del) { const o = saved().find(x => x.i === st.set); if (!o) return; put({ ...o, x: 1 }); st.set = ''; draw(); toast(`已刪除「${o.n}」`, ['復原', () => { const { x: _, ...back } = o; put(back); if (box.isConnected) { st.set = o.i; draw(); } }]); }
     else if (b.id === 'edit') { edit = !edit; draw(); $('#edit', box).focus(); } else if (b.id === 'add') adder(); else if (b.id === 'zero') { const old = st.c; st.c = []; change(); toast('已清掉全部條件', ['復原', () => { if (box.isConnected) { st.c = old; change(); } }]); } else if (b.id === 'more') { count += 100; draw(); }
     else if (b.id === 'save') modal('存成我的選股', `<label for="sn" style="margin-top:12px">幫這組條件取名字<input id="sn" maxlength="20" required placeholder="例如 投信連買＋站上月線"></label><p class="mute" style="margin-top:8px">${st.c.map(c => esc(say(c))).join('、') || '沒有條件'}</p><p style="margin-top:14px"><button class="main">存起來</button></p>`, x => { const name = $('#sn', x).value.trim(), L = saved(); if (!name) return false; if (L.some(o => o.n === name)) return '已經有同名的選股，換一個名字，或選那一組再按「用目前的條件更新」'; if (L.length >= 40) return '最多 40 組，請先刪掉一些'; const i = Date.now().toString(36).padStart(9, '0') + 's'; if (!put({ i, n: name, c: st.c, s: st.sort, r: st.dir, th: st.th, d: twDay() })) return '瀏覽器不允許儲存'; st.set = i; toast('已存好，下次在最前面就看得到'); draw(); });
-    else if (b.id === 'wl') { const old = JSON.stringify(lists.all()), W = lists.all(), name = (SETS.find(s => s[0] === st.set)?.[1] || saved().find(x => x.i === st.set)?.n || '選股結果').slice(0, 12), ids = trail.get().slice(0, MAX), g = W.g.find(x => x.n === name); if (g) g.ids = ids; else { if (W.g.length >= 12) return toast('自選群組已經有 12 個，請先刪掉一個'); W.g.push({ n: name, ids }); } if (!lists.save(W)) return toast('瀏覽器不允許儲存'); toast(`已把 ${ids.length} 檔存成自選群組「${name}」`, ['復原', () => { lists.save(JSON.parse(old)); toast('已復原'); }]); }
+    else if (b.id === 'wl') toList((SETS.find(s => s[0] === st.set)?.[1] || saved().find(x => x.i === st.set)?.n || '選股結果').slice(0, 12), trail.get().slice(0, MAX));
   });
   $('#ed', box).addEventListener('change', e => {
     const t = e.target, d = t.dataset; if (t.id === 'th') { st.th = t.value; count = 50; return draw(); }

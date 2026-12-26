@@ -20,7 +20,7 @@ test('開新對話會先讀的檔案，帶得到交接文件和歷史文件', ()
 
 // GPT（Codex）照這份做事：編號少一段說明，或規則檔沒有帶到，它就會自己猜
 test('GPT 的工作單：表格和說明對得上，規則檔帶得到，狀態只用固定的幾種', () => {
-  const s = text('GPT分工.md'), row = [...s.matchAll(/^\| (G\d+) \| ([^|]+) \| [一二三四五六七八] \| ([^|]+) \|$/gm)], head = [...s.matchAll(/^#### (G\d+) (.+)$/gm)]; assert.ok(row.length); assert.deepEqual(head.map(m => m[1]), row.map(m => m[1])); assert.equal(new Set(row.map(m => m[1])).size, row.length, '編號重複'); for (const [, id, , st] of row) assert.match(st, /^(還沒開始|合併了（\d+\.\d+\.\d+）|不做了)$/, id);
+  const s = text('GPT分工.md'), row = [...s.matchAll(/^\| (G\d+) \| ([^|]+) \| [一二三四五六七八九] \| ([^|]+) \|$/gm)], head = [...s.matchAll(/^#### (G\d+) (.+)$/gm)]; assert.ok(row.length); assert.deepEqual(head.map(m => m[1]), row.map(m => m[1])); assert.equal(new Set(row.map(m => m[1])).size, row.length, '編號重複'); for (const [, id, , st] of row) assert.match(st, /^(還沒開始|合併了（\d+\.\d+\.\d+）|不做了)$/, id);
   for (const [i, m] of head.entries()) { const b = s.slice(m.index, head[i + 1]?.index).split('\n---')[0]; assert.ok(b.includes('**完成的條件**'), `${m[1]} 沒有寫完成的條件`); } for (const f of ['AGENTS.md', 'CLAUDE.md', HAND]) assert.ok(text(f).includes('](GPT分工.md)'), `${f} 沒有連到工作單`); for (const f of ['web/know/ver.json', LOG, 'npm run ui']) assert.ok(text('AGENTS.md').includes(f), `AGENTS.md 要寫 ${f}`);
 });
 // 別人開的 PR 也會執行這個流程，不可以拿得到密鑰，也不可以寫入

@@ -1,10 +1,10 @@
 {"rows":[
-{"t":"新一年的手續費、證交稅、健保補充保費","last":"2026-12","next":"2027-01","lag":"記帳算出來的費用和實拿股利會有一點誤差","how":"對照財政部和健保署的公告，改 web/core/ledger.js、strategy.js、risk.js、etf.js 和 perf.js 的 NHI"},
-{"t":"漲跌幅、升降單位、處置股的規定","last":"2026-12","next":"2027-01","lag":"規定有改才會錯。停損價可能差一檔，避雷的說明可能過時","how":"對照證交所的公告，改 web/core/risk.js、strategy.js、paper.js、stock.js、terms.js"},
-{"t":"新上市櫃公司的簡介","last":"2026-12","next":"2027-03","lag":"新公司先顯示官方登記的基本資料，看不到上下游、優勢和風險","how":"跑 npm run know 看缺哪幾家，照交接文件第 11 節補 web/know/co/"},
-{"t":"題材和概念股名單","last":"2026-12","next":"2027-03","lag":"新的熱門題材不會自己出現，公司跨進新領域也不會自動加進去","how":"改 web/know/tags.json 和 web/know/co/ 的 tags，再跑 npm run know"},
-{"t":"程式執行環境（Node 22）","last":"2026-12","next":"2027-04","lag":"2027 年 4 月底停止支援。短時間還能跑，久了可能更新失敗","how":"改 .github/workflows/ 裡每一個 node-version 和 package.json 的 engines，全部測試要過"},
-{"t":"65 個族群和美股的名單","last":"2026-12","next":"2027-06","lag":"股價照樣每天更新，但新的重要公司不會自動加進族群。下市、改名會被檢查抓到","how":"改 lib/universe.mjs"},
-{"t":"舊公司的簡介有沒有過時","last":"2026-12","next":"2027-12","lag":"換了主要生意、被併購的公司，介紹會是舊的","how":"從有大幅改變的公司先查，改 web/know/co/ 和 web/know/us.json"},
-{"t":"名詞解釋、觀念測驗、歷史大跌","last":"2026-12","next":"2028-12","lag":"內容不太會過時。發生新的大跌時才要補一段","how":"改 web/know/terms.json、quiz.json、crash.json"}
+{"t":"新一年的手續費、證交稅、健保補充保費","last":"2026-12","next":"2027-01","lag":"記帳算出來的費用和實拿股利會有一點誤差","how":"對照財政部和健保署的公告，改 web/core/ledger.js、strategy.js、risk.js、etf.js 和 perf.js 的 NHI","see":[["財政部稅務入口網","https://www.etax.nat.gov.tw"],["健保署","https://www.nhi.gov.tw"]]},
+{"t":"漲跌幅、升降單位、處置股的規定","last":"2026-12","next":"2027-01","lag":"規定有改才會錯。停損價可能差一檔，避雷的說明可能過時","how":"對照證交所的公告，改 web/core/risk.js、strategy.js、paper.js、stock.js、terms.js","see":[["證交所法規","https://twse-regulation.twse.com.tw"]]},
+{"t":"新上市櫃公司的簡介","last":"2026-12","next":"2027-03","lag":"新公司先顯示官方登記的基本資料，看不到上下游、優勢和風險","how":"跑 npm run know 看缺哪幾家，照交接文件第 11 節補 web/know/co/","see":[["公開資訊觀測站","https://mops.twse.com.tw"]]},
+{"t":"題材和概念股名單","last":"2026-12","next":"2027-03","lag":"新的熱門題材不會自己出現，公司跨進新領域也不會自動加進去","how":"改 web/know/tags.json 和 web/know/co/ 的 tags，再跑 npm run know","see":[["產業價值鏈平台","https://ic.tpex.org.tw"]]},
+{"t":"程式執行環境（Node 22）","last":"2026-12","next":"2027-04","lag":"2027 年 4 月底停止支援。短時間還能跑，久了可能更新失敗","how":"改 .github/workflows/ 裡每一個 node-version 和 package.json 的 engines，全部測試要過","see":[["Node 支援時間表","https://nodejs.org/en/about/previous-releases"]]},
+{"t":"65 個族群和美股的名單","last":"2026-12","next":"2027-06","lag":"股價照樣每天更新，但新的重要公司不會自動加進族群。下市、改名會被檢查抓到","how":"改 lib/universe.mjs","see":[["公開資訊觀測站","https://mops.twse.com.tw"]]},
+{"t":"舊公司的簡介有沒有過時","last":"2026-12","next":"2027-12","lag":"換了主要生意、被併購的公司，介紹會是舊的","how":"從有大幅改變的公司先查，改 web/know/co/ 和 web/know/us.json","see":[["公開資訊觀測站","https://mops.twse.com.tw"]]},
+{"t":"名詞解釋、觀念測驗、歷史大跌","last":"2026-12","next":"2028-12","lag":"內容不太會過時。發生新的大跌時才要補一段","how":"改 web/know/terms.json、quiz.json、crash.json","see":[]}
 ]}

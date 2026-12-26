@@ -1,5 +1,5 @@
 // 風控工具：先看能不能買，再算買幾股；出場規則回放；賠多少要漲多少才回本。保命規則在筆記頁
-import { $, esc, load, loadK, all, n, px, pc, store, cls, fileOf, act, ACT, lists, toast } from '../util.js';
+import { $, esc, load, loadK, all, n, px, pc, store, cls, fileOf, act, ACT, lists, toast, amt } from '../util.js';
 import { positionSize, recover, replay, onTick } from '../core/risk.js';
 import { adjust, indexOf, later, asNow } from '../core/kbars.js';
 import { taxRate, live } from '../core/ledger.js';
@@ -23,9 +23,9 @@ export default async function (box) {
   // e：使用者改了東西才會存。光是打開這頁不存，免得把舉例的資金當成他的總資金
   let now = null, who = null; const calc = e => {
     const r0 = stockOf($('#sid', box)), id = r0?.id || '', typed = $('#sid', box).value.trim(), own = +$('#cap', box).value, capital = own > 0 ? own : DEMO, entry = +$('#ent', box).value, stop = +$('#stp', box).value, risk = +$('#rk', box).value, max = +$('#mx', box).value, us = usd(id), k = us ? H.fx : 1, F = mine.fees(), out = $('#res', box);
-    if (e?.target?.id === 'cap' && own > 0) store.set('cap', own); if (e && id) store.set('calc', { id, name: r0.name, entry, stop }); now = null; who = r0 && { id, name: r0.name, c: by[id]?.c ?? entry };
+    if (e?.target?.id === 'cap' && own > 0 && own >= held) store.set('cap', own); /* 比持股市值還小就是填錯，不能蓋掉原本存好的 */ if (e && id) store.set('calc', { id, name: r0.name, entry, stop }); now = null; who = r0 && { id, name: r0.name, c: by[id]?.c ?? entry };
     if (typed && !id) { out.innerHTML = `<p class="serious">找不到「${esc(typed.slice(0, 20))}」，請從清單裡選一檔。</p>`; return; }
-    if (own > 0 && own < held) { out.innerHTML = `<h3>總資金好像填錯了</h3><p class="serious">你的持股現在就值 ${n(held)} 元，比填的總資金 ${n(own)} 元還多。總資金是股票加現金，請改成比較大的數字，才算得出還能買多少。</p>`; return; }
+    if (own > 0 && own < held) { out.innerHTML = `<h3>總資金好像填錯了</h3><p class="serious">你的持股現在就值 ${amt(n(held))} 元，比填的總資金 ${amt(n(own))} 元還多。總資金是股票加現金，請改成比較大的數字，才算得出還能買多少。${mine.cap() ? `這個數字沒有存，你原本設的 ${amt(n(mine.cap()))} 元還在。` : ''}</p>`; return; }
     const inv = own > 0 ? held : 0, r = positionSize({ capital: capital / k, riskPct: risk, entry, stop, maxPct: max, exposureMax: L.max, invested: inv / k, fee: us ? F.us / 100 : F.rate / 100 * F.off, tax: id ? taxRate(id) / 100 : undefined }), unit = us ? '美元' : '元', tw = v => us ? `（約台幣 ${n(v * k)} 元）` : '';
     // 先講這檔現在能不能買，再講股數。現在不能買的，下一步是加入自選、設提醒，等它好轉
     const bad = ['avoid', 'hot'].includes(r0?.act), later = who ? `${lists.has(id) ? '' : '<button type="button" data-do="wl">加入自選</button>'}<button type="button" data-do="bell">價格到了提醒我</button>` : '', step = h => h ? `<p class="row" style="gap:8px;margin-top:14px">${h}</p>` : '';

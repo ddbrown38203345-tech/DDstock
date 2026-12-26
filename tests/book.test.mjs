@@ -19,3 +19,12 @@ test('三大法人的一句話：今天和近五天方向相反時要說「不�
 
 test('四捨五入之後是零的數字，不會寫成 -0 或 +0', async () => { const { n, pc } = await import('../web/util.js'); assert.deepEqual([n(-0.3), n(-0.04, 1), n(-1234.5, 1), n(0)], ['0', '0.0', '-1,234.5', '0']); assert.deepEqual([pc(-0.3, 0), pc(0.04), pc(-0.04), pc(-0.05, 2), pc(1.26), pc(null)], ['0%', '0.0%', '0.0%', '-0.05%', '+1.3%', '—']); });
 test('日期照台灣時間：早上 8 點以前也不會少一天', async () => { const { twDay } = await import('../web/util.js'); assert.equal(twDay(Date.parse('2026-12-24T23:30:00Z')), '2026-12-25'); assert.equal(twDay(Date.parse('2026-12-25T15:59:00Z')), '2026-12-25'); assert.equal(twDay(Date.parse('2026-12-25T16:00:00Z')), '2026-12-26'); });
+test('個股頁的星號：放在好幾組的會說清楚，按復原每一組都回來', async () => {
+  const { lists } = await import('../web/util.js'); globalThis.document.body ??= { append() {} }; const W = { cur: 1, g: [{ n: '我的自選', ids: ['2330', '2303'] }, { n: '觀察', ids: ['2303'] }] }; lists.save(JSON.parse(JSON.stringify(W)));
+  const [t, undo] = lists.star('2303'); assert.match(t, /2 個自選群組/); assert.equal(lists.has('2303'), false); undo[1](); assert.deepEqual(lists.all(), W); const [u] = lists.star('2454'); assert.match(u, /已加入自選「觀察」/); assert.deepEqual(lists.all().g[1].ids, ['2303', '2454']); store.del('wls'); store.del('wcur');
+});
+test('提醒滿 100 個時先說，不會悄悄丟掉最舊的；改掉重複的那個不受影響', async () => {
+  const { alarms, ALARMS } = await import('../web/util.js'); store.del('al'); for (let i = 1; i <= ALARMS; i++) assert.equal(alarms.add({ id: '2330', op: 'up', p: i, at: '2026-12-24' }), ''); assert.match(alarms.add({ id: '2330', op: 'up', p: 999, at: '2026-12-24' }), /最多 100 個/);
+  assert.equal(alarms.all().length, ALARMS); assert.equal(alarms.all()[0].p, 1, '最舊的還在'); assert.equal(alarms.add({ id: '2330', op: 'up', p: 5, at: '2026-12-24' }), '', '同一個提醒再設一次不算新的'); assert.equal(alarms.all().length, ALARMS); store.del('al');
+});
+test('檢查畫面用的示意紀錄，備份再還原後一筆都不會少', async () => { const { readFileSync } = await import('node:fs'), { makeBackup, readBackup } = await import('../web/core/backup.js'), S = JSON.parse(readFileSync(new URL('../tools/state.json', import.meta.url), 'utf8')), r = readBackup(JSON.stringify(makeBackup(Object.keys(S), k => S[k]))); assert.ok(r.ok); for (const k of ['tx', 'notes', 'al', 'sim', 'scr']) if (S[k]) assert.equal(r.data[k]?.length, S[k].length, k); });

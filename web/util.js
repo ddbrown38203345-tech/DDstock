@@ -98,9 +98,15 @@ export const lists = {
   // 把一串股票收成一個群組，已經有同名的就併進去。回傳給 toast 用的字，存得進去才有「復原」
   group(name, ids) { const old = JSON.stringify(this.all()), W = this.all(), t = name.slice(0, 12), g = W.g.find(x => x.n === t); if (g) g.ids = [...new Set([...g.ids, ...ids])]; else { if (W.g.length >= 12) return ['自選群組已經有 12 個，請先刪掉一個']; W.g.push({ n: t, ids }); } return this.save(W) ? [`已加入自選群組「${t}」`, ['復原', () => { this.save(JSON.parse(old)); toast('已復原'); }]] : ['瀏覽器不允許儲存']; },
   toggle(id) { const v = this.all(); if (this.has(id)) { for (const g of v.g) g.ids = g.ids.filter(x => x !== id); } else v.g[v.cur]?.ids.push(id); this.save(v); return this.has(id); },
+  // 個股頁的星號。放在好幾組的會一起移除，所以要說清楚，也要能整個復原。回傳給 toast 用的字
+  star(id, done) { const old = this.all(), was = JSON.stringify(old), n = old.g.filter(g => g.ids.includes(id)).length, on = this.toggle(id); if (on === n > 0) return ['瀏覽器不允許儲存']; return [on ? `已加入自選「${old.g[old.cur].n}」` : n > 1 ? `已從 ${n} 個自選群組移除` : '已從自選移除', ['復原', () => { this.save(JSON.parse(was)); toast('已復原'); done?.(); }]]; },
 };
 // 提醒：{ id, op, p, at }，種類見 core/alarm.js。資料一天更新幾次，所以是打開網頁時用收盤資料檢查
-export const alarms = { all: () => store.get('al', []), add(a) { const s = twDay(); return store.set('al', [...this.all().filter(x => !(x.id === a.id && x.op === a.op && x.p === a.p)), s > a.at ? { ...a, s } : a].slice(-100)); }, del(i) { return store.set('al', this.all().filter((_, k) => k !== i)); }, hit: A.hit, say: A.say, now: A.now, gap: A.gap, OPS: A.OPS };
+// 最多 100 個。滿了要先說，不能悄悄丟掉最舊的：使用者會以為它還在提醒
+export const ALARMS = 100;
+export const alarms = { all: () => store.get('al', []), others(a) { return this.all().filter(x => !(x.id === a.id && x.op === a.op && x.p === a.p)); },
+  // 回傳空字串＝存好了，不然就是存不進去的原因
+  add(a) { const s = twDay(), L = this.others(a); if (L.length >= ALARMS) return `提醒最多 ${ALARMS} 個，已經滿了。請先到「自選」刪掉用不到的`; return store.set('al', [...L, s > a.at ? { ...a, s } : a]) ? '' : '瀏覽器不允許儲存'; }, del(i) { return store.set('al', this.all().filter((_, k) => k !== i)); }, hit: A.hit, say: A.say, now: A.now, gap: A.gap, OPS: A.OPS };
 // 分割或減資之前設的停損、目標與提醒價位，換算成現在的股數。by：{ 代號: { name, sp, c } }
 export function refit(by) {
   const hit = new Set(), al = alarms.all().map(a => { const p = A.isPrice(a) ? A.refit(a.p, a.at, by[a.id]) : a.p; if (p === a.p) return a; hit.add(a.id); return { ...a, p, at: by[a.id].sp.at(-1)[0] }; }), memo = store.get('memo', {});
