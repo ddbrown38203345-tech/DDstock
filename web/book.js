@@ -17,12 +17,28 @@ export const mine = {
   // 交易和自動補記的分割一次寫入。儲存失敗時也不更動原來的計畫。
   put(t, extra = []) {
     const tx = this.tx(), was = t.i && tx.find(x => x.i === t.i), now = Date.now();
+    if (was?.x) return false; // 已刪的交易只能從「最近刪除」明確復原
     for (const x of extra) tx.push({ fee: 0, tax: 0, ...x, i: newId(now), u: now });
     if (!put('tx', tx, { ...t, i: t.i || newId(), u: now })) return false;
     mine.settle(t.id); if (was && was.id !== t.id) mine.settle(was.id);
     return true;
   },
-  add(list) { const now = Date.now(), all = this.tx(); list.forEach((t, k) => all.push({ fee: 0, tax: 0, n: '', ...t, i: newId(now + k), u: now })); const ok = store.set('tx', all); for (const id of new Set(list.map(t => t.id))) mine.settle(id); return ok; },
+  add(list) { return !!this.addBatch(list); },
+  // 傳回這次實際寫入的紀錄。復原時不能把另一頁稍後新增的交易當成同一批。
+  addBatch(list) {
+    const now = Date.now(), added = list.map((t, k) => ({ fee: 0, tax: 0, n: '', ...t, i: newId(now + k), u: now }));
+    if (!store.set('tx', [...this.tx(), ...added])) return null;
+    for (const id of new Set(added.map(t => t.id))) mine.settle(id);
+    return added;
+  },
+  undoBatch(added) {
+    const tx = this.tx(), by = new Map(added.map(t => [t.i, t])), found = tx.filter(t => by.has(t.i));
+    if (found.length !== added.length || found.some(t => JSON.stringify(t) !== JSON.stringify(by.get(t.i)))) return '這批補記已有變動，請到交易紀錄確認';
+    const now = Date.now();
+    if (!store.set('tx', tx.map(t => by.has(t.i) ? { ...t, x: 1, u: now } : t))) return '瀏覽器不允許儲存，沒有復原';
+    for (const id of new Set(added.map(t => t.id))) mine.settle(id);
+    return '';
+  },
   drop(i) { const t = this.tx().find(x => x.i === i), ok = !!t && put('tx', this.tx(), { ...t, x: 1, u: Date.now() }); if (ok) mine.settle(t.id); return ok; },
   back(i) { const { x: _, ...t } = this.tx().find(x => x.i === i) || {}; const ok = !!t.i && put('tx', this.tx(), { ...t, u: Date.now() }); if (ok) mine.settle(t.id); return ok; },
   fees: () => ({ ...FEES, ...store.get('fee', {}) }), feeOf: t => feeOf(t, mine.fees()),

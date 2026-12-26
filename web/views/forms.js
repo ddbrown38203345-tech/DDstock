@@ -19,7 +19,9 @@ const num = (id, label, v = '', extra = '') => `<label for="${id}">${label}<inpu
 
 const AUTO = '自動補記';
 // o：要修改的紀錄或預填值 { id, t, q, p, d }；done：存好之後
-export async function txForm(o = {}, done) {
+export async function txForm(o, done) {
+  // 修改按鈕可能還在舊頁面，但交易已被另一頁刪除或還原備份取代。
+  if (!o || o.x) { toast('這筆紀錄已刪除或找不到了，請重新確認'); done?.(); return; }
   const by = await all(), edit = !!o.i, C = await load('cal').catch(() => null), rest = restDays(C?.events); let kind = o.t || 'buy', warned = '', K = null, kid = '';
   // 和那天的股價比對，抓出填錯的日期或價格
   const odd = t => ['buy', 'sell'].includes(kind) && K && kid === stockOf($('#ti', d))?.id ? offDay(K, t.d, t.p) : null, range = x => `${md(x.d)} 的股價在 ${px(x.lo)} 到 ${px(x.hi)} 之間`;
@@ -72,8 +74,20 @@ export function bellForm(id, name, price, asOf, done) {
   $('#bo', d).onchange = e => { const k = e.target.value, ma = /^ma/.test(k); $('#bp', d).parentNode.hidden = ma; $('#bu', d).textContent = k === 'px' ? '股價（元）' : k === 'vol' ? '幾倍' : '幾 %'; if (!ma) $('#bp', d).value = k === 'px' ? +price.toFixed(2) : alarms.OPS[k].v; };
 }
 
-// 一次補記漏掉的股利和配股；按錯可以復原
-export function addDivs(list, done) { const had = new Set(mine.tx().map(t => t.i)); mine.add(list.map(x => ({ t: x.t, id: x.id, d: x.d, q: x.q, p: +x.p.toFixed(3), n: AUTO }))); done(); toast(`已補記 ${list.length} 筆，金額請以入帳通知為準`, ['復原', () => { for (const t of mine.tx().filter(t => !had.has(t.i))) mine.drop(t.i); done(); }]); }
+// 先用最新庫存重算。另一頁已補記、選了不用或更正了參加配息的股數，就請使用者重新確認。
+export function addDivs(list, current, done, single = false) {
+  const key = x => [x.id, x.t, x.d, x.q, x.p].join('|'), available = new Set(current().map(key));
+  if (!list.every(x => available.delete(key(x)))) { toast('待補紀錄已有變動，請重新確認'); done(); return; }
+  const added = mine.addBatch(list.map(x => ({ t: x.t, id: x.id, d: x.d, q: x.q, p: +x.p.toFixed(3), n: single ? '' : AUTO })));
+  if (!added) return toast('瀏覽器不允許儲存，沒有補記');
+  done();
+  if (single) return toast(list[0].t === 'split' ? '已記進分割，股數和成本換算好了' : '已記進股利');
+  toast(`已補記 ${list.length} 筆，金額請以入帳通知為準`, ['復原', () => {
+    const message = mine.undoBatch(added);
+    if (message) toast(message);
+    done();
+  }]);
+}
 // 這檔的計畫：停損、目標、策略、為什麼買。hint：{ price, stop } 建議值；set 直接填進停損欄
 export async function planForm(id, name, hint = {}, done) {
   const m = mine.memo(id), S = mine.notes('plan'), R = mine.rules(), T = v => isUS(id) ? +v.toFixed(2) : onTick(v, /^00/.test(id)), h = mine.calc().hold.find(x => x.id === id), low = hint.price ? T(hint.price * (1 - R.stop / 100)) : null, past = (m.old || []).at(-1);

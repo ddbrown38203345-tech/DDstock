@@ -72,4 +72,47 @@ try {
     assert.deepEqual(errors, []); await c.close();
     console.log(mode, '超賣不計、先賣後買不通過、更正後重整、修改股數與兩頁刪除保護通過');
   }
+  // 同一個瀏覽器的兩個分頁。先讓兩頁都看到提示，再從另一頁處理。
+  const first = { ...buy, d: '2025-01-02', q: 100 };
+  const c = await open(layout('390'), { state: { tx: [first], memo: { '2317': { stop: 80, u: 1 } }, hi: 1, set: { fm: false } }, h: 844 });
+  c.setDefaultTimeout(12000);
+  const a = await c.newPage(), b = await c.newPage(), errors = [watch(a), watch(b)];
+  const go = async (p, hash) => assert.equal(await visit(p, hash), false);
+  const records = () => a.evaluate(() => JSON.parse(localStorage['dd.tx']));
+  const dividends = async () => (await records()).filter(t => !t.x && t.t === 'div');
+  await go(a, 'hold'); await go(b, 'perf');
+  await a.click('#allin'); const added = await dividends();
+  assert.equal(added.length, 2);
+  await b.click('#allin');
+  assert.deepEqual(await dividends(), added, '另一頁按一次補記，不能算兩次');
+  await a.click('#toast button');
+  assert.equal((await dividends()).length, 0);
+
+  await go(a, 'hold'); await go(b, 'hold');
+  await a.click('[data-ms="0"]'); await b.click('[data-ms="0"]');
+  assert.equal((await dividends()).length, 1, '分開記也不能重複');
+  await go(a, 'perf'); await go(b, 'log');
+  // 先填好一筆另一檔的買進，等第一頁補記後才存。
+  await b.click('#add'); await b.waitForFunction(() => !!document.querySelector('#ti')?.stock);
+  await b.fill('#ti', '2317'); await b.click('#ti-l [data-id="2317"]');
+  await b.fill('#td', buy.d); await b.fill('#tq', '20');
+  await b.fill('#tp', String(JSON.parse(readFileSync(new URL('../web/data/s/2317.json', import.meta.url))).a.close));
+  await a.click('#allin'); assert.equal((await dividends()).length, 2);
+  await b.click('dialog[open] button.main');
+  const other = (await records()).find(t => t.id === '2317');
+  assert.equal(other?.q, 20);
+  await a.click('#toast button');
+  assert.equal((await dividends()).length, 1);
+  assert.deepEqual((await records()).find(t => t.i === other.i), other, '復原補記不能刪掉別頁的買進');
+
+  await go(a, 'log'); await go(b, 'log');
+  const button = '[data-e="' + first.i + '"]';
+  await a.click(button); await a.click('dialog [value="drop"]');
+  assert.equal((await records())[0].x, 1);
+  await b.click(button);
+  assert.match(await b.innerText('#toast'), /已刪除/);
+  assert.equal(await b.locator('dialog').count(), 0, '舊的修改按鈕不能復活已刪除的紀錄');
+  assert.equal((await records())[0].x, 1);
+  assert.deepEqual(errors, [[], []]); await c.close();
+  console.log('兩頁補記不重複，復原不影響另一頁的買進，已刪除的交易不能從舊畫面改回來');
 } finally { await stop(); }
