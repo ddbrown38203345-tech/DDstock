@@ -15,7 +15,7 @@ html[data-size=l]{font-size:112.5%}html[data-size=xl]{font-size:125%}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:calc(var(--head) + 12px);-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(var(--nav) + 16px + env(safe-area-inset-bottom,0px))}
-a{color:inherit}h1,h2,h3,p,dl,dd,fieldset{margin:0}h1{font-size:1.75rem;line-height:1.2}h2{font-size:1.25rem;line-height:1.35;margin:28px 0 10px}h3{font-size:1.0625rem;line-height:1.4}
+a{color:inherit}h1,h2,h3,p,dl,dd,fieldset{margin:0}h1{font-size:1.75rem;line-height:1.2}h2{font-size:1.25rem;line-height:1.35;margin:28px 0 10px}h3,h2.h3{font-size:1.0625rem;line-height:1.4;margin:0}
 small{color:var(--mute);font-size:.9375rem}.mute{color:var(--mute);font-size:.9375rem}small.mute{font-size:.9375rem}
 .num{font-variant-numeric:tabular-nums}.up{color:var(--up)}.dn{color:var(--dn)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -36,7 +36,7 @@ button.text{border:0;background:none;padding:0 8px;text-decoration:underline;tex
 label{display:grid;gap:4px;font-size:.9375rem;color:var(--mute)}label input,label select,label textarea{color:var(--ink);font-size:1rem}label.ck{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:1rem;min-height:36px}
 .fields{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .seg{display:inline-flex;background:var(--card2);border-radius:8px;padding:3px;gap:2px}.seg button{gap:0;min-height:36px;padding:0 11px;border:0;background:none;border-radius:6px;font-size:.875rem}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:700}
-.chips{display:flex;gap:8px;flex-wrap:wrap}.chips button,.chips a.btn{min-height:40px;padding:0 14px}.chips [aria-pressed=true],.chips [aria-current]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
+.chips{display:flex;gap:8px;flex-wrap:wrap}.chips button,.chips a.btn{min-height:40px;padding:0 14px}.chips [aria-pressed=true],.chips [aria-current]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}.chips [aria-pressed=true] small{color:inherit}
 .slide{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-16px;padding-inline:16px 30px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 30px),#0000);mask-image:linear-gradient(90deg,#000 calc(100% - 30px),#0000)}.slide::-webkit-scrollbar{display:none}.slide>*{flex:none}
 
 /* ── 外框 ── */
