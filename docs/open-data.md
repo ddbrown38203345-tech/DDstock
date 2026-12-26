@@ -108,8 +108,8 @@ ETF 專區看同類比較、依月費用率排序。點個股後展開「ETF 月
 | 編號 | 官方資料 | 樣本範圍 | 在哪裡看、怎麼讀 |
 |---|---|---|---|
 | [157399](https://data.gov.tw/dataset/157399) | [證交所基金基本資料彙總](https://openapi.twse.com.tw/v1/opendata/t187ap47_L) | 12/25 出表，289 筆 | 追蹤指數、上市日及發行單位。以正式證券代號和統編核對公會資料。收盤價乘發行單位是估算值，出表日和行情日可不同。 |
-| [43476](https://data.gov.tw/dataset/43476) | [投信投顧公會境內基金基本資料](https://www.sitca.org.tw/MemberK0000/F/03/43476投信投顧公會境內基金基本資料.csv) | 11/30，352 檔、353 個 ETF 級別 | ETF 專區及月報取新台幣級別規模。235 筆通過正式代號、統編與 ISIN 核對。其餘 118 筆缺少官方代號與統編的完整對照，留空。 |
-| [46443](https://data.gov.tw/dataset/46443) | [境內基金各項費用](https://www.sitca.org.tw/MemberK0000/F/03/46443投信投顧公會境內基金各項費用資料.csv) | 11 月，352 檔 ETF | 專區及月報顯示可對上的 235 筆實際月費用率。0050 為 0.01135%。不換算契約年費率，也不將同一基金費用重複分攤給不同級別。 |
+| [43476](https://data.gov.tw/dataset/43476) | [投信投顧公會境內基金基本資料](https://www.sitca.org.tw/MemberK0000/F/03/43476投信投顧公會境內基金基本資料.csv) | 11/30，352 檔、353 個 ETF 級別 | 以新台幣列示各基金級別的規模。235 筆通過正式代號、統編與 ISIN 核對。其餘 118 筆缺少官方代號與統編的完整對照，留空。 |
+| [46443](https://data.gov.tw/dataset/46443) | [境內基金各項費用](https://www.sitca.org.tw/MemberK0000/F/03/46443投信投顧公會境內基金各項費用資料.csv) | 11 月，352 檔 ETF | 這批能核對 235 筆實際月費用率。ETF 專區另須有收盤價、能分組且日 K 線超過 20 根。0050 為 0.01135%。不換算契約年費率，也不將同一基金費用重複分攤給不同級別。 |
 | [160547](https://data.gov.tw/dataset/160547) | [境內基金配息](https://www.sitca.org.tw/MemberK0000/F/03/160547投信投顧公會境內基金配息資料.csv) | 11 月除息 107 筆 | 月報以級別核對 50 筆，分開列除息日、發放日、幣別和每單位金額。其餘未確認配對的代號留空，未列入不代表未配息。 |
 | [58207](https://data.gov.tw/dataset/58207) | [集保 ETF 月分析](https://opendata.tdcc.com.tw/getOD.ashx?id=2-41) | 11 月，370 檔 | 專區與月報用正式代號核對戶數與保管數。8 檔前月底保管數為零，增幅留空。戶數月增須有連續月份的快取，保管數增加不能直接當成資金流入。 |
 
@@ -122,13 +122,13 @@ ETF 專區看同類比較、依月費用率排序。點個股後展開「ETF 月
 | [6024](https://data.gov.tw/dataset/6024) | [央行貨幣總計數日平均數](https://www.cbc.gov.tw/public/data/OpenData/%E7%B6%93%E7%A0%94%E8%99%95/EF15M01.csv) | 1987/5 至 2026/10，474 個月 | 顯示 M1A、M1B、M2 年增率。10 月 M1B 約 7.08%、M2 約 7.11%，用原精度相減約 −0.04 個百分點，與畫面四捨五入後再相減會有些微差距。 |
 | [6799](https://data.gov.tw/dataset/6799) | [主計總處季度統計](https://ws.dgbas.gov.tw/001/Upload/461/relfile/11525/230514/na8101a1q.xml) | 1961 第 1 季至 2026 第 3 季，263 季 | 實質 GDP 年增率、名目 GDP 及季平均匯率。第 3 季實質成長 14.39%，季平均每美元 31.99 元。不能拿單日匯率當季均價。 |
 
-美股個股總覽的「美國申報營收」可展開「歷年營收與申報日」。原始整理檔 537 筆含重列及累計值，App 只保留可核對的單季和全年 170 筆，同期取最近申報。缺少獨立申報的單季數字時，保留最近有列出的季度。所有金額均為美元。
+美股個股總覽的「美國申報營收」可展開「歷年營收與申報日」。三份原檔共 540 筆，排除微軟 3 筆 8-K 後，年報、季報及修訂共 537 筆，仍含重列及累計值。App 保留可核對的單季和全年 170 筆，同期取最近申報。缺少獨立申報的單季數字時，保留最近有列出的季度。所有金額均為美元。
 
-| SEC 公司編號及申報序列 | 原始筆數 → 保留筆數 | 個股顯示及核對重點 |
+| SEC 公司編號及申報序列 | 原始筆數 → 年報與季報含修訂 → 保留筆數 | 個股顯示及核對重點 |
 |---|---|---|
-| [NVDA · CIK 0001045810](https://data.sec.gov/api/xbrl/companyconcept/CIK0001045810/us-gaap/Revenues.json) | 284 → 84 | 輝達採 Revenues，最近單季至 2026/10/25，1,158.44 億美元。改採另一個合約營收欄會漏掉較新的資料。 |
-| [AAPL · CIK 0000320193](https://data.sec.gov/api/xbrl/companyconcept/CIK0000320193/us-gaap/RevenueFromContractWithCustomerExcludingAssessedTax.json) | 120 → 40 | 蘋果採扣除代徵稅的客戶合約營收。最近全年至 2026/9/26，4,788.34 億美元。最近獨立列報的單季至 6/27，不能把全年當作第四季。 |
-| [MSFT · CIK 0000789019](https://data.sec.gov/api/xbrl/companyconcept/CIK0000789019/us-gaap/RevenueFromContractWithCustomerExcludingAssessedTax.json) | 133 → 46 | 微軟採同一合約營收欄，最近單季至 2026/9/30，922.79 億美元。會計年度不同，跨公司比較請對齊起訖日。 |
+| [NVDA · CIK 0001045810](https://data.sec.gov/api/xbrl/companyconcept/CIK0001045810/us-gaap/Revenues.json) | 284 → 284 → 84 | 輝達採 Revenues，最近單季至 2026/10/25，1,158.44 億美元。改採另一個合約營收欄會漏掉較新的資料。 |
+| [AAPL · CIK 0000320193](https://data.sec.gov/api/xbrl/companyconcept/CIK0000320193/us-gaap/RevenueFromContractWithCustomerExcludingAssessedTax.json) | 120 → 120 → 40 | 蘋果採扣除代徵稅的客戶合約營收。最近全年至 2026/9/26，4,788.34 億美元。最近獨立列報的單季至 6/27，不能把全年當作第四季。 |
+| [MSFT · CIK 0000789019](https://data.sec.gov/api/xbrl/companyconcept/CIK0000789019/us-gaap/RevenueFromContractWithCustomerExcludingAssessedTax.json) | 136 → 133 → 46 | 微軟採同一合約營收欄，最近單季至 2026/9/30，922.79 億美元。會計年度不同，跨公司比較請對齊起訖日。 |
 
 ## 資料範圍與授權
 
