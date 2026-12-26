@@ -5,6 +5,7 @@ import { layout, start } from './browser.mjs';
 
 const market = JSON.parse(readFileSync(new URL('../web/data/market.json', import.meta.url)));
 assert.equal(market.demo, true, '請先執行 npm run demo');
+const { asOf, generatedAt } = market;
 const { open, watch, visit, stop, base } = await start();
 try {
   for (const size of ['390', '360:xl:easy:light', '1280']) {
@@ -95,6 +96,13 @@ try {
     assert.match(await p.locator('#tp-top').innerText(), /年增 \+5\.00%/);
     await history('statements', '2026-11-15', /2025-11-15/);
     assert.equal(await p.locator('[data-series="statements"] a[href*="sec.gov/Archives"]').count(), 0);
+    await page('about');
+    const about = await p.locator('#view').innerText();
+    const stamp = new Date(generatedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).replace(/\s/g, ' ');
+    assert.ok(about.includes('收盤資料日為 ' + asOf));
+    assert.ok(about.replace(/\s/g, ' ').includes('本次更新於台北時間 ' + stamp + ' 開始'));
+    assert.match(about, /補充的籌碼及市場統計\s*每隔至少 6 小時/);
+    assert.match(about, /ETF 月報、台灣總經、SEC 營收\s*每隔至少 24 小時/);
     assert.deepEqual(away, []);
     console.log(size, '上櫃券商、借券、集保、同業、償債、上市缺值、上櫃法人與同碼據點查詢、ETF 排序及月報、總經和 SEC 換年均通過');
     await c.close();
