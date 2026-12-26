@@ -40,7 +40,9 @@ export default async function (box) {
   <div class="grid">${news ? `<section>${news}</section>` : ''}${days}</div>${world}
   ${late || none ? `<p class="mute" style="margin-top:20px">${late ? `這次沒有更新成功，先沿用前一次的：${esc(late)}。` : ''}${none ? `這次沒有取得，相關欄位會空白：${esc(none)}。` : ''}</p>` : ''}${easyNote('盤面的數字方塊、國際指數，和比較後面的自選股、新聞、日子')}`;
   $('#ok', box)?.addEventListener('click', () => { store.set('hi', 1); $('#hi', box).remove(); });
-  mini($('#ix', box), m.index.bars, { h: phone ? 130 : 210, count: phone ? 60 : 90, label: '加權指數近幾個月的 K 線' });
+  // 寬螢幕：圖的高度配合左邊的燈號，卡片底下才不會空一塊
+  const ix = $('#ix', box), tall = phone ? 130 : Math.max(210, Math.min(420, Math.floor(ix.parentElement.getBoundingClientRect().bottom - parseFloat(getComputedStyle(ix.parentElement).paddingBottom) - ix.nextElementSibling.getBoundingClientRect().bottom) - 1));
+  mini(ix, m.index.bars, { h: tall, count: phone ? 60 : 90, label: '加權指數近幾個月的 K 線' });
   box.addEventListener('click', e => { if (e.target.closest('#wt tr[data-go]')) trail.set(W.map(r => r.id)); });
   let gone = false, unlive = null; const full = list => { if (!gone) $('#hw', box).innerHTML = todo(list, true); };
   if (pos.length) import('../checkup.js').then(M => M.checkup(by, { themes: tt.themes, light: L })).then(x => full(x.C.list.filter(c => c.ok === false)), () => full(wrong));
