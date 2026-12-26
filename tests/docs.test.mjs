@@ -15,6 +15,7 @@ test('「某個檔案的某個名稱」：名稱真的在那個檔案裡', () =>
 // 公司簡介照代號分成很多包，地圖只列資料夾
 test('每個程式檔都寫在交接文件的檔案地圖裡', () => { const at = f => f.startsWith('web/know/co/') ? 'web/know/co/' : f, map = text(HAND).split('## 18 ')[1] || text(HAND).split('## 18. ')[1]; assert.ok(map, '找不到第 18 節'); for (const f of files) if (/^(lib|scripts|web|tools|firebase|\.github\/workflows)\/|^[^/]+\.(mjs|json)$/.test(f)) assert.ok(map.includes('`' + at(f) + '`'), `${f} 沒有寫在檔案地圖`); });
 test('歷史文件最上面的版本，就是現在的版本', () => { const s = text(LOG).split('## 一、')[1] || ''; assert.equal(/^\| (\d+\.\d+\.\d+) \|/m.exec(s)?.[1], pkg.version, '版本表'); assert.equal(/^### (\d+\.\d+\.\d+)/m.exec(s)?.[1], pkg.version, '最上面的一段'); });
+test('網頁上的「更新紀錄」和歷史文件是同一批版本，最上面是現在這一版', () => { const V = JSON.parse(text('web/know/ver.json')).rows, t = [...text(LOG).split('## 二、')[0].matchAll(/^\| (\d+\.\d+\.\d+) \|/gm)].map(m => m[1]); assert.deepEqual(V.map(r => r.v), t); assert.equal(V[0].v, pkg.version); for (const r of V) assert.ok(r.add.length + r.fix.length, `${r.v} 沒有寫改了什麼`); });
 test('開新對話會先讀的檔案，帶得到交接文件和歷史文件', () => { const c = text('CLAUDE.md'); for (const f of [HAND, LOG]) assert.ok(c.includes(`](${f})`), f); assert.match(text('AGENTS.md'), /\]\(CLAUDE\.md\)/); assert.ok(text('README.md').includes(`](${HAND})`) && text('README.md').includes(`](${LOG})`), 'README 沒有連到兩份文件'); });
 
 test('README 寫的數量和程式一致', () => {
