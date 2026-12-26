@@ -25,7 +25,7 @@ export default async function (box) {
   if (F.fut.length > 2) line($('#fut', box), F.fut, { label: '外資台指期淨部位折線圖' }); if (F.margin.length > 2) line($('#mar', box), F.margin, { label: '融資餘額折線圖' });
   const S = (await load('stocks')).rows.filter(r => r.ind !== 'ETF'), rank = k => {
     const c = k + '1', v = S.filter(r => r[c]).sort((a, b) => b[c] - a[c]), T = (h, a, to) => `<div class="card"><h3>${h}</h3><table><tbody>${a.map(r => `<tr data-go="${go(r.id)}"><td><a href="${go(r.id)}"><b>${esc(r.name)}</b> <small>${esc(r.id)}</small></a></td><td>${delta(r.chg)}</td><td>${money(r[c], 1)} 億</td></tr>`).join('')}</tbody></table><p style="margin-top:10px"><a href="#rank/${to}">看完整排行，和上榜之後通常怎樣</a></p></div>`;
-    $('#rank', box).innerHTML = v.length ? T('買最多', v.filter(r => r[c] > 0).slice(0, 6), k) + T('賣最多', v.filter(r => r[c] < 0).slice(-6).reverse(), k + 'x') : '<p class="card">個股法人資料這次沒有取得。</p>';
+    $('#rank', box).innerHTML = v.length ? T('買最多', v.filter(r => r[c] > 0).slice(0, 3), k) + T('賣最多', v.filter(r => r[c] < 0).slice(-3).reverse(), k + 'x') : '<p class="card">個股法人資料這次沒有取得。</p>';
   };
   $('#rank', box).addEventListener('click', e => { const t = e.target.closest('table'); if (t) trail.set($$('tr', t).map(r => r.dataset.go.slice(3))); }); rank('f'); $$('#rk button', box).forEach(b => b.onclick = () => { press(b.parentNode, b); rank(b.dataset.k); });
 }

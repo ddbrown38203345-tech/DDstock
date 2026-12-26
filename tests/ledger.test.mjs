@@ -58,6 +58,11 @@ test('健檢：每一條規則都抓得到', () => {
   assert.ok(g({ price: 94 }, 'hit')); assert.ok(g({ w: 'punish' }, 'flag')); assert.ok(!g({ w: 'notice' }, 'flag')); assert.ok(g({ stop: null }, 'stop')); assert.ok(!g({ stop: null, etf: true }, 'stop')); assert.ok(g({ peak: { pct: 50, now: 5 } }, 'back')); assert.ok(!g({ peak: { pct: 50, now: 40 } }, 'back')); assert.ok(g({ value: 3e5 }, 'one')); assert.ok(g({ value: 5e5 }, 'group')); assert.ok(g({ value: 3e5 }, 'level')); assert.ok(g({ value: 9e5, stop: 80 }, 'all')); assert.ok(g({ ok2: false }, 'ok2')); assert.ok(g({ down: 1, pnlPct: -5 }, 'down')); assert.ok(g({ amt: 0.1 }, 'thin')); assert.ok(g({ pnlPct: -30 }, 'deep'));
   const c = health({ rows: [row()], capital: 1e6, crash: -2e5, like: { avg: 0.8, eff: 1.2 } }); assert.ok(bad(c, 'crash') && bad(c, 'like')); assert.equal(health({ rows: [row({ price: 94, w: 'punish', stop: 95 })], capital: 1e6 }).list[0].lv, 'critical');
 });
+test('健檢：同一檔只講一次。循環股沒設停損時，併在「還沒設停損價」一起講', () => {
+  const g = l => health({ rows: l, capital: 1e6 }).list, two = g([row({ id: '2603', name: '長榮', cyc: true, stop: null }), row({ stop: null })]), at = (l, k) => l.find(c => c.k === k); assert.match(at(two, 'stop').why, /長榮、台積電還沒有停損價。其中長榮是景氣循環股/); assert.equal(at(two, 'cyc'), undefined);
+  assert.match(at(g([row({ id: '2603', name: '長榮', cyc: true, stop: null })]), 'stop').why, /它是景氣循環股/); const ok = g([row({ id: '2603', name: '長榮', cyc: true })]); assert.equal(at(ok, 'cyc').ok, true); assert.equal(at(ok, 'stop').ok, true);
+});
+test('健檢：不符合兩大條件時，寫出每一檔真正的原因', () => { const l = [row({ ok2: false, why2: '本益比 40 倍，太貴' }), row({ id: '1101', name: '台泥', ok2: false, why2: '今年營收比去年少 5.4%' }), row({ id: '2882', name: '國泰金' })], w = health({ rows: l, capital: 1e6 }).list.find(c => c.k === 'ok2').why; assert.match(w, /台積電：本益比 40 倍，太貴；台泥：今年營收比去年少 5\.4%。/); assert.doesNotMatch(w, /國泰金|轉型/); });
 test('走勢相似度：完全同向等於一檔，互不相關等於兩檔', () => { const a = [1, -1, 1, -1, 1, -1, 1, -1], b = [1, 1, -1, -1, 1, 1, -1, -1]; near(alike([a, a], [1, 1]).eff, 1); near(alike([a, b], [1, 1]).eff, 2); assert.equal(alike([a], [1]), null); });
 
 // ── 1.3 起的規則 ──

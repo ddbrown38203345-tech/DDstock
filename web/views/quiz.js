@@ -10,7 +10,7 @@ const SHOW = 90, D = d => d.replaceAll('-', '/');
 
 export default async function (box) {
   const S = await load('stocks'), pool = S.rows.filter(r => /^[1-9]\d{3}$/.test(r.id) && r.amt >= 1); let q = null, next = null, dead = false, busy = false, again = false;
-  box.innerHTML = `${subnav('pick', 'quiz')}<h1>看圖練習</h1><p class="lead">不用花錢的練習：看過去的 K 線，決定隔天要不要買。買了會自動設停損，最多抱 ${HOLD} 個交易日，再告訴你後來怎麼了。</p><section class="card" id="qz" style="margin-top:14px"><p class="loading">出題中…</p></section><div id="sc"></div>`;
+  box.innerHTML = `${subnav('learn', 'quiz')}<h1>看圖練習</h1><p class="lead">不用花錢的練習：看過去的 K 線，決定隔天要不要買。買了會自動設停損，最多抱 ${HOLD} 個交易日，再告訴你後來怎麼了。</p><section class="card" id="qz" style="margin-top:14px"><p class="loading">出題中…</p></section><div id="sc"></div>`;
   const Q = $('#qz', box);
   // 出題：隨機一檔成交夠大的股票、隨機一天。價格換算成那天收盤＝100，才不會一看就猜到是哪一檔
   async function make() {

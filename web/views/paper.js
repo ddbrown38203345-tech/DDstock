@@ -20,7 +20,7 @@ const COLS = [['pct', '賺賠', c => `<b class="${cls(c.pct)}">${pc(c.pct)}</b>`
 
 export default async function (box, _, sub) {
   const [by, m, C] = await Promise.all([all(), load('market'), load('cal').catch(() => null)]), L = m.light, R = mine.rules(), rest = restDays(C?.events); let dead = false, res = null;
-  box.innerHTML = `${subnav('hold', 'paper')}<div class="row between"><h1>模擬帳戶</h1><button class="main" id="buy">買進</button></div><p class="mute">用假錢照真的行情練習，不會真的下單。</p><div id="out"><p class="loading">讀取資料中…</p></div>`;
+  box.innerHTML = `${subnav('learn', 'paper')}<div class="row between"><h1>模擬帳戶</h1><button class="main" id="buy">買進</button></div><p class="mute">用假錢照真的行情練習，不會真的下單。</p><div id="out"><p class="loading">讀取資料中…</p></div>`;
   const out = $('#out', box), nm = id => esc(by[id]?.name || id), etf = isETF, T = (v, id) => onTick(v, etf(id));
 
   function start() {

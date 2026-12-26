@@ -43,6 +43,12 @@ test('預先下載的清單＝進入點和首頁真正用到的模組，一個�
 
 test('名詞小卡：每個標籤都對得到說明，頁面直接寫的也是', () => { for (const [k, t] of Object.entries(LABEL)) assert.ok(TERMS.has(t), `${k} → ${t}`); for (const [t, d] of TERMS) assert.ok(d.length >= 12, t); for (const f of code) for (const m of read(f).matchAll(/\btm\('([^']+)'(?:, '([^']+)')?\)/g)) assert.ok(m[2] ? TERMS.has(m[2]) : LABEL[m[1]], `${f}：${m[0]}`); });
 test('分頁的網址：每一組分頁都有對應的頁面', () => { const s = read('views/parts.js'), V = /const V = \{(.+?)\}, SUB/s.exec(read('app.js'))[1]; const subs = /export const SUBS = \{(.+?)\};/s.exec(s)?.[1]; assert.ok(subs); const k = [...subs.matchAll(/\['([a-z]+)', '/g)].map(m => m[1]); assert.ok(k.length >= 12); for (const x of k) assert.match(V, new RegExp(`\\b${x}: \\(\\)`), x); });
+test('一頁只屬於一組分頁，頁面上標的那一組也要對', () => {
+  const G = Object.fromEntries([.../(\w+): \[((?:\['\w+', '[^']+'\](?:, )?)+)\]/g[Symbol.matchAll](/export const SUBS = \{(.+?)\};/s.exec(read('views/parts.js'))[1])].map(m => [m[1], [...m[2].matchAll(/\['(\w+)'/g)].map(x => x[1])])), all = Object.values(G).flat(); assert.ok(all.length >= 22); assert.equal(new Set(all).size, all.length, '同一頁不放在兩組');
+  for (const f of code.filter(f => f.startsWith('views/'))) for (const m of read(f).matchAll(/subnav\('(\w+)', '(\w+)'\)/g)) assert.ok(G[m[1]]?.includes(m[2]), `${f}：${m[0]}`);
+});
+test('簡易版有收起東西的頁面，要寫收起了什麼、怎麼切回來', () => { for (const f of code.filter(f => /^views\//.test(f) && !['views/parts.js', 'views/lab.js', 'views/news.js', 'views/paper.js'].includes(f))) { const s = read(f); if (/class="(?:[\w ]* )?pro[" ]|easy: \w/.test(s)) assert.match(s, /\$\{?.*easyNote\(|easyNote\(/, f); } });
+test('健檢只有一份算法：速報、持股、績效都用 checkup.js，件數才會一樣', () => { for (const f of ['home', 'hold', 'perf']) assert.match(read(`views/${f}.js`), /'\.\.\/checkup\.js'/, f); for (const f of ['hold', 'perf']) assert.doesNotMatch(read(`views/${f}.js`), /\bhealth\(\{/, f); });
 test('視窗裡還不能存的時候，要回傳原因寫在視窗裡，不能只跳小提示（會被視窗蓋住）', () => {
   for (const f of code) assert.doesNotMatch(read(f), /toast\([^;]*\); return false;/, f); const s = read('views/forms.js'); assert.match(s, /typeof r === 'string'\) why\(r\)/); assert.match(s, /setAttribute\('role', 'alert'\)/); assert.match(read('styles.css'), /\.oops\{/);
 });

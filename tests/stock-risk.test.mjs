@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { CHIP, chipLevel, chipTable, qualify, analyze, streak, isCyclic } from '../web/core/stock.js';
+import { CHIP, chipLevel, chipTable, qualify, analyze, riskParts, streak, isCyclic } from '../web/core/stock.js';
 import { positionSize, recover, replay, beta } from '../web/core/risk.js';
 import { rng, walk, weekdaysBack } from '../lib/demo.mjs';
 const good = { industry: '半導體業', pe: 18, epsTTM: 5, opIncome: 9e8, preTax: 1e9, netIncome: 8e8, rev: 5e8, revCumYoY: 12 };
@@ -11,6 +11,16 @@ test('兩大條件：各種不合格都會被刷掉並說明原因', () => {
 });
 test('缺資料視為未通過，不會默默放行', () => { const q = qualify({}); assert.equal(q.pass, false); assert.equal(q.missing, true); });
 test('金融業不看營業利益，改看稅後淨利', () => { assert.equal(qualify({ ...good, industry: '金融保險業', opIncome: null, preTax: null }).pass, true); assert.equal(qualify({ ...good, industry: '金融保險業', opIncome: null, netIncome: -1 }).pass, false); });
+test('不符合的原因帶數字：看得出少了多少；沒成長和衰退分開講', () => { assert.equal(qualify({ ...good, revCumYoY: -5.43 }).why, '今年營收比去年少 5.4%'); assert.equal(qualify({ ...good, revCumYoY: 0 }).why, '今年營收沒有成長'); assert.equal(qualify(good).why, ''); });
+test('金融業的月營收含投資損益，不拿來判斷成長；體質分數其餘三項照比例算滿分', () => {
+  const f = { ...good, industry: '金融保險業', pe: 12, opIncome: null, preTax: null, revCumYoY: -5.4, revYoY: -30 }, q = qualify(f), b = walk(rng(3), weekdaysBack('2026-12-24', 400), 50, 0.01), basic = o => analyze({ bars: b, level: 3, fund: o }).basic; assert.equal(q.pass, true); assert.match(q.list.find(c => c.id === 'rev').detail, /不適用/);
+  assert.equal(Math.round(basic(f)), 100); assert.equal(basic(f), basic({ ...f, revCumYoY: 80, revYoY: 80 }), '營收高低不影響'); assert.ok(basic({ ...f, netIncome: -1 }) < 80); assert.ok(basic({ ...good, pe: 12 }) < 100, '一般公司照原本的算法');
+});
+test('風險分數就是三項相加，個股頁列出來的和總分對得上', () => {
+  const D = weekdaysBack('2026-12-24', 400); for (let k = 0; k < 30; k++) { const a = analyze({ bars: walk(rng(k), D, 50, 0.01 + k / 900), level: 3 }), p = riskParts(a), sum = p.vol + p.mdd + p.far; assert.ok(Math.abs(a.risk - Math.min(100, Math.max(5, sum))) < 1e-9, `${a.risk} ≠ ${sum}`); assert.ok(p.vol >= 0 && p.mdd >= 0 && p.mdd <= 30 && p.far >= 0 && p.far <= 25); }
+  assert.deepEqual(riskParts({ vol: 70, mdd: -50, d60: 40 }), { vol: 45, mdd: 30, far: 25 }); assert.deepEqual(riskParts({ vol: 10, mdd: 0, d60: -20 }), { vol: 0, mdd: 0, far: 0 }, '跌到季線下方不算追高');
+});
+test('指數的說明寫「指數」，不寫「股價」', () => { const b = walk(rng(5), weekdaysBack('2026-12-24', 400), 50, 0.01), say = kind => analyze({ bars: b, level: 3, kind }).reasons.tech.map(r => r[1]).join(); assert.match(say('index'), /指數在月線之/); assert.doesNotMatch(say('index'), /股價/); assert.match(say(''), /股價在月線之/); });
 test('連續買賣超天數', () => { assert.equal(streak([[0, 1], [0, -2], [0, 3], [0, 4]], 1), 2); assert.equal(streak([[0, 5], [0, -2], [0, -1]], 1), -2); assert.equal(streak([[0, 5], [0, 0]], 1), 0); });
 test('個股分析：停損距離在 4%～12%，紅燈時不會叫人買', () => {
   const D = weekdaysBack('2026-12-24', 400); let buys = 0;

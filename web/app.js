@@ -15,7 +15,7 @@ const back = cloud.returning() ? location.hash : ''; if (back) history.replaceSt
 // 上鎖的網站：密碼對了才往下走。沒有上鎖的會直接通過
 await gate($('#view'));
 // 用到才載入，首頁不必等 K 線元件
-const V = { home: () => import('./views/home.js'), watch: () => import('./views/watch.js'), flow: () => import('./views/flow.js'), inst: () => import('./views/inst.js'), map: () => import('./views/map.js'), pick: () => import('./views/pick.js'), hold: () => import('./views/hold.js'), log: () => import('./views/log.js'), plan: () => import('./views/plan.js'), risk: () => import('./views/risk.js'), more: () => import('./views/more.js'), cal: () => import('./views/cal.js'), us: () => import('./views/us.js'), check: () => import('./views/check.js'), gloss: () => import('./views/gloss.js'), set: () => import('./views/settings.js'), about: () => import('./views/about.js'), acct: () => import('./views/acct.js'), live: () => import('./views/live.js'), news: () => import('./views/news.js'), rank: () => import('./views/rank.js'), learn: () => import('./views/learn.js'), shape: () => import('./views/shape.js'), perf: () => import('./views/perf.js'), paper: () => import('./views/paper.js'), etf: () => import('./views/etf.js'), vs: () => import('./views/vs.js'), quiz: () => import('./views/quiz.js') }, SUB = { ...Object.fromEntries(Object.entries(SUBS).flatMap(([g, l]) => l.map(([k]) => [k, g]))), check: 'more', gloss: 'more', set: 'more', about: 'more', acct: 'more' };
+const V = { home: () => import('./views/home.js'), watch: () => import('./views/watch.js'), flow: () => import('./views/flow.js'), inst: () => import('./views/inst.js'), map: () => import('./views/map.js'), pick: () => import('./views/pick.js'), hold: () => import('./views/hold.js'), log: () => import('./views/log.js'), plan: () => import('./views/plan.js'), risk: () => import('./views/risk.js'), more: () => import('./views/more.js'), cal: () => import('./views/cal.js'), us: () => import('./views/us.js'), check: () => import('./views/check.js'), gloss: () => import('./views/gloss.js'), set: () => import('./views/settings.js'), about: () => import('./views/about.js'), acct: () => import('./views/acct.js'), live: () => import('./views/live.js'), news: () => import('./views/news.js'), rank: () => import('./views/rank.js'), learn: () => import('./views/learn.js'), shape: () => import('./views/shape.js'), perf: () => import('./views/perf.js'), paper: () => import('./views/paper.js'), etf: () => import('./views/etf.js'), vs: () => import('./views/vs.js'), quiz: () => import('./views/quiz.js') }, SUB = { ...Object.fromEntries(Object.entries(SUBS).flatMap(([g, l]) => l.map(([k]) => [k, g === 'learn' ? 'more' : g]))), check: 'more', set: 'more', about: 'more', acct: 'more' };
 let clean = null, seq = 0, tab = 'home', stamp = 0, last = null; const seen = new Map();
 function parse() {
   let h = 'home'; try { h = decodeURIComponent(location.hash.slice(1)) || h; } catch { /* 網址打錯就回速報 */ }
@@ -27,7 +27,7 @@ function parse() {
   const w = /^vs\/([\w.,-]{1,60})$/.exec(h); if (w) return { load: V.vs, sub: w[1], tab: 'pick' };
   const s = /^s-(us-)?([\w.^=-]+)$/.exec(h), i = INDEX.find(x => h === 'i-' + x.k), t = /^t-([a-z]{2,10})$/.exec(h), r = /^r-([a-z0-9]{2,8})$/.exec(h);
   if (s) return { load: () => import('./views/stock.js'), arg: (s[1] ? 'US_' : '') + s[2], sub, tab }; if (i) return { load: () => import('./views/indexpage.js'), arg: i.k, sub, tab: 'index' };
-  if (t) return { load: () => import('./views/theme.js'), arg: t[1], tab: 'flow' }; if (r) return { load: () => import('./views/rule.js'), arg: r[1], tab: 'pick' };
+  if (t) return { load: () => import('./views/theme.js'), arg: t[1], tab: 'flow' }; if (r) return { load: () => import('./views/rule.js'), arg: r[1], tab: 'more' };
   const k = Object.hasOwn(V, h) ? h : 'home'; return { load: V[k], sub, tab: SUB[k] || k, lost: k === h ? '' : h };
 }
 async function route() {
@@ -41,6 +41,11 @@ async function route() {
   const h = $('h1', box); document.title = `${h ? h.textContent.replace(/\s+/g, ' ').trim() : '速報'}｜DDstock`;
 }
 addEventListener('hashchange', () => { route(); $('#view').focus({ preventScroll: true }); }); history.scrollRestoration = 'manual';
+
+// 還能往右滑的表格，右邊淡出，看得出後面還有欄位；滑到底就不淡
+const more = e => e.toggleAttribute('data-more', e.scrollWidth - e.clientWidth - e.scrollLeft > 3), wide = new ResizeObserver(L => L.forEach(x => more(x.target)));
+new MutationObserver(M => { for (const m of M) for (const x of m.addedNodes) if (x.nodeType === 1) { if (x.matches('.scroll')) wide.observe(x); for (const e of $$('.scroll', x)) wide.observe(e); } }).observe($('#view'), { childList: true, subtree: true });
+addEventListener('scroll', e => { if (e.target.classList?.contains('scroll')) more(e.target); }, { capture: true, passive: true });
 
 // 頂端提示：示意資料 > 離線 > 有新資料 > 資料過舊 > 快照
 let info = null, fresh = false, stale = false;

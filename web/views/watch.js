@@ -4,7 +4,7 @@ import { mini } from '../charts.js';
 import { adjust, resample } from '../core/kbars.js';
 import { mine } from '../book.js';
 import { stockField, bindStock, stockOf } from '../lookup.js';
-import { listTable, nameCell, sortRows, wideBtn } from './parts.js';
+import { listTable, nameCell, sortRows, wideBtn, easyNote } from './parts.js';
 import { bellForm } from './forms.js';
 
 const COLS = [['c', '收盤', r => px(r.c), null, 'a'], ['chg', '漲跌', r => delta(r.chg), null, 'b'], ['act', '燈號', r => act(r.act), r => RANK[r.act], 'c'], ['cv', '籌碼', r => chipWord(r.cv), null, 'c'], ['score', '綜合', r => n(r.score), null, 'pro'], ['risk', '風險', r => n(r.risk), null, 'pro'], ['r20', '近 20 日', r => delta(r.r20, 1), null, 'pro'], ['f5', '外資 5 日（億）', r => money(r.f5), null, 'pro m'], ['t5', '投信 5 日（億）', r => money(r.t5), null, 'pro m'], ['pe', '本益比', r => n(r.pe, 1), null, 'pro m']];
@@ -23,7 +23,7 @@ export default async function (box, _, sub) {
   <div class="chips slide" id="gs" style="margin-top:14px"></div>
   <form class="row addf" id="add">${stockField('ai', '加入股票')}<button class="main">加入</button></form>
   <div class="row" id="gt" style="margin:12px 0;gap:8px"></div><div id="out"></div>
-  <section id="alh"><h2>提醒</h2><p class="mute">每天收盤資料更新後檢查，打開網頁就會看到。想收到手機通知，到<a href="#set">設定</a>打開推播。</p><form class="row addf" id="alf">${stockField('ax', '要提醒哪一檔')}<button>設提醒</button></form><div id="al" style="margin-top:12px"></div></section>`;
+  <section id="alh"><h2>提醒</h2><p class="mute">每天收盤資料更新後檢查，打開網頁就會看到。想收到手機通知，到<a href="#set">設定</a>打開推播。</p><form class="row addf" id="alf">${stockField('ax', '要提醒哪一檔')}<button>設提醒</button></form><div id="al" style="margin-top:12px"></div></section>${easyNote('綜合分數、風險、本益比、法人買賣這些欄位')}`;
 
   const cur = () => { const W = lists.all(); return [W, W.g[W.cur] || W.g[0]]; }, keep = W => lists.save(W) || toast('瀏覽器不允許儲存，重新整理後會消失'), name = id => by[id]?.name || id;
   // 會少掉東西的動作都可以復原

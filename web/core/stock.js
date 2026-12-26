@@ -122,13 +122,13 @@ export function analyze({ bars, inst = [], fund = {}, margin = null, index = nul
     if (margin?.limit) { const use = margin.bal / margin.limit * 100; C.push([use < 30, 0, `融資使用率 ${use.toFixed(use < 10 ? 1 : 0)}%${use >= 30 ? '，散戶槓桿偏高' : ''}`]); if (use >= 30) chip = Math.max(0, chip - 10); }
   }
   // 基本面
-  const q = qualify(fund); let basic = null;
+  const q = qualify(fund), fin = fund.industry === '金融保險業'; let basic = null;
   if (fund.epsTTM != null || fund.loss || fund.pe != null) {
     basic = 0;
     if (fund.epsTTM > 0 || fund.pe > 0) basic += 25;
     if (fund.pe > 0) basic += clamp((40 - fund.pe) / 28, 0, 1) * 30;
-    if (fund.opIncome > 0) basic += 15;
-    if (fund.industry === '金融保險業') basic = basic / 70 * 100; // 金融業不看月營收，其餘三項照比例算滿分
+    if ((fin ? fund.netIncome : fund.opIncome) > 0) basic += 15; // 金控沒有營業利益這一項，看稅後淨利
+    if (fin) basic = basic / 70 * 100; // 金融業不看月營收，其餘三項照比例算滿分
     else { if (fund.revCumYoY != null) basic += clamp((fund.revCumYoY + 5) / 35, 0, 1) * 20; if (fund.revYoY != null) basic += fund.revYoY > 0 ? 10 : 0; }
   }
   // 風險（越高越危險）。最低 5 分：再穩的股票也不是零風險。一天成交不到 1,000 萬元的至少 40 分：沒人交易所以看起來很穩，要賣時卻可能賣不掉。槓桿和反向 ETF 一律算高風險

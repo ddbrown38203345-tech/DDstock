@@ -1,12 +1,12 @@
 // 風控工具：先看能不能買，再算買幾股；出場規則回放；保命規則
-import { $, esc, load, loadK, all, n, px, pc, store, cls, fileOf, act, ACT, toast } from '../util.js';
+import { $, esc, load, loadK, all, n, px, pc, store, cls, fileOf, act, ACT, lists, toast } from '../util.js';
 import { positionSize, recover, replay, onTick } from '../core/risk.js';
 import { adjust, indexOf, later, asNow } from '../core/kbars.js';
 import { taxRate, live } from '../core/ledger.js';
 import { stockField, bindStock, stockOf } from '../lookup.js';
 import { mine, holdings } from '../book.js';
 import { subnav, easyNote } from './parts.js';
-import { planForm, record } from './forms.js';
+import { planForm, record, bellForm } from './forms.js';
 
 const DEMO = 500000;
 export default async function (box) {
@@ -22,24 +22,25 @@ export default async function (box) {
 
   const usd = id => !!id && !/^\d/.test(id), label = id => { for (const [k, t] of [['ent', '買進價'], ['stp', '停損價']]) $(`label[for=${k}] span`, box).textContent = t + (usd(id) ? '（美元）' : ''); };
   // e：使用者改了東西才會存。光是打開這頁不存，免得把舉例的資金當成他的總資金
-  let now = null; const calc = e => {
+  let now = null, who = null; const calc = e => {
     const r0 = stockOf($('#sid', box)), id = r0?.id || '', typed = $('#sid', box).value.trim(), own = +$('#cap', box).value, capital = own > 0 ? own : DEMO, entry = +$('#ent', box).value, stop = +$('#stp', box).value, risk = +$('#rk', box).value, max = +$('#mx', box).value, us = usd(id), k = us ? H.fx : 1, F = mine.fees(), out = $('#res', box);
-    if (e?.target?.id === 'cap' && own > 0) store.set('cap', own); if (e && id) store.set('calc', { id, name: r0.name, entry, stop }); now = null;
+    if (e?.target?.id === 'cap' && own > 0) store.set('cap', own); if (e && id) store.set('calc', { id, name: r0.name, entry, stop }); now = null; who = r0 && { id, name: r0.name, c: by[id]?.c ?? entry };
     if (typed && !id) { out.innerHTML = `<p class="serious">找不到「${esc(typed.slice(0, 20))}」，請從清單裡選一檔。</p>`; return; }
     if (own > 0 && own < held) { out.innerHTML = `<h3>總資金好像填錯了</h3><p class="serious">你的持股現在就值 ${n(held)} 元，比填的總資金 ${n(own)} 元還多。總資金是股票加現金，請改成比較大的數字，才算得出還能買多少。</p>`; return; }
     const inv = own > 0 ? held : 0, r = positionSize({ capital: capital / k, riskPct: risk, entry, stop, maxPct: max, exposureMax: L.max, invested: inv / k, fee: us ? F.us / 100 : F.rate / 100 * F.off, tax: id ? taxRate(id) / 100 : undefined }), unit = us ? '美元' : '元', tw = v => us ? `（約台幣 ${n(v * k)} 元）` : '';
-    // 先講這檔現在能不能買，再講股數
-    const head = !r0 ? '' : ['avoid', 'hot'].includes(r0.act) ? `<div class="alert critical" style="margin:0 0 12px"><b>先不要買</b><span>${esc(r0.name)}現在是「${ACT[r0.act]}」${r0.title ? `：${esc(r0.title)}` : ''}。下面是等它好轉之後，最多能買的數量。</span></div>` : r0.act ? `<p style="margin-bottom:10px">${act(r0.act)} <small>${esc(r0.name)}${r0.title ? `：${esc(r0.title)}` : ''}</small></p>` : '', flag = /stop|alter|punish/.test(r0?.w || '') ? '<p class="serious">這檔正被交易所處置或變更交易，建議先不要買。</p>' : '';
+    // 先講這檔現在能不能買，再講股數。現在不能買的，下一步是加入自選、設提醒，等它好轉
+    const bad = ['avoid', 'hot'].includes(r0?.act), later = who ? `${lists.has(id) ? '' : '<button type="button" data-do="wl">加入自選</button>'}<button type="button" data-do="bell">價格到了提醒我</button>` : '', step = h => h ? `<p class="row" style="gap:8px;margin-top:14px">${h}</p>` : '';
+    const head = !r0 ? '' : bad ? `<div class="alert critical" style="margin:0 0 12px"><b>先不要買</b><span>${esc(r0.name)}現在是「${ACT[r0.act]}」${r0.title ? `：${esc(r0.title)}` : ''}。下面是等它好轉之後，最多能買的數量。</span></div>` : r0.act ? `<p style="margin-bottom:10px">${act(r0.act)} <small>${esc(r0.name)}${r0.title ? `：${esc(r0.title)}` : ''}</small></p>` : '', flag = /stop|alter|punish/.test(r0?.w || '') ? '<p class="serious">這檔正被交易所處置或變更交易，建議先不要買。</p>' : '';
     if (!r.ok) { out.innerHTML = `${head}<p>${esc(r.reason)}</p>`; return; }
     const room = `${esc(L.name)}時股票最多放資金的 ${L.max}%${inv ? `，你已經持有 ${n(inv / capital * 100)}%` : ''}`;
-    if (!r.shares) { out.innerHTML = `${head}<h3>這次不要買</h3><p>${r.limit.startsWith('大盤') ? `${room}，沒有額度了。要買新的，先賣掉比較弱的。` : `照你的規則，買 1 股就會超過上限（${esc(r.limit)}）。`}</p>`; return; }
+    if (!r.shares) { out.innerHTML = `${head}<h3>這次不要買</h3><p>${r.limit.startsWith('大盤') ? `${room}，沒有額度了。要買新的，先賣掉比較弱的。` : `照你的規則，買 1 股就會超過上限（${esc(r.limit)}）。`}</p>${step(later)}`; return; }
     now = { id, name: r0?.name, q: r.shares, entry, stop };
-    out.innerHTML = `${head}<small>${esc(r0?.name || '這檔股票')}最多買</small><div class="price num">${n(r.shares)} 股</div><p>${us ? '' : r.lots ? `${n(r.lots)} 張${r.odd ? `又 ${n(r.odd)} 股` : ''}，` : '用零股買，'}約 ${n(r.amount)} ${unit}${tw(r.amount)}，占資金 ${n(r.pct, 1)}%</p><p>跌到停損（${pc(r.stopPct)}）連手續費約賠 <b>${n(r.loss)}</b> ${unit}，占資金 ${n(r.lossPct, 2)}%</p>${flag}<small>這次的上限來自：${esc(r.limit)}。${room}。${own > 0 ? '' : `<b class="serious">還沒填總資金，先用 ${n(DEMO)} 元舉例。</b>`}${us ? `匯率用 ${n(H.fx, 2)}；手續費用${F.us ? `你填的 ${F.us}%` : ' 0，可以到交易紀錄改成你的券商費率'}。` : ''}</small>${id ? '<p class="row" style="gap:8px;margin-top:14px"><button type="button" data-do="plan">寫成計畫</button><button type="button" data-do="buy">已經買了，記到持股</button>' + (us ? '' : `<a class="btn" href="#paper/${id}">用假錢試買</a>`) + '</p>' : ''}`;
+    out.innerHTML = `${head}<small>${esc(r0?.name || '這檔股票')}最多買</small><div class="price num">${n(r.shares)} 股</div><p>${us ? '' : r.lots ? `${n(r.lots)} 張${r.odd ? `又 ${n(r.odd)} 股` : ''}，` : '用零股買，'}約 ${n(r.amount)} ${unit}${tw(r.amount)}，占資金 ${n(r.pct, 1)}%</p><p>跌到停損（${pc(r.stopPct)}）連手續費約賠 <b>${n(r.loss)}</b> ${unit}，占資金 ${n(r.lossPct, 2)}%</p>${flag}<small>這次的上限來自：${esc(r.limit)}。${room}。${own > 0 ? '' : `<b class="serious">還沒填總資金，先用 ${n(DEMO)} 元舉例。</b>`}${us ? `匯率用 ${n(H.fx, 2)}；手續費用${F.us ? `你填的 ${F.us}%` : ' 0，可以到交易紀錄改成你的券商費率'}。` : ''}</small>${id ? step(`${bad ? later : ''}<button type="button" data-do="plan">寫成計畫</button><button type="button" data-do="buy">已經買了，記到持股</button>${us ? '' : `<a class="btn" href="#paper/${id}">用假錢試買</a>`}`) : ''}`;
   };
   // 換一檔就帶入它的收盤價和停損；認不得就清掉，免得用到上一檔的數字
   const fill = r => { const mm = r && mine.memo(r.id).stop, s = !r ? null : mm > 0 && mm < r.c ? mm : r.stop > 0 ? r.stop : r.c * (1 - R.stop / 100); label(r?.id); $('#ent', box).value = r ? r.c : ''; $('#stp', box).value = r ? (usd(r.id) ? +s.toFixed(2) : onTick(s, /^00/.test(r.id))) : ''; calc({}); };
   $('#f', box).addEventListener('input', e => { if (e.target.id !== 'sid') calc(e); }); $('#f', box).onsubmit = e => e.preventDefault();
-  $('#res', box).addEventListener('click', e => { const k = e.target.closest('[data-do]')?.dataset.do; if (!k || !now?.id) return; if (k === 'plan') planForm(now.id, now.name, { price: by[now.id]?.c ?? now.entry, stop: now.stop, set: now.stop }, () => toast('計畫已存好，在個股頁的「我的」和持股頁都看得到')); else record({ t: 'buy', id: now.id, q: now.q, p: now.entry, stop: now.stop }); });
+  $('#res', box).addEventListener('click', e => { const k = e.target.closest('[data-do]')?.dataset.do; if (!k || !who) return; if (k === 'wl') { if (!lists.has(who.id)) lists.toggle(who.id); toast('已加入自選'); calc(); } else if (k === 'bell') bellForm(who.id, who.name, who.c, m.asOf); else if (!now) return; else if (k === 'plan') planForm(now.id, now.name, { price: by[now.id]?.c ?? now.entry, stop: now.stop, set: now.stop }, () => toast('計畫已存好，在個股頁的「我的」和持股頁都看得到')); else record({ t: 'buy', id: now.id, q: now.q, p: now.entry, stop: now.stop }); });
 
   // 回放用還原權息的價格算報酬，畫面上的價格換回當天實際成交價
   const doReplay = async keep => {

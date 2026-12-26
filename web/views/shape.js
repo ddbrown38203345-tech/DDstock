@@ -6,7 +6,7 @@ import { patTag, sketch } from './lab.js';
 
 export default async function (box) {
   const [L, S] = await Promise.all([load('lab'), load('stocks')]), by = Object.fromEntries(S.rows.map(r => [r.id, r])), P = Object.fromEntries(L.pats.map(p => [p.id, p])), bad = L.pats.filter(p => p.grade === 'bad').length, good = L.pats.filter(p => p.grade === 'good').length; let side = 0;
-  box.innerHTML = `${subnav('pick', 'shape')}<h1>K 線型態</h1><p class="lead">${PATTERNS.length} 種最常被教的型態，畫給你看、也拿歷史檢查。結果是：<b>${PATTERNS.length - bad - good} 種和平常差不多，${bad} 種甚至和教科書說的相反</b>${good ? `，方向對的只有 ${good} 種，差距也很小` : ''}。把它當成「多看一眼」的提醒，不要單獨拿來買賣。</p>
+  box.innerHTML = `${subnav('learn', 'shape')}<h1>K 線型態</h1><p class="lead">${PATTERNS.length} 種最常被教的型態，畫給你看、也拿歷史檢查。結果是：<b>${PATTERNS.length - bad - good} 種和平常差不多，${bad} 種甚至和教科書說的相反</b>${good ? `，方向對的只有 ${good} 種，差距也很小` : ''}。把它當成「多看一眼」的提醒，不要單獨拿來買賣。</p>
   <div class="card" style="margin-top:14px"><h2 class="h3">一根 K 線怎麼看</h2><div class="row" style="gap:18px;margin-top:8px;flex-wrap:nowrap">${sketch([[3, 9.4, 1, 7.6]], 60, 110)}<p>粗的叫<b>實體</b>，是開盤到收盤；細線叫<b>影線</b>，是當天到過、但沒站住的價格。紅色是收得比開盤高，綠色是收得比開盤低。<b>實體長代表一方很強，影線長代表那個方向被擋回來。</b></p></div></div>
   <div class="chips" id="sd" style="margin-top:16px" role="group" aria-label="看哪一種">${[[0, '全部'], [1, '看漲型態'], [-1, '看跌型態']].map(([k, t]) => `<button data-s="${k}" aria-pressed="${!k}">${t}</button>`).join('')}</div><div id="out" class="shapes" style="margin-top:12px"></div>
   <small class="pro">「出現後」是型態完成的隔天開盤買、10 天後的結果；「平常」是同一天所有股票的平均。期間 ${esc(L.from)} 到 ${esc(L.asOf)}，每天成交 3,000 萬元以上才算。</small>${easyNote('每種型態的歷史數字')}`;
