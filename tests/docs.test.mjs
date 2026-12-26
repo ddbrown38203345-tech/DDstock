@@ -12,7 +12,8 @@ test('文件提到的檔案、連結和指令都存在', () => {
   each([...NOW, LOG], /\]\((?!https?:|#)([^)]+)\)/g, (d, p) => assert.ok(existsSync(join(ROOT, p)), `${d} 連到 ${p}，但是沒有這個檔案`)); each([...NOW, LOG], /npm run (?:-s )?([a-z]+)/g, (d, c) => assert.ok(pkg.scripts[c], `${d} 提到 npm run ${c}，但是沒有這個指令`));
 });
 test('「某個檔案的某個名稱」：名稱真的在那個檔案裡', () => { let n = 0; each(NOW, /`((?:lib|web|scripts|tests|tools|\.github)\/[^`\s]+|package\.json)` 的 `([\w.-]+)`/g, (d, p, k) => { n++; const s = text(p); assert.ok(/^\w+$/.test(k) ? new RegExp(`(?<![\\w$])${k}(?![\\w$])`).test(s) : s.includes(k), `${d} 說 ${p} 裡有 ${k}，但是找不到`); }); assert.ok(n > 25, `只找到 ${n} 處，寫法改了就要改這個測試`); });
-test('每個程式檔都寫在交接文件的檔案地圖裡', () => { const map = text(HAND).split('## 18 ')[1] || text(HAND).split('## 18. ')[1]; assert.ok(map, '找不到第 18 節'); for (const f of files) if (/^(lib|scripts|web|tools|firebase|\.github\/workflows)\/|^[^/]+\.(mjs|json)$/.test(f)) assert.ok(map.includes('`' + f + '`'), `${f} 沒有寫在檔案地圖`); });
+// 公司簡介照代號分成很多包，地圖只列資料夾
+test('每個程式檔都寫在交接文件的檔案地圖裡', () => { const at = f => f.startsWith('web/know/co/') ? 'web/know/co/' : f, map = text(HAND).split('## 18 ')[1] || text(HAND).split('## 18. ')[1]; assert.ok(map, '找不到第 18 節'); for (const f of files) if (/^(lib|scripts|web|tools|firebase|\.github\/workflows)\/|^[^/]+\.(mjs|json)$/.test(f)) assert.ok(map.includes('`' + at(f) + '`'), `${f} 沒有寫在檔案地圖`); });
 test('歷史文件最上面的版本，就是現在的版本', () => { const s = text(LOG).split('## 一、')[1] || ''; assert.equal(/^\| (\d+\.\d+\.\d+) \|/m.exec(s)?.[1], pkg.version, '版本表'); assert.equal(/^### (\d+\.\d+\.\d+)/m.exec(s)?.[1], pkg.version, '最上面的一段'); });
 test('開新對話會先讀的檔案，帶得到交接文件和歷史文件', () => { const c = text('CLAUDE.md'); for (const f of [HAND, LOG]) assert.ok(c.includes(`](${f})`), f); assert.match(text('AGENTS.md'), /\]\(CLAUDE\.md\)/); assert.ok(text('README.md').includes(`](${HAND})`) && text('README.md').includes(`](${LOG})`), 'README 沒有連到兩份文件'); });
 

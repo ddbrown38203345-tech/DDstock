@@ -1,5 +1,5 @@
 // 選股：現成組合、自己組條件、存成我的選股。條件收成一排小標籤，結果直接接在下面
-import { $, esc, load, n, px, pc, delta, money, store, act, go, trail, lists, toast, twDay, RANK, chipWord } from '../util.js';
+import { $, esc, load, know, n, px, pc, delta, money, store, act, go, trail, lists, toast, twDay, RANK, chipWord } from '../util.js';
 import { FIELDS, F, SETS, make, widen, run, say, cleanConds } from '../core/screen.js';
 import { DEFAULT_RULES } from '../core/stock.js';
 import { mine } from '../book.js';
@@ -11,9 +11,9 @@ const cell = k => show[k] || (r => { const d = F[k], v = r[k]; if (v == null) re
 const BASE = ['c', 'chg', 'act', 'risk', 'cv', 'score', 'pe', 'rc', 'yd', 'r20', 'f5', 't5'], KEEP = ['c', 'chg', 'act', 'risk', 'cv', 'pe', 'rc'], LOW = ['risk', 'pe', 'pb', 'debt', 'vol', 'atr', 'mu', 'pl'], MAX = 100;
 
 export default async function (box) {
-  const [S, T] = await Promise.all([load('stocks'), load('themes')]), groups = Object.fromEntries(T.themes.map(t => [t.id, new Set(t.members.map(m => m.id))])), any = new Set(T.themes.flatMap(t => t.members.map(m => m.id))), rows = S.rows.filter(r => r.ind !== 'ETF').map(widen);
+  const [S, T, G] = await Promise.all([load('stocks'), load('themes'), know('tags').catch(() => ({ rows: [] }))]), groups = Object.fromEntries([...T.themes.map(t => [t.id, new Set(t.members.map(m => m.id))]), ...G.rows.map((x, i) => ['g:' + i, new Set(x.core)])]), any = new Set(T.themes.flatMap(t => t.members.map(m => m.id))), rows = S.rows.filter(r => r.ind !== 'ETF').map(widen);
   const st = { set: 'safe', th: 'mkt', sort: 'risk', dir: 1, c: SETS[0][2], ...store.get('pick3', {}) }; st.c = cleanConds(st.c); let count = 50, edit = false;
-  const scope = [['mkt', '全市場'], ['all', '追蹤的族群'], ['watch', '我的自選'], ['hold', '我的持股'], ...[...T.themes].sort((a, b) => a.order - b.order).filter(t => t.id !== 'etf').map(t => [t.id, t.name]), ...[...new Set(S.rows.map(r => r.ind))].filter(x => x && x !== 'ETF').sort((a, b) => a.localeCompare(b, 'zh-Hant')).map(x => ['i:' + x, x])], part = [['範圍', s => ['mkt', 'all', 'watch', 'hold'].includes(s)], ['族群', s => !!groups[s]], ['產業', s => s.startsWith('i:')]]; if (!scope.some(s => s[0] === st.th)) st.th = 'mkt';
+  const scope = [['mkt', '全市場'], ['all', '追蹤的族群'], ['watch', '我的自選'], ['hold', '我的持股'], ...[...T.themes].sort((a, b) => a.order - b.order).filter(t => t.id !== 'etf').map(t => [t.id, t.name]), ...G.rows.map((x, i) => ['g:' + i, x.n]), ...[...new Set(S.rows.map(r => r.ind))].filter(x => x && x !== 'ETF').sort((a, b) => a.localeCompare(b, 'zh-Hant')).map(x => ['i:' + x, x])], part = [['範圍', s => ['mkt', 'all', 'watch', 'hold'].includes(s)], ['族群', s => !!groups[s] && !s.startsWith('g:')], ['題材', s => s.startsWith('g:')], ['產業', s => s.startsWith('i:')]]; if (!scope.some(s => s[0] === st.th)) st.th = 'mkt';
   const saved = () => store.get('scr', []).filter(x => !x.x), put = o => { const l = store.get('scr', []), i = l.findIndex(x => x.i === o.i), v = { ...o, u: Date.now() }; if (i < 0) l.push(v); else l[i] = v; return store.set('scr', l); };
   box.innerHTML = `${subnav('pick', 'pick')}<h1>選股</h1><p class="mute" style="margin-top:6px">先選一組現成的，再加自己的條件。符合條件不代表現在就該買，進場時機要看每檔的「燈號」。想照 K 線策略找，到<a href="#learn">策略教室</a>。</p><div id="sets"></div><div id="tags"></div><div class="card pro" id="ed" style="margin-top:12px" hidden></div><div id="out" aria-live="polite"></div>`;
   const change = () => { st.set = saved().some(x => x.i === st.set) ? st.set : ''; count = 50; draw(); };

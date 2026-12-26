@@ -1,19 +1,20 @@
 // 找股票的輸入框：全站共用。打字時列出最接近的幾檔；代號、名稱、俗名、英文都認得，完全找不到就問「你是不是要找」
-import { $, $$, esc, px, all, load, store } from './util.js';
+import { $, $$, esc, px, all, load, know, store } from './util.js';
 import { finder, norm } from './core/find.js';
 import { INDEX } from './core/indices.js';
 import { RULES } from './core/strategy.js';
 
 // 頁面也搜得到：名稱、網址、其他說法
-const PAGES = [['今日速報', 'home', '首頁 紅綠燈 燈號'], ['新聞', 'news', '財經新聞 公告'], ['行事曆', 'cal', '除權息 法說會 股東會 休市'], ['美股', 'us', ''], ['總經風向', 'macro', '總體經濟 宏觀 利率 美元 聯準會 升息 降息 FED VIX'], ['自選股', 'watch', '自選 我的最愛'], ['族群輪動', 'flow', '類股 產業 資金'], ['三大法人', 'inst', '法人 外資 投信 自營商 大戶'], ['資金地圖', 'map', '熱力圖'], ['選股', 'pick', '條件選股'], ['排行榜', 'rank', '漲幅 跌幅 排行 成交量 強勢股'], ['策略教室', 'learn', '策略 回測 勝率 教學'], ['K 線型態', 'shape', '型態 吞噬 晨星'], ['說法查證', 'myth', '口訣 SMC 諧波 背離 謠言 洗盤 量價 訂單塊 FVG'], ['歷史大跌', 'crash', '股災 金融海嘯 崩盤 疫情 網路泡沫 熊市'], ['看圖練習', 'quiz', '練習 模擬'], ['觀念測驗', 'exam', '題庫 考試 測驗 練習'], ['個股比較', 'vs', '比較'], ['ETF 專區', 'etf', 'ETF'], ['我的持股', 'hold', '庫存 持股 損益'], ['交易紀錄', 'log', '記帳'], ['績效', 'perf', '報酬率 資產曲線 對帳單'], ['模擬帳戶', 'paper', '模擬交易 假錢 練習 紙上交易'], ['策略筆記', 'plan', '筆記 風控規則'], ['風控工具', 'risk', '算股數 停損 部位'], ['盤中看盤', 'live', '即時 五檔'], ['名詞解釋', 'gloss', '名詞 教學'], ['這些判斷準不準', 'check', '準確率 回測'], ['設定', 'set', '備份 字級 淺色 推播 通知'], ['帳號與同步', 'acct', '登入 同步 GMAIL']];
+const PAGES = [['今日速報', 'home', '首頁 紅綠燈 燈號'], ['新聞', 'news', '財經新聞 公告'], ['行事曆', 'cal', '除權息 法說會 股東會 休市'], ['美股', 'us', ''], ['總經風向', 'macro', '總體經濟 宏觀 利率 美元 聯準會 升息 降息 FED VIX'], ['自選股', 'watch', '自選 我的最愛'], ['族群輪動', 'flow', '類股 產業 資金'], ['題材', 'tag', '概念股 供應鏈 同業 標籤'], ['三大法人', 'inst', '法人 外資 投信 自營商 大戶'], ['資金地圖', 'map', '熱力圖'], ['選股', 'pick', '條件選股'], ['排行榜', 'rank', '漲幅 跌幅 排行 成交量 強勢股'], ['策略教室', 'learn', '策略 回測 勝率 教學'], ['K 線型態', 'shape', '型態 吞噬 晨星'], ['說法查證', 'myth', '口訣 SMC 諧波 背離 謠言 洗盤 量價 訂單塊 FVG'], ['歷史大跌', 'crash', '股災 金融海嘯 崩盤 疫情 網路泡沫 熊市'], ['看圖練習', 'quiz', '練習 模擬'], ['觀念測驗', 'exam', '題庫 考試 測驗 練習'], ['個股比較', 'vs', '比較'], ['ETF 專區', 'etf', 'ETF'], ['我的持股', 'hold', '庫存 持股 損益'], ['交易紀錄', 'log', '記帳'], ['績效', 'perf', '報酬率 資產曲線 對帳單'], ['模擬帳戶', 'paper', '模擬交易 假錢 練習 紙上交易'], ['策略筆記', 'plan', '筆記 風控規則'], ['風控工具', 'risk', '算股數 停損 部位'], ['盤中看盤', 'live', '即時 五檔'], ['名詞解釋', 'gloss', '名詞 教學'], ['這些判斷準不準', 'check', '準確率 回測'], ['設定', 'set', '備份 字級 淺色 推播 通知'], ['帳號與同步', 'acct', '登入 同步 GMAIL']];
 let F = null;
 // 名單只建一次：台股、美股、指數、族群、策略與頁面
 export const finderOf = () => F ??= (async () => {
-  const [by, tt] = await Promise.all([all(), load('themes').catch(() => ({ themes: [] }))]);
+  const [by, tt, T] = await Promise.all([all(), load('themes').catch(() => ({ themes: [] })), know('tags').catch(() => ({ rows: [] }))]);
   const list = [
     ...Object.values(by).map(r => ({ id: r.id, name: r.name, kind: /^\d/.test(r.id) ? 'tw' : 'us', amt: r.amt || 0, c: r.c, chg: r.chg, href: /^\d/.test(r.id) ? `#s-${r.id}` : `#s-us-${r.id}`, note: r.id })),
     ...INDEX.filter(x => x.k !== 'TSM').map(x => ({ id: x.k, key: 'i-' + x.k, name: x.name, kind: 'index', href: '#i-' + x.k, note: '指數' })),
     ...tt.themes.map(t => ({ id: t.id, key: 't-' + t.id, name: t.name, kind: 'theme', href: '#t-' + t.id, note: '族群', more: t.name.replace(/[／/]/g, ' ') })),
+    ...T.rows.map((t, i) => ({ id: 'tag' + i, name: t.n, kind: 'tag', href: '#tag-' + i, note: `題材，${t.core.length} 家`, more: t.d.replace(/[、，／]/g, ' ') })),
     ...RULES.map(r => ({ id: r.id, name: r.name, kind: 'rule', href: '#r-' + r.id, note: '策略' })),
     ...PAGES.map(([name, id, more]) => ({ id, name, kind: 'page', href: '#' + id, note: '頁面', more })),
   ], at = new Map(list.filter(x => x.kind === 'tw' || x.kind === 'us').map(x => [x.id, x]));

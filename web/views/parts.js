@@ -1,5 +1,5 @@
 // 幾個頁面共用的區塊
-import { $, $$, esc, pc, act, go, flags, store } from '../util.js';
+import { $, $$, esc, n, pc, act, go, flags, store } from '../util.js';
 import { LABEL } from '../core/terms.js';
 
 // ── 文字 ──
@@ -31,6 +31,8 @@ export const rowsTable = rows => `<table class="rows"><tbody>${rows.map(([k, v])
 export { act };
 // 簡易版：清單只列前幾名，class="pro" 的區塊收起來。有收東西的頁面，底部都要用 easyNote 說收了什麼、怎麼看得到
 export const EASY = 10;
+// 成交值（億）：不到一千萬的寫成幾萬，不要出現「0.0 億」
+export const yiWan = v => v < 0.1 ? `${n(v * 1e4)} 萬` : `${n(v, v < 10 ? 1 : 0)} 億`;
 export const easyNote = t => `<p class="easy row" style="margin-top:24px;gap:8px 12px"><span class="mute">簡易版收起了${t}。</span><button type="button" data-look="mode:pro">切換到專業版</button></p>`;
 
 // ── 一頁分成幾個分頁，一次只看一個 ──
@@ -52,7 +54,7 @@ export function tabs(box, now, onShow = null) {
 }
 
 // ── 同一個分頁底下的子頁：每頁有自己的網址，按上一頁才回得去 ──
-export const SUBS = { home: [['home', '今日速報'], ['news', '新聞'], ['cal', '行事曆'], ['us', '美股'], ['macro', '總經風向']], pick: [['pick', '選股'], ['rank', '排行'], ['etf', 'ETF'], ['vs', '比較']], flow: [['flow', '族群輪動'], ['inst', '三大法人'], ['map', '資金地圖']], hold: [['hold', '我的持股'], ['log', '交易紀錄'], ['perf', '績效'], ['plan', '策略筆記'], ['risk', '風控工具'], ['live', '盤中看盤']], learn: [['learn', '策略教室'], ['shape', 'K 線型態'], ['myth', '說法查證'], ['crash', '歷史大跌'], ['quiz', '看圖練習'], ['exam', '觀念測驗'], ['paper', '模擬帳戶'], ['gloss', '名詞解釋']] };
+export const SUBS = { home: [['home', '今日速報'], ['news', '新聞'], ['cal', '行事曆'], ['us', '美股'], ['macro', '總經風向']], pick: [['pick', '選股'], ['rank', '排行'], ['etf', 'ETF'], ['vs', '比較']], flow: [['flow', '族群輪動'], ['tag', '題材'], ['inst', '三大法人'], ['map', '資金地圖']], hold: [['hold', '我的持股'], ['log', '交易紀錄'], ['perf', '績效'], ['plan', '策略筆記'], ['risk', '風控工具'], ['live', '盤中看盤']], learn: [['learn', '策略教室'], ['shape', 'K 線型態'], ['myth', '說法查證'], ['crash', '歷史大跌'], ['quiz', '看圖練習'], ['exam', '觀念測驗'], ['paper', '模擬帳戶'], ['gloss', '名詞解釋']] };
 const mid = (s, a) => { const r = a.getBoundingClientRect(), q = s.getBoundingClientRect(); s.scrollLeft += r.left - q.left - (q.width - r.width) / 2; };
 // 可以左右滑的一排按鈕：目前選的那一個如果被切到，捲到中間
 export const strips = box => box.querySelectorAll('.slide,.lst:not(.wide) thead tr').forEach(s => { const a = s.scrollWidth > s.clientWidth + 1 && s.querySelector('[aria-pressed=true],[aria-current],[aria-sort] button'); if (!a) return; const r = a.getBoundingClientRect(), q = s.getBoundingClientRect(); if (r.left < q.left || r.right > q.right - 30) mid(s, a); });

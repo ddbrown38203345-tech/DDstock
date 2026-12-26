@@ -87,6 +87,8 @@ export const lists = {
   save(v) { store.raw('wcur', v.cur || 0); return store.set('wls', { cur: 0, g: v.g }); },
   ids() { return [...new Set(this.all().g.flatMap(g => g.ids))]; },
   has(id) { return this.ids().includes(id); },
+  // 把一串股票收成一個群組，已經有同名的就併進去。回傳給 toast 用的字，存得進去才有「復原」
+  group(name, ids) { const old = JSON.stringify(this.all()), W = this.all(), t = name.slice(0, 12), g = W.g.find(x => x.n === t); if (g) g.ids = [...new Set([...g.ids, ...ids])]; else { if (W.g.length >= 12) return ['自選群組已經有 12 個，請先刪掉一個']; W.g.push({ n: t, ids }); } return this.save(W) ? [`已加入自選群組「${t}」`, ['復原', () => { this.save(JSON.parse(old)); toast('已復原'); }]] : ['瀏覽器不允許儲存']; },
   toggle(id) { const v = this.all(); if (this.has(id)) { for (const g of v.g) g.ids = g.ids.filter(x => x !== id); } else v.g[v.cur]?.ids.push(id); this.save(v); return this.has(id); },
 };
 // 提醒：{ id, op, p, at }，種類見 core/alarm.js。資料一天更新幾次，所以是打開網頁時用收盤資料檢查

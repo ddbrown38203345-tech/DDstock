@@ -17,7 +17,7 @@ const WRONG = (L, by) => {
     ['訂單塊、流動性缺口就是大戶的位置', 'K 線看不出是誰買賣的，這只是事後的解釋。同樣的圖，散戶追價也畫得出來。'],
     ['諧波型態勝率很高', H ? `用標準比例檢查，十年只出現 ${n(H.n)} 次，做 100 次大約贏 ${H.win} 次，平均每次 ${pc(H.avg)}。看到「高勝率」，先問有沒有附上每一筆的紀錄。` : '沒有附上每一筆紀錄的「高勝率」，都當成沒有根據。'],
     ['只在某幾個小時交易，勝率比較高', '那些時段是照外匯和美國期貨的盤中習慣訂的，台股日線用不上。'],
-    ['央行放水的時候，債券會跌', '央行買債券，通常會先把債券價格推高、殖利率壓低。後來通膨起來、市場擔心升息，債券才會跌。'],
+    ['央行放水的時候，債券會跌', '要看時間點。美國五次宣布買債前的一個月，中長期公債 ETF 有四次先漲（最多 5.5%）；宣布後的半年，反而有四次小跌（1.6% 到 6.2%）。好消息常常在宣布之前就漲完了。'],
     ['通膨失控，黃金一定大漲', '2022 年美國通膨是四十年來最高，金價全年幾乎沒動，因為那一年升息升得更快。'],
   ];
 };
@@ -32,7 +32,7 @@ export default async function (box) {
   <div class="chips" id="sk" style="margin-top:12px" role="group" aria-label="看哪一種">${[['', '全部'], ['bad', WORD.bad], ['good', '說對了'], ['none', WORD.none]].map(([k, t]) => `<button data-k="${k}" aria-pressed="${!k}">${t}</button>`).join('')}</div><div id="so" class="shapes" style="margin-top:12px"></div>
   <small>「出現後」是隔天開盤買、10 天後的結果；「平常」是同一天所有股票的平均。期間 ${esc(L.from)} 到 ${esc(L.asOf)}，每天成交 3,000 萬元以上才算。</small>
   <h2>筆記裡常寫錯，或說得太滿的地方</h2>${WRONG(L, by).map(([q, a]) => `<details class="card" style="margin-top:10px"><summary>「${esc(q)}」</summary><p style="margin-top:8px">${a}</p></details>`).join('')}
-  <h2>看到一個新方法，先問這四件事</h2><div class="card"><ol class="steps" style="margin-top:0"><li><b>買和賣的條件，寫得出來嗎？</b>寫不出來，就沒辦法檢查，事後怎麼說都對。</li><li><b>輸的那幾次有沒有算進去？</b>只放賺錢的截圖，看不出這個方法好不好。</li><li><b>有沒有扣手續費和稅？</b>台股買賣一次大約 0.6%，常常進出的方法多半輸在這裡。</li><li><b>有沒有和隨便買比？</b>大多頭的時候，隨便買也會賺，那不是方法厲害。</li></ol><p style="margin-top:12px"><a class="btn" href="#learn">看全部 ${L.rules.length} 種策略的成績</a> <a class="btn" href="#quiz">用過去的 K 線自己試</a></p></div>`;
+  <h2>看到一個新方法，先問這四件事</h2><div class="card"><ol class="steps" style="margin-top:0"><li><b>買和賣的條件，寫得出來嗎？</b>寫不出來，就沒辦法檢查，事後怎麼說都對。</li><li><b>輸的那幾次有沒有算進去？</b>只放賺錢的截圖，看不出這個方法好不好。</li><li><b>有沒有扣手續費和稅？</b>台股買賣一次大約 0.6%，常常進出的方法多半輸在這裡。</li><li><b>有沒有和隨便買比？</b>大多頭的時候，隨便買也會賺，那不是方法厲害。</li></ol><p class="row" style="margin-top:12px;gap:8px"><a class="btn" href="#learn">看全部 ${L.rules.length} 種策略的成績</a><a class="btn" href="#quiz">用過去的 K 線自己試</a></p></div>`;
   const draw = () => {
     const v = SAYINGS.filter(p => by[p.id] && (!st.k || by[p.id].grade === st.k)); $('#so', box).innerHTML = v.map(p => {
       const r = by[p.id], [u, u0, a, a0] = r.d10, now = r.now.filter(id => names[id]);

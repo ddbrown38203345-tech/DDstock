@@ -1,10 +1,11 @@
 // 個股頁：分成幾個分頁，一次只看一件事。總覽只回答「現在能不能買、跌到哪裡要走」
-import { $, $$, esc, load, loadK, all, n, px, pc, delta, store, settings, act, copy, toast, cls, md, go, lists, alarms, trail, chipLive, finLive, press, refit, twDay, onDay, ACT, PACK } from '../util.js';
+import { $, $$, esc, load, loadK, know, all, n, px, pc, delta, store, settings, act, copy, toast, cls, md, go, lists, alarms, trail, chipLive, finLive, press, refit, twDay, onDay, ACT, PACK } from '../util.js';
 import { bars, mini } from '../charts.js';
 import { probs, oneMonth, warnBox, rowsTable, easyNote, tabBar, panel, tabs, tm, say, how } from './parts.js';
 import { BROAD, CHIP, ETF_NAME, chipTable, isCyclic, riskParts } from '../core/stock.js';
 import { GROUPS, AVOID } from '../core/etf.js';
 import { peers } from '../core/vs.js';
+import { same } from '../core/co.js';
 import { peak, value, TYPES } from '../core/ledger.js';
 import { stance } from '../core/health.js';
 import { adjust, epsNow, moves } from '../core/kbars.js';
@@ -14,6 +15,7 @@ import { record, planForm, noteForm, bellForm } from './forms.js';
 import { stockField, bindStock, seen } from '../lookup.js';
 import { askBox } from '../ai.js';
 import { stockNews } from './news.js';
+import { profile, card, kinTable } from './co.js';
 
 const ymOf = v => v ? `${String(v).slice(0, -2)} 年 ${+String(v).slice(-2)} 月` : '', yi = (v, d = 1) => v == null ? '無資料' : `${n(v / 1e8, d)} 億`, pct1 = (v, d = 1) => v == null ? '無資料' : `${n(v, d)}%`;
 const prompt = (s, m) => { const f = s.fund, a = s.a; return `台股 ${s.name}（${s.id}）是做什麼的？請包括公司的業務、近幾年的營收與獲利狀況、未來的發展，以及公司最大的護城河是什麼。
@@ -81,7 +83,7 @@ export default async function (box, id, sub) {
     const floor = all > sum + 1 ? ['lev', 'inv'].includes(s.kind) ? '槓桿和反向 ETF 一律當成高風險。' : all === 40 ? '這檔成交太少，急著賣時可能賣不掉，至少算 40 分。' : '再穩的股票也不是零風險，最低 5 分。' : '';
     return `<section class="card">${say(`風險${esc(a.riskLabel)}：${n(all)} 分`, { 低: 'good', 高: 'serious' }[a.riskLabel] || '')}<p class="mute">滿分 100，越高越危險。65 分以上算高，40 分以上算中。${floor}</p><div class="blocks w" style="margin-top:12px">${L.map(([t, v, d]) => `<div><span>${t}</span><div class="bar"><i style="width:${Math.min(100, v * 2)}%"></i></div><b class="num" style="text-align:right">${v}</b><small>${d}</small></div>`).join('')}</div>${how('三項相加就是風險分數。平常震多大：一年波動 15% 算 0 分，70% 算 45 分。跌過多深：跌掉一半以上算滿 30 分。漲得太急：高出季線 40% 以上算滿 25 分。')}${usd || s.warn.length ? '' : '<p class="mute" style="margin-top:8px">交易所目前沒有把這檔列入注意或處置。</p>'}</section>`;
   };
-  const fund = () => `<section class="card">${q ? `${say(q.pass ? '兩大條件都通過' : q.failed ? `沒有通過：${esc(q.why)}` : '財報資料不齊，先當作沒通過', q.pass ? 'good' : 'serious')}<ul class="checks">${q.list.map(c => `<li><span class="${c.ok ? 'good' : c.ok == null ? 'mute' : 'serious'}" aria-hidden="true">${c.ok ? '✓' : c.ok == null ? '?' : '✕'}</span><span>${esc(c.name)}</span><span>${esc(c.detail)}</span></li>`).join('')}</ul>${isCyclic({ themes: s.themes.map(t => t.id), industry: s.industry, pe: f.pe, revYoY: f.revCumYoY }) ? '<p class="serious" style="margin-top:10px">留意景氣循環：這類股票獲利到頂時本益比反而最低，看起來便宜常是陷阱。</p>' : ''}` : '<p class="mute">掛牌時間太短，還不能檢查兩大條件。</p>'}</section>
+  const fund = () => `<section class="card">${q ? `${say(q.pass ? '兩大條件都通過' : q.failed ? `沒有通過：${esc(q.why)}` : '財報資料不齊，先當作沒通過', q.pass ? 'good' : 'serious')}<ul class="checks">${q.list.map(c => `<li><span class="${c.ok ? 'good' : c.ok == null ? 'mute' : 'serious'}" aria-hidden="true">${c.ok ? '✓' : c.ok == null ? '?' : '✕'}</span><span>${esc(c.name)}</span><span>${esc(c.detail)}</span></li>`).join('')}</ul><p class="serious" id="cy" style="margin-top:10px" ${isCyclic({ themes: s.themes.map(t => t.id), industry: s.industry, pe: f.pe, revYoY: f.revCumYoY }) ? '' : 'hidden'}>留意景氣循環：這類股票獲利到頂時本益比反而最低，看起來便宜常是陷阱。</p>` : '<p class="mute">掛牌時間太短，還不能檢查兩大條件。</p>'}</section>
     <h2>營收與獲利走勢</h2><div class="card" id="fd"></div>
     <div class="pro"><h2>其他數字</h2><div class="card">${rowsTable([['殖利率', f.yield == null ? '—' : n(f.yield, 2) + '%'], ['股價淨值比', n(f.pb, 2)], ['市值', cap], [`${f.ym ? ymOf(f.ym) : '單月'}營收`, f.rev == null ? '—' : `${n(f.rev / 1e8, 1)} 億<br><small>比去年同月 ${pc(f.revYoY)}</small>`], [`${f.epsYear ? `${f.epsYear} 年前 ${f.epsQ} 季` : '累計'}稅後淨利`, f.netIncome == null ? '—' : n(f.netIncome / 1e8, 1) + ' 億'], ['毛利率／營益率', f.gm == null ? '—' : `${n(f.gm, 1)}%／${n(f.om, 1)}%`], ['股東權益報酬率（推算）', f.roe == null ? '—' : n(f.roe, 1) + '%'], ['負債比', f.debt == null ? '—' : n(f.debt) + '%'], ['流動比', f.cur == null ? '—' : n(f.cur) + '%']])}</div></div>
     ${s.div?.length ? '<h2>歷年配息</h2><div class="card" id="dv"></div>' : ''}${s.exdiv.length ? `<h2>即將除權息</h2><div class="card">${rowsTable(s.exdiv.map(e => [e.date, [e.cash ? `現金 ${+e.cash.toFixed(4)} 元` : '', e.stock ? `配股 ${n((e.stock > 5 ? e.stock / 1000 : e.stock) * 10, 2)} 元` : '', e.sub ? `現金增資，每股 ${e.price ? n(e.price, 2) + ' 元' : '價格未公告'}` : ''].filter(Boolean).join('、')]))}</div>` : ''}
@@ -90,12 +92,12 @@ export default async function (box, id, sub) {
   <div class="row between title"><div><h1>${esc(s.name)} <small>${esc(code)}</small></h1><small>${esc([...new Set([s.market, s.industry, ...s.themes.map(t => t.name)])].filter(Boolean).join('・'))}</small></div><div style="text-align:right"><span class="price num ${cls(chg)}">${dp(close)}</span><br>${delta(chg)} <small>${md(s.asOf)} 收盤</small></div></div>
   <div class="row acts"><button id="wl"></button><button id="rec">記一筆</button><button id="bell">提醒</button>${nav ? `<span class="seg"><button data-n="-1" aria-label="上一檔">‹</button><button data-n="1" aria-label="下一檔">›</button></span>` : ''}</div>
   ${tabBar(items, start, `${esc(s.name)}的分頁`)}
-  ${P('top', `${usd ? '' : '<section id="lv" class="card" style="margin-bottom:12px" hidden></section>'}${warnBox(hard)}<div class="grid ov"><div class="stack"><div id="vd"></div>${facets.length ? `<div class="fcs">${facets.join('')}</div>` : ''}<div id="pv"></div>${etf ? '<section id="ef" class="card" hidden></section>' : ''}</div>
+  ${P('top', `${usd ? '' : '<section id="lv" class="card" style="margin-bottom:12px" hidden></section>'}${warnBox(hard)}<div class="grid ov"><div class="stack"><div id="vd"></div><div id="kn0"></div>${facets.length ? `<div class="fcs">${facets.join('')}</div>` : ''}<div id="pv"></div>${etf ? '<section id="ef" class="card" hidden></section>' : ''}</div>
     <div class="stack"><section class="card"><div class="row between"><h3>近四個月</h3><button type="button" class="text" data-to="k">看大張 K 線</button></div><button type="button" class="mk" data-to="k" id="mk"></button><p class="legend"><span><i style="background:var(--m20)"></i>月線</span><span><i style="background:var(--m60)"></i>季線</span>${L ? '<span><i style="background:var(--crit)"></i>停損</span>' : ''}</p></section>
     ${one ? `<section class="card"><p>${one.c === 'serious' ? '<b class="serious">' : '<b>'}${one.text}。</b></p><p><button type="button" class="text" style="margin-left:-8px" data-to="risk">看 1 天到 1 年的機率</button></p></section>` : ''}
     ${evs ? `<section class="card"><h3>接下來的日子</h3><ul class="evs">${evs}</ul></section>` : ''}${soft.length ? `<section class="card"><h3>要留意</h3>${warnBox(soft)}</section>` : ''}</div></div>
     <section class="pro"><h2>${onDay(last[0])}的報價</h2><dl class="quote card">${quote.map(([k, v]) => `<div><dt>${tm(k)}</dt><dd class="num">${v}</dd></div>`).join('')}</dl></section>
-    ${!s.eg && (s.desc || s.themes.length) ? `<h2>${etf ? '這是什麼' : '這家公司在做什麼'}</h2>${s.desc ? `<p>${esc(s.desc)}</p>` : ''}${s.themes.length ? `<div class="links" style="margin-top:10px">${s.themes.map(t => `<a href="#t-${esc(t.id)}"><b>${esc(t.name)}</b><small>${esc(t.note)}</small></a>`).join('')}</div>` : ''}` : ''}
+    <div id="co">${!s.eg && (s.desc || s.themes.length) ? `<h2>${etf ? '這是什麼' : '這家公司在做什麼'}</h2>${s.desc ? `<p>${esc(s.desc)}</p>` : ''}${s.themes.length ? `<div class="links" style="margin-top:10px">${s.themes.map(t => `<a href="#t-${esc(t.id)}"><b>${esc(t.name)}</b><small>${esc(t.note)}</small></a>`).join('')}</div>` : ''}` : ''}</div>
     <p class="row" style="margin-top:16px;gap:8px">${full ? '<button type="button" id="cmp">和同類股票比較</button>' : ''}${(usd ? [['Yahoo Finance', `https://finance.yahoo.com/quote/${encodeURIComponent(code)}`]] : [['盤中即時價（證交所）', `https://mis.twse.com.tw/stock/fibest.jsp?stock=${code}`], ['Yahoo 股市', `https://tw.stock.yahoo.com/quote/${code}`]]).map(([t, h]) => `<a class="btn" href="${esc(h)}" target="_blank" rel="noopener">${t}</a>`).join('')}</p>${easyNote('報價和細節數字')}`)}
   ${P('k', '<div class="card kcard" id="k"><p class="loading">載入 K 線中…</p></div><p class="mute" id="kn" style="margin-top:6px"></p><h2>K 線策略訊號</h2><div class="card" id="sg"></div>' + easyNote('其他副圖、5 日線、畫線工具，和每種策略在這檔的成績'))}
   ${chipOK ? P('chip', '<div id="cp0"></div>') : ''}
@@ -122,6 +124,18 @@ export default async function (box, id, sub) {
     pv.innerHTML = bad ? `<details class="fold"${innerWidth > 760 ? ' open' : ''}><summary>${fail ? '通過兩大條件之後再看的價位' : a.act === 'hot' ? '拉回之後再看的價位' : '轉強之後再看的價位'}</summary><section class="card">${rows}<p style="margin-top:12px"><button type="button" id="calc">算股數</button> <small>${fail ? '還沒通過兩大條件' : `現在是「${ACT[a.act]}」`}，先不要買</small></p></section></details>` : `<section class="card"><h3>要買的話，先看這幾個價位</h3>${rows}<p style="margin-top:12px"><button type="button" id="calc"${a.act === 'buy' ? ' class="main"' : ''}>算我該買幾股</button></p></section>`;
   }
 
+  // ── 公司簡介：不會每天變的靜態檔，讀到了才換上去 ──
+  let tags = null;
+  async function drawCo() {
+    const [o, T, by] = await Promise.all([profile(code, usd), know('tags').catch(() => null), all().catch(() => ({}))]); if (gone) return; tags = T; drawKin(by); const el = $('#co', box), th = $('.links', el)?.outerHTML || ''; if (!o || !el) return; const like = (o.like || []).filter(x => by[x]); if (like.length) $('#cmp', box)?.remove(); // 下面有同行的表格和比較按鈕，不重複
+    el.innerHTML = `<h2>這家公司在做什麼</h2>${card(o, T)}${th ? `<h2>屬於哪些族群</h2>${th}` : ''}${kinTable(like, by, code)}`; const cy = $('#cy', box); if (cy && o.cyc === '循環') { cy.hidden = false; if (o.why) cy.textContent = `留意景氣循環：${o.why.replace(/。$/, '')}。這類股票獲利到頂時本益比反而最低，看起來便宜常是陷阱。`; }
+  }
+  // 還沒買這一檔，但手上已經有做同一種生意的：先說清楚，買了等於同一個賭注加大
+  async function drawKin(by) {
+    const el = $('#kn0', box); if (!el || !tags || usd || etf) return; by ??= await all().catch(() => ({})); const k = own() ? null : same(code, mine.calc().hold.map(h => ({ id: h.id, name: '' })), tags)[0];
+    el.innerHTML = k ? `<div class="alert serious" style="margin-top:12px"><b class="serious">先想一下</b><span><b>你已經有${k.ids.slice(0, 3).map(x => esc(by[x]?.name || x)).join('、')}${k.ids.length > 3 ? `等 ${k.ids.length} 檔` : ''}，也是做「${esc(k.name)}」的。</b>　同一種生意會一起跌，再買這檔不會分散風險，只會把同一個賭注加大。</span></div>` : '';
+  }
+
   // ── ETF：追蹤什麼、規模多大、和同類比 ──
   async function drawEtf() {
     const E = await load('etf').catch(() => null), r = E?.rows.find(x => x.id === code), el = $('#ef', box); if (gone || !r || !el) return; const g = E.groups.find(x => x.g === r.g), G = GROUPS[r.g], rank = r.hot ? E.rows.filter(x => x.hot > r.hot).length + 1 : 0, v = (x, d = 1) => x == null ? '—' : pc(x, d), y = r.r5 != null && g.r5 != null ? ['5', r.r5, g.r5] : r.r3 != null && g.r3 != null ? ['3', r.r3, g.r3] : r.r1 != null && g.r1 != null ? ['1', r.r1, g.r1] : null, gap = y ? y[1] - y[2] : 0;
@@ -133,7 +147,7 @@ export default async function (box, id, sub) {
   // ── K 線：打開分頁才載入 ──
   const refMap = ix ? new Map(ix.bars.map(b => [b[0], b[4]])) : null; let carry = null, chart = null; const ref = refMap ? K.bars.map(b => carry = refMap.get(b[0]) ?? carry) : null;
   const marks = () => { const p = mine.memo(code), h = own(); return [...(L && !p.stop ? [{ p: L.stop, color: '--crit', title: '建議停損' }] : []), ...(h ? [{ p: h.cost, color: '--c0', title: '成本' }] : []), ...(p.stop ? [{ p: p.stop, color: '--crit', title: '我的停損' }] : []), ...(p.target ? [{ p: p.target, color: '--good', title: '我的目標' }] : []), ...alarms.all().filter(x => x.id === code && ['up', 'dn'].includes(x.op)).map(x => ({ p: x.p, color: '--warn', title: '提醒' }))]; };
-  const refresh = () => { drawTop(); drawMy(); chart?.update({ lines: marks() }); }, addAlarm = p => { if (!(p > 0)) return toast('請填大於 0 的數字'); const x = { id: code, op: p >= close ? 'up' : 'dn', p, at: s.asOf }; toast(alarms.add(x) ? `已加入提醒：${s.name}${alarms.say(x)}` : '瀏覽器不允許儲存'); refresh(); };
+  const refresh = () => { drawTop(); drawKin(); drawMy(); chart?.update({ lines: marks() }); }, addAlarm = p => { if (!(p > 0)) return toast('請填大於 0 的數字'); const x = { id: code, op: p >= close ? 'up' : 'dn', p, at: s.asOf }; toast(alarms.add(x) ? `已加入提醒：${s.name}${alarms.say(x)}` : '瀏覽器不允許儲存'); refresh(); };
   const lag = d => { const k = d ? Math.round((Date.parse(s.asOf) - Date.parse(d)) / 864e5) : 0; return k > 10 ? `法人資料停在 ${d.replaceAll('-', '/')}，已經很久沒有更新，先不要參考。` : k > 0 ? `法人資料到 ${md(d)}，比股價慢 ${k} 天。` : ''; };
   const note = (t = '') => { $('#kn', box).innerHTML = `K 線從 ${K.bars[0][0].slice(0, 7).replace('-', '/')} 開始${usd ? '' : '，預設還原權息<span class="pro">，可以用圖上方的「還原權息」關掉</span>'}。${usd ? '' : s.off ? '股價和成交量都是官方逐日成交。' : '這檔的歷史還沒換成官方資料：近一年很接近，三年前的價格可能有誤差。'}${K.sp.length ? `${K.sp.at(-1)[0].replaceAll('-', '/')} ${K.sp.at(-1)[1] < 1 ? '分割' : '減資'}過，之前的價格已換算成現在的股數。` : ''}${esc(t)}`; };
   async function openK() {
@@ -182,7 +196,7 @@ export default async function (box, id, sub) {
   if (full) $('#cmp', box).onclick = async () => { const by = await all(), l = peers(by[code], Object.values(by)); location.hash = '#vs/' + [code, ...l].join(','); };
   $('#rec', box).onclick = act2.rec; $('#bell', box).onclick = act2.bell; $$('[data-n]', box).forEach(b => b.onclick = () => nav(+b.dataset.n));
   const open = { k: () => { note(chipOK ? lag(s.instDate) : ''); openK(); needChip(); }, chip: () => { drawChip(); needChip(); }, fund: openFund, news: () => { off = stockNews($('#nw', box), { code, co: s.news, hl: s.hl || [] }); }, my: drawMy }; let off = null;
-  drawTop(); if (etf) drawEtf(); mini($('#mk', box), adjust(K.bars, K.factor), { h: 190, count: 80, label: `${s.name}近四個月的 K 線，點一下看大張`, lines: L ? [{ p: mine.memo(code).stop || L.stop, text: `${mine.memo(code).stop ? '停損' : '建議停損'} ${dp(mine.memo(code).stop || L.stop)}` }] : [] });
+  drawTop(); drawCo().catch(() => { /* 讀不到就留著原本的一句話 */ }); if (etf) drawEtf(); mini($('#mk', box), adjust(K.bars, K.factor), { h: 190, count: 80, label: `${s.name}近四個月的 K 線，點一下看大張`, lines: L ? [{ p: mine.memo(code).stop || L.stop, text: `${mine.memo(code).stop ? '停損' : '建議停損'} ${dp(mine.memo(code).stop || L.stop)}` }] : [] });
   const show = tabs(box, start, (k, first) => { tab = k; if (first) open[k]?.(); history.replaceState(history.state, '', go(code) + (k === 'top' ? '' : '/' + k)); });
   box.addEventListener('click', e => {
     const b = e.target.closest('[data-to],[data-m],[data-ad],[data-k],#calc'); if (!b) return; const d = b.dataset;
