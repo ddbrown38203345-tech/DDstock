@@ -1,0 +1,39 @@
+# 有人（或 Codex）開 PR 時自動檢查：測試、語法、每一頁都打開看過。只用示意資料，不碰任何密鑰，也不會發布。不使用 AI
+name: 檢查修改
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['claude/**']
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true   # 又推了新的，舊的就不用檢查完
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm test
+      - run: npm run lint
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.63.0
+      - run: npx playwright install --with-deps chromium
+      - run: npm run demo
+      - run: npm run ui

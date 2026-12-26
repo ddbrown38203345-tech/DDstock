@@ -18,6 +18,14 @@ test('歷史文件最上面的版本，就是現在的版本', () => { const s =
 test('網頁上的「更新紀錄」和歷史文件是同一批版本，最上面是現在這一版', () => { const V = JSON.parse(text('web/know/ver.json')).rows, t = [...text(LOG).split('## 二、')[0].matchAll(/^\| (\d+\.\d+\.\d+) \|/gm)].map(m => m[1]); assert.deepEqual(V.map(r => r.v), t); assert.equal(V[0].v, pkg.version); for (const r of V) assert.ok(r.add.length + r.fix.length, `${r.v} 沒有寫改了什麼`); });
 test('開新對話會先讀的檔案，帶得到交接文件和歷史文件', () => { const c = text('CLAUDE.md'); for (const f of [HAND, LOG]) assert.ok(c.includes(`](${f})`), f); assert.match(text('AGENTS.md'), /\]\(CLAUDE\.md\)/); assert.ok(text('README.md').includes(`](${HAND})`) && text('README.md').includes(`](${LOG})`), 'README 沒有連到兩份文件'); });
 
+// GPT（Codex）照這份做事：編號少一段說明，或規則檔沒有帶到，它就會自己猜
+test('GPT 的工作單：表格和說明對得上，規則檔帶得到，狀態只用固定的幾種', () => {
+  const s = text('GPT分工.md'), row = [...s.matchAll(/^\| (G\d+) \| ([^|]+) \| [一二三四五六] \| ([^|]+) \|$/gm)], head = [...s.matchAll(/^#### (G\d+) (.+)$/gm)]; assert.ok(row.length); assert.deepEqual(head.map(m => m[1]), row.map(m => m[1])); assert.equal(new Set(row.map(m => m[1])).size, row.length, '編號重複'); for (const [, id, , st] of row) assert.match(st, /^(還沒開始|合併了（\d+\.\d+\.\d+）|不做了)$/, id);
+  for (const [i, m] of head.entries()) { const b = s.slice(m.index, head[i + 1]?.index).split('\n---')[0]; assert.ok(b.includes('**完成的條件**'), `${m[1]} 沒有寫完成的條件`); } for (const f of ['AGENTS.md', 'CLAUDE.md', HAND]) assert.ok(text(f).includes('](GPT分工.md)'), `${f} 沒有連到工作單`); for (const f of ['web/know/ver.json', LOG, 'npm run ui']) assert.ok(text('AGENTS.md').includes(f), `AGENTS.md 要寫 ${f}`);
+});
+// 別人開的 PR 也會執行這個流程，不可以拿得到密鑰，也不可以寫入
+test('檢查 PR 的流程拿不到密鑰，也不能發布', () => { const y = text('.github/workflows/check.yml'); assert.doesNotMatch(y, /secrets\.|pull_request_target|: write|actions\/cache|deploy/); assert.match(y, /permissions:\n {2}contents: read\n/); for (const c of ['npm test', 'npm run lint', 'npm run ui']) assert.ok(y.includes(`- run: ${c}`), c); });
+
 test('README 寫的數量和程式一致', () => {
   const R = text('README.md'), num = '零一二三四五六七八九十'; for (const [re, n] of [[/(\d+) 個族群的輪動/, THEMES.length], [/等 (\d+) 個指數/, INDEX.length], [/(\d+) 組現成組合/, SETS.length], [/(\d+) 種條件/, Object.values(FIELDS).flat().length], [/(\d+) 種副圖/, PANELS.length], [/(\d+) 種常見 K 線策略/, RULES.length], [/(\d+) 種策略用歷史/, RULES.length], [/(\d+) 種 K 線型態/, PATTERNS.length], [/(.)種提醒/, Object.keys(OPS).length]]) { const m = re.exec(R)?.[1]; assert.ok(m, `README 找不到「${re.source}」`); assert.equal(num.indexOf(m) > 0 ? num.indexOf(m) : +m, n, `README 的「${re.source}」`); }
 });
