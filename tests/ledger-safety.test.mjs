@@ -168,3 +168,118 @@ test('另一頁賣出配到的股票後，復原整批股利不能讓成交消�
   assert.equal(mine.calc().bad[0].have, 11);
   store.del('tx'); store.del('memo');
 });
+
+async function localLedger(t) {
+  await import('./dom.mjs');
+  const { mine } = await import('../web/book.js'), { store } = await import('../web/util.js');
+  const original = store.raw, clear = () => { for (const k of store.keys()) store.del(k); };
+  clear();
+  t.after(() => { store.raw = original; clear(); });
+  return { mine, store, original };
+}
+
+test('上限計入刪除記號，交易和分割、整批貼上和補股利都必須全部放得下', async t => {
+  const { mine, store } = await localLedger(t);
+  const { readBackup } = await import('../web/core/backup.js'), { encode } = await import('../web/core/merge.js');
+  const first = { ...buy, i: 'buy1', n: '', u: Date.now() };
+  const tx = [first, ...Array.from({ length: 4998 }, (_, i) => ({ ...first, i: 'gone' + i, x: 1 }))];
+  const sale = row('sell1', 3, 'sell', 10, 110), split = row('cut1', 1, 'split', 2, 0);
+  const pair = [row('div1', 2, 'div', 10, 2), row('stk1', 2, 'stk', 1, 0)];
+  store.raw('tx', tx); mine.setMemo(first.id, { stop: 90 });
+  const times = store.get('tm'), plan = mine.memo(first.id);
+  assert.match(mine.addIssue(2), /5000.*已刪除.*新增 2 筆/);
+  assert.equal(mine.addBatch(pair), null);
+  assert.equal(mine.add([first, first]), false);
+  assert.equal(mine.put(sale, [split]), false);
+  assert.deepEqual(mine.tx(), tx);
+  assert.deepEqual(store.get('tm'), times);
+  assert.deepEqual(mine.memo(first.id), plan);
+  assert.equal(mine.addIssue(1), '');
+  const added = mine.addBatch(pair.slice(0, 1));
+  assert.equal(mine.tx().length, 5000);
+  assert.equal(mine.undoBatch(added), '');
+  assert.equal(live(mine.tx()).length, 1);
+  assert.equal(mine.put(sale), false);
+  assert.equal(mine.put({ ...buy, i: 'buy2' }), false);
+  assert.equal(mine.put({ ...first, q: 20 }, [split]), false);
+  assert.equal(mine.tx()[0].q, 10);
+  assert.equal(mine.put({ ...first, q: 20 }), true);
+  const valid = readBackup(encode({ data: { tx: mine.tx() } }));
+  assert.equal(valid.ok, true);
+  assert.equal(valid.data.tx.length, 5000);
+  assert.equal(valid.data.tx[0].q, 20);
+  // 已超限的舊帳本也不能用截斷的方式修改。
+  store.raw('tx', [...mine.tx(), { ...first, i: 'extra' }]);
+  assert.equal(mine.put({ ...first, q: 30 }), true);
+  assert.equal(mine.tx().length, 5001);
+  assert.equal(mine.tx().at(-1).i, 'extra');
+  assert.equal(mine.add([first]), false);
+});
+
+test('同步重排交易欄位後仍可復原補記，內容變更時整批保留', async t => {
+  const { mine, store } = await localLedger(t);
+  const { syncOnce } = await import('../web/core/sync.js'), { encode } = await import('../web/core/merge.js');
+  const first = { ...buy, i: 'buy1', n: '', u: 1 }, other = { ...first, i: 'buy2', id: '2317' };
+  store.raw('tx', [first]); store.raw('sync', { uid: 'test', at: 1, base: {} });
+  const pair = [row('div1', 2, 'div', 10, 2), row('stk1', 2, 'stk', 1, 0)];
+  const added = mine.addBatch(pair);
+  const text = encode({ data: { tx: [first, other] }, t: { tx: 1 } });
+  const P = { read: async () => ({ text, rev: '1' }), write: async () => {} };
+  const result = await syncOnce({ store, P, uid: 'test' });
+  assert.equal(result.state, 'ok');
+  assert.deepEqual(mine.tx().find(r => r.i === added[0].i), added[0]);
+  assert.equal(mine.undoBatch(added), '');
+  assert.deepEqual(live(mine.tx()), [first, other]);
+  const next = mine.addBatch(pair);
+  assert.equal(mine.put({ ...next[0], p: 3 }), true);
+  const before = mine.tx();
+  assert.match(mine.undoBatch(next), /已有變動/);
+  assert.deepEqual(mine.tx(), before);
+});
+
+test('舊持股轉入任一步無法儲存，保留原件和既有計畫，重試只轉入一次', async t => {
+  const { mine, store, original } = await localLedger(t);
+  const old = [{ id: '2330', shares: 10, cost: 100, stop: 90 }, { id: '2317', shares: 20, cost: 75 }];
+  for (const failed of ['tx', 'memo']) {
+    const memo = { 2330: { why: '保留', u: 1 } }, times = { memo: 1, set: 2 };
+    store.del('tx'); store.raw('pos', old); store.raw('memo', memo); store.raw('tm', times);
+    store.raw = function (k, v) { return k !== failed && original.call(this, k, v); };
+    assert.deepEqual(mine.tx(), []);
+    assert.match(mine.addIssue(0), /原始資料已保留/);
+    assert.equal(mine.put(buy), false);
+    assert.equal(mine.add([buy]), false);
+    assert.deepEqual(store.get('pos'), old);
+    assert.deepEqual(store.get('memo'), memo);
+    assert.deepEqual(store.get('tm'), times);
+    assert.equal(store.get('tx', null), null);
+    store.raw = original;
+    const tx = mine.tx();
+    assert.deepEqual(tx.map(r => [r.id, r.q, r.p]), [['2330', 10, 100], ['2317', 20, 75]]);
+    assert.equal(mine.memo('2330').stop, 90);
+    assert.equal(mine.memo('2330').why, '保留');
+    assert.equal(store.get('pos', null), null);
+    assert.deepEqual(mine.tx(), tx);
+  }
+});
+
+test('最近刪除只復原畫面上的版本，不能把另一頁已改過再刪的交易帶回來', async t => {
+  const { mine, store, original } = await localLedger(t);
+  const sale = { ...row('sell1', 3, 'sell', 4, 110), n: '', x: 1, u: 1 };
+  store.raw('tx', [buy, sale]);
+  const shown = mine.tx()[1];
+  assert.equal(mine.back(shown.i, shown), true);
+  assert.equal(mine.back(shown.i, shown), false);
+  assert.equal(mine.put({ ...mine.tx()[1], q: 8 }), true);
+  assert.equal(mine.drop(sale.i), true);
+  const latest = mine.tx()[1];
+  assert.equal(mine.back(shown.i, shown), false);
+  assert.equal(mine.back(shown.i, { ...latest, u: latest.u - 1 }), false);
+  assert.deepEqual(mine.tx()[1], latest);
+  assert.equal(mine.calc().hold[0].shares, 10);
+  store.raw = function (k, v) { return k !== 'tx' && original.call(this, k, v); };
+  assert.equal(mine.back(latest.i, latest), false);
+  assert.deepEqual(mine.tx()[1], latest);
+  store.raw = original;
+  assert.equal(mine.back(latest.i, Object.fromEntries(Object.entries(latest).reverse())), true);
+  assert.equal(mine.calc().hold[0].shares, 2);
+});

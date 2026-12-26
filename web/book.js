@@ -6,18 +6,42 @@ import { RULES } from './core/health.js';
 import { qualify, rowFund, rowCyclic } from './core/stock.js';
 
 const put = (key, list, item) => { const i = list.findIndex(x => x.i === item.i); if (i < 0) list.push(item); else list[i] = item; return store.set(key, list); };
+// 交易欄位都是純量。同步會重排欄位，要逐欄比對內容、修改時間與刪除記號。
+export const sameTx = (a, b) => !!a && !!b && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => Object.hasOwn(b, k) && a[k] === b[k]);
+// 與備份、同步的上限一致。已刪除的交易仍要占一筆，才能讓其他裝置也刪除。
+const MAX_TX = 5000;
+const pending = '舊版持股與停損尚未轉入帳本，原始資料已保留。請確認儲存空間及筆數後重新整理。';
 // 舊版只記股數與成本，第一次用到時轉成「期初」買進紀錄
 function migrate() {
-  const old = store.get('pos', null); if (!Array.isArray(old)) return; const have = store.get('tx', []), now = Date.now();
-  if (old.length && !have.length) { store.set('tx', old.map((p, k) => ({ i: newId(now + k), t: 'buy', id: p.id, d: new Date(now + 288e5).toISOString().slice(0, 10), q: p.shares, p: p.cost, fee: 0, tax: 0, n: '從舊版轉入，日期請自行修正', u: now }))); const m = store.get('memo', {}); for (const p of old) if (p.stop > 0) m[p.id] = { ...m[p.id], stop: p.stop, u: now }; store.set('memo', m); }
+  const old = store.get('pos', null);
+  if (!Array.isArray(old) || !old.length || old.length > MAX_TX || store.get('tx', []).length) return;
+  const now = Date.now(), d = new Date(now + 288e5).toISOString().slice(0, 10);
+  const tx = old.map((p, k) => ({ i: newId(now + k), t: 'buy', id: p.id, d, q: p.shares, p: p.cost, fee: 0, tax: 0, n: '從舊版轉入，日期請自行修正', u: now }));
+  const before = store.get('memo', null), times = store.get('tm', null), plans = { ...before }, stops = old.filter(p => p.stop > 0);
+  for (const p of stops) plans[p.id] = { ...plans[p.id], stop: p.stop, u: now };
+  // 先存停損，最後才寫交易。任一步失敗都保留 pos，下一次仍可重試。
+  if (stops.length && (Object.keys(plans).length > 1000 || !store.set('memo', plans))) return;
+  if (!store.set('tx', tx)) {
+    if (stops.length) {
+      const restore = (k, v) => v == null ? store.del(k) : store.raw(k, v);
+      restore('memo', before); restore('tm', times);
+    }
+    return;
+  }
   store.del('pos');
 }
 export const mine = {
   tx() { migrate(); return store.get('tx', []); },
+  // 轉入尚未成功時，不能先寫入其他新交易，否則下次會誤認已轉入。
+  addIssue(count, tx = store.get('tx', [])) {
+    const old = !tx.length && store.get('pos', null);
+    if (Array.isArray(old) && old.length) return pending;
+    return count > 0 && tx.length + count > MAX_TX ? `交易紀錄最多 ${MAX_TX} 筆，含已刪除的紀錄。這次要新增 ${count} 筆，超過上限，沒有寫入。原有紀錄仍可修改。` : '';
+  },
   // 交易和自動補記的分割一次寫入。儲存失敗時也不更動原來的計畫。
   put(t, extra = []) {
     const tx = this.tx(), was = t.i && tx.find(x => x.i === t.i), now = Date.now();
-    if (was?.x) return false; // 已刪的交易只能從「最近刪除」明確復原
+    if (was?.x || this.addIssue(extra.length + (was ? 0 : 1), tx)) return false;
     for (const x of extra) tx.push({ fee: 0, tax: 0, ...x, i: newId(now), u: now });
     if (!put('tx', tx, { ...t, i: t.i || newId(), u: now })) return false;
     mine.settle(t.id); if (was && was.id !== t.id) mine.settle(was.id);
@@ -26,14 +50,16 @@ export const mine = {
   add(list) { return !!this.addBatch(list); },
   // 傳回這次實際寫入的紀錄。復原時不能把另一頁稍後新增的交易當成同一批。
   addBatch(list) {
+    const tx = this.tx();
+    if (this.addIssue(list.length, tx)) return null;
     const now = Date.now(), added = list.map((t, k) => ({ fee: 0, tax: 0, n: '', ...t, i: newId(now + k), u: now }));
-    if (!store.set('tx', [...this.tx(), ...added])) return null;
+    if (!store.set('tx', [...tx, ...added])) return null;
     for (const id of new Set(added.map(t => t.id))) mine.settle(id);
     return added;
   },
   undoBatch(added) {
     const tx = this.tx(), by = new Map(added.map(t => [t.i, t])), found = tx.filter(t => by.has(t.i));
-    if (found.length !== added.length || found.some(t => JSON.stringify(t) !== JSON.stringify(by.get(t.i)))) return '這批補記已有變動，請到交易紀錄確認';
+    if (found.length !== added.length || found.some(t => !sameTx(t, by.get(t.i)))) return '這批補記已有變動，請到交易紀錄確認';
     const now = Date.now(), next = tx.map(t => by.has(t.i) ? { ...t, x: 1, u: now } : t);
     if (added.some(t => t.t !== 'div') && oversoldAfter(tx, next)) return '復原會讓賣出股數超過當時持股，整批未復原。請到交易紀錄確認';
     if (!store.set('tx', next)) return '瀏覽器不允許儲存，沒有復原';
@@ -41,7 +67,13 @@ export const mine = {
     return '';
   },
   drop(i) { const t = this.tx().find(x => x.i === i), ok = !!t && put('tx', this.tx(), { ...t, x: 1, u: Date.now() }); if (ok) mine.settle(t.id); return ok; },
-  back(i) { const { x: _, ...t } = this.tx().find(x => x.i === i) || {}; const ok = !!t.i && put('tx', this.tx(), { ...t, u: Date.now() }); if (ok) mine.settle(t.id); return ok; },
+  back(i, expected) {
+    const tx = this.tx(), current = tx.find(t => t.i === i);
+    if (!current?.x || expected && !sameTx(current, expected)) return false;
+    const { x: _, ...t } = current;
+    if (!put('tx', tx, { ...t, u: Date.now() })) return false;
+    mine.settle(t.id); return true;
+  },
   fees: () => ({ ...FEES, ...store.get('fee', {}) }), feeOf: t => feeOf(t, mine.fees()),
   memo: id => store.get('memo', {})[id] || {}, setMemo(id, o) { const m = store.get('memo', {}); m[id] = { ...m[id], ...o, u: Date.now() }; return store.set('memo', m); },
   // 賣光之後把計畫收進 old，重新買進時會再問一次；那筆賣出刪掉或改成沒賣光，就放回來

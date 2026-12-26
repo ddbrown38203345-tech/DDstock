@@ -24,13 +24,15 @@ export default async function (box) {
     const F = await finderOf(), T = twDay(), find = t => { const x = F.pick(t); return x && ['tw', 'us'].includes(x.kind) ? by[x.id] : null; }, read = d => parsePaste($('#pp', d).value, find);
     const d = modal('一次貼上多檔', `<p class="mute" style="margin-top:8px">每行一檔：代號（或名稱）、股數、平均成本，用空白或逗號隔開。股數可以寫「3張」。</p><textarea id="pp" rows="7" placeholder="2330 1000 1850&#10;0050 3張 95.5" style="margin-top:10px" aria-label="持股清單"></textarea><label for="pd" style="margin-top:10px">大約什麼時候買的（不確定就留今天，之後可以改）<input id="pd" type="date" value="${T}" max="${T}"></label><div id="pr" aria-live="polite"></div><p style="margin-top:12px"><button class="main">加入持股</button></p>`, d => {
       const r = read(d), day = $('#pd', d).value || T; if (!r.ok.length) return '沒有看懂的持股'; if (day > T) return '日期不能是未來';
-      if (!mine.add(r.ok.map(x => ({ t: 'buy', id: x.id, d: day, q: x.q, p: x.p, n: '期初持股' })))) return '瀏覽器不允許儲存'; toast(`已加入 ${r.ok.length} 檔`); draw();
+      if (!mine.add(r.ok.map(x => ({ t: 'buy', id: x.id, d: day, q: x.q, p: x.p, n: '期初持股' })))) return mine.addIssue(r.ok.length) || '瀏覽器不允許儲存'; toast(`已加入 ${r.ok.length} 檔`); draw();
     });
     $('#pp', d).oninput = () => { const r = read(d); $('#pr', d).innerHTML = `<p style="margin-top:8px">看懂 ${r.ok.length} 檔${r.ok.length ? `：${r.ok.slice(0, 6).map(x => `${esc(x.name)} ${n(x.q)} 股，成本 ${px(x.p)}`).join('、')}${r.ok.length > 6 ? '…' : ''}` : ''}</p>${r.bad.map(([s, w]) => `<p class="serious">${esc(s.slice(0, 40))}：${w}</p>`).join('')}`; };
   }
 
   async function draw() {
     const { H, C, B, avg, hurt } = await checkup(by, { themes: tt.themes, light: m.light }); if (dead) return; const out = $('#out', box), R = H.rows, rules = mine.rules(), cap = mine.cap(), L = m.light, year = twDay().slice(0, 4), fx = id => /^\d/.test(id) ? 1 : H.fx, real = H.closed.filter(c => c.d.startsWith(year)).reduce((s, c) => s + c.pnl * fx(c.id), 0), div = H.divs.filter(c => c.d.startsWith(year)).reduce((s, c) => s + c.a * fx(c.id), 0);
+    const issue = mine.addIssue(0, H.tx);
+    if (issue) { out.innerHTML = '<p class="alert" role="alert">' + esc(issue) + '</p>'; return; }
     if (!R.length) { out.innerHTML = `<div class="card" style="margin-top:14px"><h3>把你現在的持股記進來，三件事會自動幫你看</h3><ol class="steps"><li><b>有沒有違反風控。</b>跌破停損、獲利吐回太多、同一族群買太多，都會提醒你。</li><li><b>大盤再跌時會賠多少。</b>先知道最壞的情況，才決定要不要減碼。</li><li><b>每一檔的計畫。</b>停損價、目標價、為什麼買，寫下來才不會臨時改變主意。</li></ol><p class="row"><button class="main" id="first">記下第一檔</button><a class="btn" href="#plan">先設定我的風控規則</a><a class="btn" href="#paper">先用假錢練習</a></p></div>${H.closed.length ? `<p style="margin-top:12px">今年已實現損益 ${sign(real)} 元。<a href="#log">看交易紀錄</a></p>` : ''}`; $('#first', out).onclick = () => record({}, draw); trail.set([]); return; }
     const wrong = C.list.filter(x => x.ok === false), fine = C.list.filter(x => x.ok), unknown = C.list.filter(x => x.ok === null);
     for (const r of R) { r.do = stance({ ...r, kind: by[r.id]?.lev ? 'lev' : etfKind(r.id), limit: rules.stop }); r.room = r.stop ? (1 - r.stop / r.price) * 100 : null; r.share = r.value / C.base * 100; }
