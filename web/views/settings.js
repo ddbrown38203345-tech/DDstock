@@ -45,9 +45,14 @@ export default function (box) {
   const check = () => {
     const input = $('#bk', box).value.trim(), r = readBackup(input), o = $('#ro', box); if (!r.ok) { o.innerHTML = `<p class="serious">${esc(r.reason)}</p>`; return; }
     o.innerHTML = `<p>備份日期 ${esc(r.at.replaceAll('-', '/'))}：自選 ${r.watch} 檔、買賣與股利紀錄 ${r.pos} 筆、筆記與策略 ${r.data.notes?.filter(x => !x.x).length || 0} 則、提醒 ${r.alarms} 個。還原會蓋掉現在的內容${account.kind === 'in' ? '，雲端比較新的紀錄會再合併回來' : ''}。</p><p style="margin-top:10px"><button class="main">確定還原</button></p>`;
-    const lists = () => JSON.stringify(['wl', 'wls', 'al'].map(k => store.get(k, null))), before = lists();
+    // 只比對這份備份會覆寫的資料。舊版自選會轉成群組，舊版持股也可能轉成交易和停損。
+    const keys = new Set(Object.keys(r.data));
+    if (r.data.wls) keys.add('wl');
+    if (r.data.tx) keys.add('pos');
+    if (r.data.pos?.length) { keys.add('tx'); if (r.data.pos.some(p => p.stop)) keys.add('memo'); }
+    const current = () => JSON.stringify(Array.from(keys, k => store.get(k, null))), before = current();
     $('button', o).onclick = () => {
-      if (input !== $('#bk', box).value.trim() || before !== lists()) { clearCheck(); return toast('備份或清單已有變動，請再檢查一次'); }
+      if (input !== $('#bk', box).value.trim() || before !== current()) { clearCheck(); return toast('備份或本機資料已有變動，請再檢查一次'); }
       for (const [k, v] of Object.entries(r.data)) if (!store.set(k, v)) return toast('瀏覽器不允許儲存，還原沒有完成');
       applySettings(); toast('已還原'); location.hash = '#watch';
     };

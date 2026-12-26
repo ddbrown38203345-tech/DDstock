@@ -9,7 +9,67 @@ const S = read('stocks'), ids = S.rows.map(r => r[S.cols.indexOf('id')]).filter(
 assert.equal(new Set(ids).size, 300);
 const single = { n: '觀察', ids: ['2330'] }, full = { n: '已滿', ids }, groups = (...g) => ({ cur: 0, g });
 const { open, visit, watch, stop } = await start();
+// 用真的下載鈕與交易表單。每次確認前，另一頁只改一項，不能被舊備份蓋過。
+async function restore(size) {
+  const price = S.rows.find(r => r[S.cols.indexOf('id')] === '2330')[S.cols.indexOf('c')];
+  const tx = [{ ...STATE.tx[0], i: 'buy1', q: 1, fee: 0, d: S.asOf, p: Math.round(price) }];
+  const state = { tx, al: STATE.al, set: { fm: false }, fee: { off: 1 }, notes: [], memo: {}, 'ink.2330': [], 'kc.day': {} };
+  const c = await open(layout(size), { state });
+  // 讓示意交易在任何測試日期都能編輯，避開表單的未來日期檢查。
+  await c.clock.setFixedTime(new Date(S.asOf + 'T15:00:00+08:00'));
+  c.setDefaultTimeout(20000);
+  const a = await c.newPage(), b = await c.newPage(), errors = [watch(a), watch(b)];
+  const get = k => a.evaluate(k => JSON.parse(localStorage.getItem('dd.' + k)), k);
+  const put = (k, v) => b.evaluate(([k, v]) => { localStorage['dd.' + k] = JSON.stringify(v); }, [k, v]);
+  assert.equal(await visit(a, 'set', 20000), false);
+  assert.equal(await visit(b, 'watch/al', 20000), false);
+  const [file] = await Promise.all([a.waitForEvent('download'), a.click('#dl')]), chunks = [];
+  for await (const chunk of await file.createReadStream()) chunks.push(chunk);
+  await a.click('summary:has-text("還原備份")');
+  const buffer = Buffer.concat(chunks);
+  await a.setInputFiles('#bf', { name: 'test.json', mimeType: 'application/json', buffer });
+  await a.waitForSelector('#ro button');
+  const blocked = async k => {
+    const value = await get(k);
+    await a.click('#ro button');
+    assert.deepEqual(await get(k), value, k + ' 必須保留另一頁的修改');
+    assert.deepEqual(await get('al'), STATE.al.slice(1), '不能還原其中一部分');
+    assert.equal(await a.locator('#ro button').count(), 0);
+    assert.match(await a.innerText('#toast'), /已有變動.*檢查/);
+  };
+  await b.click('#al li:has(a[href="#s-2330"]) [data-ad]'); await blocked('al');
+  await a.click('#rs');
+  assert.equal(await visit(b, 'log', 20000), false);
+  await b.click('[data-e="buy1"]');
+  await b.waitForFunction(() => typeof document.getElementById('ti')?.stock === 'function');
+  await b.fill('#tq', '12'); await b.click('dialog button.main');
+  await b.waitForSelector('#tq', { state: 'detached' });
+  assert.equal((await get('tx'))[0].q, 12); await blocked('tx');
+  await a.click('#rs'); await b.fill('#f-off', '0.6'); await b.click('#fee button.main');
+  assert.equal((await get('fee')).off, 0.6); await blocked('fee');
+  if (size === '390') {
+    const change = async (k, v) => { await a.click('#rs'); await put(k, v); await blocked(k); };
+    await change('notes', [{ i: 'note1', k: 'note', b: '測試', d: S.asOf }]);
+    await change('memo', { 2330: { stop: 10 } });
+    await change('set', { ...await get('set'), color: 'cb' });
+    await change('kc.day', { ma: true });
+    await change('ink.2330', [{ id: 'h1', t: 'h', a: { d: S.asOf, p: 100 } }]);
+    const old = data => a.fill('#bk', JSON.stringify({ app: 'ddstock', v: 1, data }));
+    await old({ wl: ['2330'] }); await change('wl', ['2603']);
+    await put('tx', []); await old({ pos: [{ id: '2330', shares: 1, cost: 50, stop: 40 }] });
+    await change('memo', { 2330: { stop: 20 } }); await change('tx', [{ ...tx[0], q: 12 }]);
+    await a.fill('#bk', buffer.toString());
+  }
+  // 已重新檢查後，只改畫面暫存或檔案裡沒有的資料，不會覆寫就不該擋。
+  await a.click('#rs'); await put('wide', 1); await put('cap', 5000);
+  await a.click('#ro button'); await a.waitForSelector('#gs');
+  assert.equal((await get('tx'))[0].q, 1); assert.deepEqual(await get('al'), STATE.al);
+  assert.equal(await get('cap'), 5000); assert.equal(await get('wide'), 1);
+  assert.deepEqual(errors, [[], []]); await c.close();
+  console.log('通過 ' + size + ' 的兩頁還原保護、無關變動和重新確認');
+}
 try {
+  for (const size of ['390', '360:xl:easy:light', '1280']) await restore(size);
   const c = await open(layout('390'), { h: 844, state: { wls: groups(single), al: STATE.al, hi: 1, cap: 5000, set: { fm: false } } });
   c.setDefaultTimeout(20000);
   const a = await c.newPage(), b = await c.newPage(), errors = [watch(a), watch(b)];
