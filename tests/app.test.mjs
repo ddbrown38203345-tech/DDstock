@@ -25,10 +25,10 @@ test('備份：壞掉或惡意的內容會被擋下或濾掉', () => {
 });
 
 // ── 上線前的檔案檢查 ──
-const ROOT = fileURLToPath(new URL('../web/', import.meta.url)), read = f => readFileSync(join(ROOT, f), 'utf8'), walk = d => readdirSync(join(ROOT, d), { withFileTypes: true }).flatMap(e => e.isDirectory() ? (/^data/.test(e.name) ? [] : walk(posix.join(d, e.name))) : posix.join(d, e.name)), files = walk('.'), code = files.filter(f => f.endsWith('.js'));
+const ROOT = fileURLToPath(new URL('../web/', import.meta.url)), read = f => readFileSync(join(ROOT, f), 'utf8'), walk = d => readdirSync(join(ROOT, d), { withFileTypes: true }).flatMap(e => e.isDirectory() ? (/^(data|know)/.test(e.name) ? [] : walk(posix.join(d, e.name))) : posix.join(d, e.name)), files = walk('.'), code = files.filter(f => f.endsWith('.js'));
 test('離線清單和實際檔案一致', () => { const s = JSON.parse(/SHELL = (\[[^\]]+\])/.exec(read('sw.js'))[1].replaceAll("'", '"')).filter(f => f !== './'); assert.deepEqual([...s].sort(), files.filter(f => f !== 'sw.js' && !f.endsWith('.txt')).sort()); });
 // 存在瀏覽器裡的東西：使用者自己的紀錄要進得了備份和同步；其餘是憑證或畫面停在哪，只留在這台。新增一種時，兩邊選一邊登記
-const STAY = { auth: '登入憑證', oauth: '登入到一半', cloud: '同步設定', nosync: '先不要同步', sync: '上次同步時的內容', tm: '每項的修改時間', pushed: '上次送出的推播設定', fg: '富果金鑰，不可以離開這台', seen: '最近看過', dca: '畫面', etf: '畫面', flow: '畫面', hv: '畫面', map: '畫面', news: '畫面', pick3: '畫面', rank: '畫面', vs: '畫面', vspan: '畫面', wcur: '畫面', wide: '畫面' };
+const STAY = { auth: '登入憑證', oauth: '登入到一半', cloud: '同步設定', nosync: '先不要同步', sync: '上次同步時的內容', tm: '每項的修改時間', pushed: '上次送出的推播設定', fg: '富果金鑰，不可以離開這台', seen: '最近看過', dca: '畫面', crash: '畫面', etf: '畫面', flow: '畫面', hv: '畫面', map: '畫面', news: '畫面', pick3: '畫面', rank: '畫面', vs: '畫面', vspan: '畫面', wcur: '畫面', wide: '畫面' };
 test('存在瀏覽器的每一種紀錄，進得了備份，不然就要寫明只留在這台', () => { const keys = new Set(code.flatMap(f => [...read(f).matchAll(/\b(?:store\.(?:set|raw)|put)\('(\w+)'/g)].map(m => m[1]))); assert.ok(keys.size > 25); for (const k of keys) assert.ok(canSave(k) !== Object.hasOwn(STAY, k), `${k}：到 core/backup.js 的 RULES 加格式檢查，或在這裡的 STAY 寫明只留在這台`); });
 test('版本號三個地方一致', () => { const v = JSON.parse(readFileSync(join(ROOT, '../package.json'), 'utf8')).version; assert.equal(/VERSION = '([\d.]+)'/.exec(read('util.js'))[1], v); assert.equal(/dd-app-([\d.]+)'/.exec(read('sw.js'))[1], v); });
 test('每個 import 都找得到檔案', () => { for (const f of code) for (const m of read(f).matchAll(/(?:from|import\()\s*'(\.[^']+)'/g)) assert.ok(existsSync(join(ROOT, dirname(f), m[1])), `${f} → ${m[1]}`); });

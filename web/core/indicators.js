@@ -105,6 +105,17 @@ export function dmi(high, low, close, n = 14) {
 // 離前高多遠：從近 n 根的最高收盤算起的跌幅（%），看現在套牢多深
 export const drawdown = (close, n = 240) => { const out = new Array(close.length).fill(null); let q = [], head = 0; for (let i = 0; i < close.length; i++) { while (q.length > head && close[q[q.length - 1]] <= close[i]) q.pop(); q.push(i); if (q[head] <= i - n) head++; out[i] = (close[i] / close[q[head]] - 1) * 100; } return out; };
 
+// 波段轉折點：比前後各 k 根都高（低）的那一根。要等後面 k 根走完才能確認，所以第 i 天只看得到 i − k 以前的
+// H、L：轉折高點、低點是第幾根；nh、nl：到第 i 天為止已經確認幾個
+export function swings(high, low, k = 5) {
+  const n = high.length, H = [], L = [], nh = new Int32Array(n), nl = new Int32Array(n);
+  for (let i = 0; i < n; i++) {
+    const j = i - k; if (j >= k) { let a = true, b = true; for (let m = 1; m <= k && (a || b); m++) { if (high[j] <= high[j - m] || high[j] < high[j + m]) a = false; if (low[j] >= low[j - m] || low[j] > low[j + m]) b = false; } if (a) H.push(j); if (b) L.push(j); }
+    nh[i] = H.length; nl[i] = L.length;
+  }
+  return { H, L, nh, nl };
+}
+
 // 日報酬（對數）標準差，未年化
 export function volatility(close, n = 20) {
   const out = new Array(close.length).fill(null);

@@ -1,7 +1,7 @@
 // 策略教室：買賣規則、逐筆試算、K 線型態與成績單
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { BUY, SELL, START, RULES, RULE, PATTERNS, PATTERN, GRADES, PAT_GRADES, costOf, prep, recap, trades, stateOf, stopAt, spot, tally, losing, grade, patGrade } from '../web/core/strategy.js';
-import { lab, patience } from '../lib/lab.mjs'; import { rng, walk, weekdaysBack } from '../lib/demo.mjs'; import { enrich } from '../web/core/indicators.js';
+import { BUY, SELL, START, RULES, RULE, PATTERNS, PATTERN, SAYINGS, GRADES, PAT_GRADES, costOf, prep, recap, trades, stateOf, stopAt, spot, structure, harmonic, tally, losing, grade, patGrade } from '../web/core/strategy.js';
+import { lab, patience } from '../lib/lab.mjs'; import { rng, walk, weekdaysBack } from '../lib/demo.mjs'; import { enrich, swings } from '../web/core/indicators.js';
 
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`), days = weekdaysBack('2026-12-24', 1500), many = Array.from({ length: 6 }, (_, k) => walk(rng(11 + k), days, 60, 0.02)), X = many.map(b => prep(b));
 // 一檔平的股票：每天 100 元，只在指定的日子改價格 [開, 高, 低, 收]
@@ -10,11 +10,28 @@ const flat = (n, fix = {}) => { const d = weekdaysBack('2026-12-24', n); return 
 test('每條策略和型態的說明都完整，代號不重複，不保證賺錢', () => {
   assert.equal(new Set(RULES.map(r => r.id)).size, RULES.length); assert.equal(new Set(PATTERNS.map(p => p.id)).size, PATTERNS.length); assert.equal(RULE.kd.name, 'KD 低檔黃金交叉'); assert.equal(PATTERN.engU.side, 1);
   for (const r of RULES) { for (const k of ['name', 'one', 'buy', 'sell', 'why', 'trap']) assert.ok(r[k].length > 3, `${r.id} ${k}`); assert.equal(r.see.length, 3, r.id); assert.ok(!/穩賺|必賺|保證|不敗/.test(JSON.stringify(r)), r.id); }
+  assert.equal(new Set([...PATTERNS, ...SAYINGS].map(p => p.id)).size, PATTERNS.length + SAYINGS.length); for (const p of SAYINGS) { assert.ok(p.name.length > 3 && p.say.length > 10 && p.def.length > 10 && Math.abs(p.side) === 1, p.id); assert.ok(!/穩賺|必賺|保證|不敗/.test(JSON.stringify(p)), p.id); }
   for (const p of PATTERNS) { assert.ok(p.book.length > 10); assert.ok(p.draw.every(([o, h, l, c]) => h >= Math.max(o, c) && l <= Math.min(o, c) && l >= 0 && h <= 10), p.id); }
 });
-test('每條策略都真的會出現買進訊號，也會賣出', () => { for (const r of RULES) { const t = X.flatMap(x => trades(x, r)).filter(t => !t.wait); assert.ok(t.length >= 3, `${r.id} 只有 ${t.length} 筆`); assert.ok(t.some(t => t.why === '賣出訊號'), r.id); for (const q of t) assert.ok(q.x > q.sig && q.i === q.sig + 1 && Number.isFinite(q.r), r.id); } });
+test('每條策略都真的會出現買進訊號，也會賣出', () => { const more = Array.from({ length: 40 }, (_, k) => prep(walk(rng(11 + k), days, 60, 0.02))); for (const r of RULES) { const t = more.flatMap(x => trades(x, r)).filter(t => !t.wait); // 諧波這類型態很少見，要多看幾檔才找得到
+    assert.ok(t.length >= 3, `${r.id} 只有 ${t.length} 筆`); assert.ok(t.some(t => t.why === '賣出訊號'), r.id); for (const q of t) assert.ok(q.x > q.sig && q.i === q.sig + 1 && Number.isFinite(q.r), r.id); } });
 test('沒有偷看未來：把後面的資料拿掉，之前的買賣完全一樣', () => {
-  for (const cut of [700, 1101]) many.forEach((b, k) => { const y = prep(b.slice(0, cut)); for (const r of RULES) { const pick = l => l.filter(t => !t.wait && !t.open && t.x < cut - 1).map(t => [t.i, t.x, t.r]); assert.deepEqual(pick(trades(y, r)), pick(trades(X[k], r)), `${r.id} ${cut}`); } for (const p of PATTERNS) for (let i = 100; i < cut; i += 7) assert.equal(!!p.at(y, i), !!p.at(X[k], i), p.id); });
+  for (const cut of [700, 1101]) many.forEach((b, k) => { const y = prep(b.slice(0, cut)); for (const r of RULES) { const pick = l => l.filter(t => !t.wait && !t.open && t.x < cut - 1).map(t => [t.i, t.x, t.r]); assert.deepEqual(pick(trades(y, r)), pick(trades(X[k], r)), `${r.id} ${cut}`); } for (const p of [...PATTERNS, ...SAYINGS]) for (let i = 130; i < cut; i += 7) assert.equal(!!p.at(y, i), !!p.at(X[k], i), p.id); });
+});
+test('波段轉折點：前後各五根都比較低才算高點，而且要等五根走完才看得到', () => {
+  const h = [1, 2, 3, 4, 5, 9, 5, 4, 3, 2, 1, 2, 3, 4, 5, 6, 7], l = h.map(v => v - 1), s = swings(h, l); assert.deepEqual([s.H, s.L], [[5], [10]]); assert.deepEqual([s.nh[9], s.nh[10], s.nl[14], s.nl[15]], [0, 1, 0, 1]);
+  const flatTop = swings([1, 2, 3, 4, 5, 9, 9, 4, 3, 2, 1, 0, 0], Array(13).fill(1)); assert.deepEqual(flatTop.H, [5]); // 兩根一樣高，只算第一根
+});
+test('趨勢結構：高低點都墊高是上升，都下移是下降', () => {
+  const wave = (a, b, n = 300) => Array.from({ length: n }, (_, i) => { const p = 100 + a * i + b * Math.sin(i / 20 * 2 * Math.PI); return ['', p, p + 0.5, p - 0.5, p, 1e6]; }), d = weekdaysBack('2026-12-24', 300), of = a => prep(wave(a, 8).map((b, i) => [d[i], ...b.slice(1)])); assert.equal(structure(of(0.1), 290), 1); assert.equal(structure(of(-0.1), 290), -1);
+});
+test('有目標價的策略：收盤到目標、或跌破看錯的價位，隔天開盤賣', () => {
+  const r = { in: (_, i) => i === 260, out: () => false, plan: () => [108, 97] }, [a] = trades(prep(flat(300, { 270: [100, 109, 99, 108.5], 271: [107, 108, 106, 107] })), r, { stop: 0 }), [b] = trades(prep(flat(300, { 270: [99, 99, 96, 96.5], 271: [96, 97, 95, 96] })), r, { stop: 0 }); assert.deepEqual([a.x, a.p1, a.why], [271, 107, '賣出訊號']); assert.deepEqual([b.x, b.p1], [271, 96]);
+  assert.ok(trades(prep(flat(300, { 270: [100, 109, 99, 107] })), r, { stop: 0 })[0].open); // 盤中碰到但收盤沒到，不算
+});
+test('諧波型態：比例對得上才算，跌到 D 點那天才看得到', () => {
+  const d = weekdaysBack('2026-12-24', 400), leg = (a, b, n) => Array.from({ length: n }, (_, i) => a + (b - a) * (i + 1) / n), D = 200 - 0.786 * 100, p = [...Array(300).fill(0).map((_, i) => 130 - 0.1 * i), ...leg(100, 200, 20), ...leg(200, 138.2, 14), ...leg(138.2, 170, 12), ...leg(170, D, 14)], b = p.map((v, i) => [d[i], v, v + 0.4, v - 0.4, v, 1e6]), x = prep(b), i = p.length - 1, z = harmonic(x, i);
+  assert.equal(z?.name, '加特利'); assert.equal(harmonic(x, i - 6), null); const q = p.map((v, k) => k >= 334 ? v - 25 : v), y = prep(q.map((v, k) => [d[k], v, v + 0.4, v - 0.4, v, 1e6])); assert.equal(harmonic(y, i), null);
 });
 test('隔天開盤成交，並扣掉手續費和證交稅', () => { const x = prep(flat(300, { 261: [102, 103, 100, 101], 271: [110, 112, 108, 111] })), [t] = trades(x, once(260, 270), { stop: 0 }); assert.equal(t.i, 261); assert.equal(t.x, 271); assert.deepEqual([t.p0, t.p1], [102, 110]); near(t.r, 110 * (1 - SELL) / (102 * (1 + BUY)) - 1); });
 test('停損：盤中碰到就用停損價；跳空開在停損下面，用開盤價', () => {
@@ -37,7 +54,7 @@ test('評價：差距夠大、不像運氣、前後兩半都成立，才算有�
 test('K 線型態：只找最近幾根，畫在對的那一天', () => { const x = X[0], s = spot(x, 200); assert.ok(s.length > 5); assert.ok(s.every(([i, l]) => i >= x.n - 200 && l.length && l.every(p => p.at(x, i)))); });
 test('成績單：欄位完整，今天的清單都是真的有訊號的股票，同樣的輸入結果一樣', () => {
   const D = weekdaysBack('2026-12-24', 1000), S = Array.from({ length: 40 }, (_, k) => [String(1101 + k), walk(rng(50 + k), D, 60, 0.02)]), go = () => { const Z = lab(D, D.map(() => 2)); for (const [id, b] of S) Z.add(id, b, b, enrich(b), { name: '股' + id }); return Z.done({ etf: S[0][1], long: [['甲', S[1][1]]] }); }, r = go();
-  assert.equal(r.n, 40); assert.equal(r.asOf, '2026-12-24'); assert.equal(r.rules.length, RULES.length); assert.equal(r.pats.length, PATTERNS.length); assert.deepEqual(r.ways.map(w => w.id), ['etf', 'etfl', 'etfy']);
+  assert.equal(r.n, 40); assert.equal(r.asOf, '2026-12-24'); assert.equal(r.rules.length, RULES.length); assert.equal(r.pats.length, PATTERNS.length); assert.deepEqual(r.says.map(p => p.id), SAYINGS.map(p => p.id)); assert.ok(r.says.every(p => PAT_GRADES[p.grade] && p.d10.length === 4)); assert.deepEqual(r.ways.map(w => w.id), ['etf', 'etfl', 'etfy']);
   for (const z of r.rules) { assert.ok(z.n > 0 && z.win >= 0 && z.win <= 100 && z.up > 0 && z.dn < 0 && z.worst <= z.p5 && GRADES[z.grade], z.id); assert.equal(z.port.cagr.length, 3); assert.ok(z.port.cagr[1] <= z.port.cagr[0] && z.port.cagr[0] <= z.port.cagr[2] && z.port.mdd < 0); for (const id of z.now) { const x = prep(S.find(s => s[0] === id)[1]); assert.equal(stateOf(trades(x, RULE[z.id]), x).k, 'buy'); } }
   assert.ok(r.rules.every(z => z.late.worst <= z.late.p5)); for (const k of ['now', 'late']) assert.ok(r.cut[k][0] > 0 && r.cut[k][1] < 0 && r.cut[k][2] <= r.cut[k][1], k);
   assert.ok(!JSON.stringify(r).includes('NaN')); assert.deepEqual(go(), r);

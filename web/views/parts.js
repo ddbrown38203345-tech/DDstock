@@ -52,7 +52,7 @@ export function tabs(box, now, onShow = null) {
 }
 
 // ── 同一個分頁底下的子頁：每頁有自己的網址，按上一頁才回得去 ──
-export const SUBS = { home: [['home', '今日速報'], ['news', '新聞'], ['cal', '行事曆'], ['us', '美股']], pick: [['pick', '選股'], ['rank', '排行'], ['etf', 'ETF'], ['vs', '比較']], flow: [['flow', '族群輪動'], ['inst', '三大法人'], ['map', '資金地圖']], hold: [['hold', '我的持股'], ['log', '交易紀錄'], ['perf', '績效'], ['plan', '策略筆記'], ['risk', '風控工具'], ['live', '盤中看盤']], learn: [['learn', '策略教室'], ['shape', 'K 線型態'], ['quiz', '看圖練習'], ['paper', '模擬帳戶'], ['gloss', '名詞解釋']] };
+export const SUBS = { home: [['home', '今日速報'], ['news', '新聞'], ['cal', '行事曆'], ['us', '美股'], ['macro', '總經風向']], pick: [['pick', '選股'], ['rank', '排行'], ['etf', 'ETF'], ['vs', '比較']], flow: [['flow', '族群輪動'], ['inst', '三大法人'], ['map', '資金地圖']], hold: [['hold', '我的持股'], ['log', '交易紀錄'], ['perf', '績效'], ['plan', '策略筆記'], ['risk', '風控工具'], ['live', '盤中看盤']], learn: [['learn', '策略教室'], ['shape', 'K 線型態'], ['myth', '說法查證'], ['crash', '歷史大跌'], ['quiz', '看圖練習'], ['exam', '觀念測驗'], ['paper', '模擬帳戶'], ['gloss', '名詞解釋']] };
 const mid = (s, a) => { const r = a.getBoundingClientRect(), q = s.getBoundingClientRect(); s.scrollLeft += r.left - q.left - (q.width - r.width) / 2; };
 // 可以左右滑的一排按鈕：目前選的那一個如果被切到，捲到中間
 export const strips = box => box.querySelectorAll('.slide,.lst:not(.wide) thead tr').forEach(s => { const a = s.scrollWidth > s.clientWidth + 1 && s.querySelector('[aria-pressed=true],[aria-current],[aria-sort] button'); if (!a) return; const r = a.getBoundingClientRect(), q = s.getBoundingClientRect(); if (r.left < q.left || r.right > q.right - 30) mid(s, a); });

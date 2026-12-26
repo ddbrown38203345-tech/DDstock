@@ -54,6 +54,8 @@ const get = f => memo[f] ??= pull(f).catch(e => { delete memo[f]; throw e; });
 export const packOf = (id, k) => [...id].reduce((s, c) => (s * 31 + c.charCodeAt(0)) >>> 0, 7) % k;
 // 總表的欄名只寫一次，讀進來再展開成物件
 const widen = t => t.cols ? { asOf: t.asOf, rows: t.rows.map(r => Object.fromEntries(t.cols.map((c, i) => [c, r[i]]))) } : t;
+// 長期不變的內容（公司簡介、名詞、題庫、歷史大跌）：一般的靜態檔，不加密，也不跟著每天更新
+const kept = {}; export const know = name => kept[name] ??= fetch(`know/${name}.json`).then(r => { if (!r.ok) throw new Error(`讀不到 ${name}（${r.status}）`); return r.json(); }).catch(e => { delete kept[name]; throw e; });
 export const load = name => memo['=' + name] ??= (async () => { const [d, id] = name.split('/'); if (id && PK[d]) { const p = (await get(`${d}-${packOf(id, PK[d])}`))[id]; if (!p) throw new Error(`讀不到 ${name}`); return p; } return widen(await get(name)); })().catch(e => { delete memo['=' + name]; throw e; });
 // K 線：解壓縮成 { bars, factor, chip, big }
 export const loadK = async id => { const r = await load('k/' + id), { k, id: _, name, index, us, theme, big, sp, ...chip } = r; r.u ??= unpack(k); return { ...r.u, chip, big: big || null, sp: sp || [], name }; };

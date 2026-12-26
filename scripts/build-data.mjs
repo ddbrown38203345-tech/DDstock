@@ -25,10 +25,12 @@ const use = (name, hours, fn, off = OFFLINE) => cached(name, off ? 1e9 : hours, 
 const FIRST = (() => { try { return JSON.parse(readFileSync(process.env.FIRST_FILE, 'utf8')); } catch { return []; } })();
 const hash = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
+// 只拿來算總經風向的：3 個月國庫券利率、高收益債和美國公債 ETF，不做成指數頁
+const EXTRA = { IRX: '^IRX', HYG: 'HYG', IEF: 'IEF' };
 async function real() {
   const raw = { generatedAt: new Date().toISOString() };
   log('大盤與國際指數'); const idx = {}, fin = (n, h, f) => use(n, h, async () => { const v = await fm(f); if (!v) throw new Error('這次沒有取得'); return v; });
-  const world = (async () => { for (const { k, sym } of INDEX) if (sym) idx[k] = (await use(`index2/${k}`, 3, () => P.yahoo(sym, 27)))?.bars; })();
+  const world = (async () => { for (const { k, sym } of INDEX) if (sym) idx[k] = (await use(`index2/${k}`, 3, () => P.yahoo(sym, 27)))?.bars; raw.extra = {}; for (const [k, sym] of Object.entries(EXTRA)) raw.extra[k] = (await use(`index2/${k}`, 3, () => P.yahoo(sym, 27)))?.bars; })();
   const tw = (async () => {
     raw.taiex = [...await fin('taiex', 3, () => P.taiex('2000-01-01')) || [], ...await use('indexMonth', 2, P.indexMonth) || []]; raw.otc = await fin('otcIndex', 3, () => P.otcIndex('2005-01-01')) || [];
     raw.totalInst = await fin('totalInst', 3, () => P.totalInst('2004-01-01')); raw.margin = await fin('totalMargin', 3, () => P.totalMargin('2001-01-01')); raw.futOI = await fin('futures', 3, () => P.futures('2018-06-05'));
