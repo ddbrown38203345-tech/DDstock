@@ -62,6 +62,9 @@ jobs:
           FIRST_FILE: ${{ runner.temp }}/first.json
           FINMIND_BUDGET: ${{ github.ref != 'refs/heads/main' && '60' || '' }}   # 其他分支只是試跑，少用一點
           NODE_OPTIONS: --max-old-space-size=4096
+      - name: 檢查八項長期維護資料
+        continue-on-error: true
+        run: timeout --kill-after=1s 28s npm run upkeep
       # 不合格就在這裡停下來，網站維持前一次的內容
       - run: npm run verify
       # 這個月還沒有檢查紀錄的話，準備好要記的內容，交給最下面的 record 存

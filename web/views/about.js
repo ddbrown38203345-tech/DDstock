@@ -55,6 +55,23 @@ ${l.map((x, i) => `${i + 1}. ${x.t}：${x.how}${x.see.length ? `（查 ${x.see.m
 規則：每一項都要上網查官方或公司自己的網站，查不到就留空白，不要猜；不要改計算方式，也不要放寬資料檢查；改完把 web/know/todo.json 的 last 和 next 往後改；npm test 和 npm run lint 要通過；最後開一個 PR，用白話告訴我改了什麼，不要自己合併。`;
 export default async function (box, _, sub) {
   const [[m, S, T, U, H], K] = await Promise.all([Promise.all(['market', 'stocks', 'themes', 'us', 'health'].map(f => load(f).catch(() => null))), know('todo').catch(() => ({ rows: [] }))]), rows = S?.rows || [], N = f => n(rows.filter(f).length), ym = twDay().slice(0, 7), due = K.rows.filter(x => x.next <= ym), Y = v => v.replace('-', '/');
+  // 報告是可選資料，讀取它不應拖住原本的表格、月份或維護按鈕。舊快照仍能照表核對。
+  load('upkeep').catch(() => null).then(upkeep => {
+    if (!box.isConnected) return;
+    const h = [...box.querySelectorAll('thead th:last-child')].find(e => e.textContent === '下次該看');
+    if (!h) return;
+    const table = h.closest('table'), cells = table.tBodies[0].rows;
+    if (cells.length !== K.rows.length) return;
+    h.insertAdjacentHTML('afterend', '<th>程式看到的狀況</th>');
+    const checks = upkeep && upkeep.asOf === m?.asOf && Array.isArray(upkeep.rows) ? upkeep.rows : [];
+    K.rows.forEach((x, i) => {
+      const td = cells[i].insertCell(), row = checks.find(r => r.k === x.k);
+      if (!row) { td.textContent = '這次查不到，請照原本的日期核對。'; return; }
+      const items = Array.isArray(row.items) ? row.items : [];
+      const list = items.length ? '<ul>' + items.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '';
+      td.innerHTML = `<details style="overflow-wrap:anywhere"><summary>${upkeep.demo ? '示意・' : ''}${esc(row.state)}${items.length ? '（' + items.length + '）' : ''}</summary><small>查核日 ${esc(upkeep.checked)}。${esc(row.why)}</small>${list}</details>`;
+    });
+  });
   const TABS = [['me', '這個網站'], ['data', '資料'], ['how', '方法'], ['law', '隱私與聲明']], start = TABS.some(x => x[0] === sub) ? sub : 'me', P = (k, h) => panel(k, start, h);
   box.innerHTML = `<h1>關於 DDstock</h1>${tabBar(TABS, start, '關於的分頁')}
   ${P('me', `<section class="card creed" style="margin-top:14px"><img src="icon.svg" alt="" width="64" height="64"><div><h2>不一定賺很多，但風險控制一定做好</h2><p>先想會賠多少，再想能賺多少。這裡只幫你看盤、選股和記錄，不連證券帳戶，也不能下單。</p></div></section>

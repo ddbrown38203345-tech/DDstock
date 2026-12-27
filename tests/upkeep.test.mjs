@@ -1,7 +1,12 @@
 // G24。只用虛構公司、公告和本機資料，不送推播。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activeMember, basics, members, profiles, topics, secNames } from '../lib/upkeep.mjs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { weekly, run } from '../scripts/upkeep.mjs';
+import { decide } from '../scripts/notify.mjs';
+import { activeMember, basics, members, profiles, topics, secNames, trading, lawSource, laws, allowLaw, LAW, lifecycle, stories } from '../lib/upkeep.mjs';
 
 const day = '2026-12-24', OK = '正常', LOOK = '要看', MISS = '這次查不到';
 const listed = [
@@ -98,8 +103,6 @@ test('2 重算後改名套用於名單和個股，舊行情還在的下市代號
   assert.deepEqual(files['s/' + old].themes, []);
 });
 
-import { trading, lawSource, laws, allowLaw } from '../lib/upkeep.mjs';
-
 const trade = (i, overrides = {}) => ({ id: String(3000 + i), date: day, c: 50, previous: 50, v: 1, ...overrides });
 test('5 成交價不合升降單位或超過一成，21 家才提醒，同一家公司只算一次', () => {
   const normal = Array.from({ length: 22 }, (_, i) => trade(i, { c: 55 }));
@@ -141,4 +144,175 @@ test('6 只在明確允許時讀法規全文。比對日期和條文，其他網
 test('5 只有正常價位卻沒有比價基準時，不能宣稱兩項都正常', () => {
   assert.equal(trading(day, [trade(0, { previous: null })]).state, MISS);
   assert.ok(!allowLaw(allow + 'Disallow: /LawClass/LawAll.aspx'));
+});
+
+const calendar = { v22: { lts: '2024-10-29', end: '2027-04-30' }, v23: { end: '2025-06-01' }, v24: { lts: '2025-10-28', end: '2028-04-30' }, v26: { lts: '2026-10-28', end: '2029-04-30' } };
+test('7 Node 剛好 120 天還不試，119 天才試下一個仍在支援的長期版，分辨未試、失敗、通過', () => {
+  assert.equal(lifecycle('2026-12-31', 22, calendar).state, OK);
+  const next = lifecycle('2027-01-01', 22, calendar);
+  assert.equal(next.state, LOOK);
+  assert.equal(next.next, 24);
+  assert.match(next.why, /119 天/);
+  assert.match(next.why, /還沒試/);
+  assert.match(lifecycle('2027-01-01', 22, calendar, { major: 24, ok: true }).why, /通過/);
+  assert.match(lifecycle('2027-01-01', 22, calendar, { major: 24, ok: false }).why, /沒通過/);
+  assert.match(lifecycle('2027-01-01', 22, calendar, { major: 26, ok: true }).why, /還沒試/);
+  assert.match(lifecycle('2027-05-01', 22, calendar).why, /已停止/);
+  assert.equal(lifecycle(day, 22, null).state, MISS);
+  assert.equal(lifecycle(day, 22, { v22: { end: '2027-02-30' } }).state, MISS);
+});
+test('8 歷史大跌要有故事，缺資料與跌幅為零分開處理', () => {
+  const event = { id: 'd261102', top: ['2026-11-02', 100], fall: -24.3 };
+  assert.equal(stories([event], { d261102: { one: '經過', why: '原因' } }).state, OK);
+  const missing = stories([event], {});
+  assert.equal(missing.state, LOOK);
+  assert.match(missing.items[0], /2026-11-02.*-24.3%/);
+  assert.equal(stories(null, {}).state, MISS);
+  assert.equal(stories([event], null).state, MISS);
+  assert.equal(stories([{ ...event, fall: null }], {}).state, MISS);
+});
+
+const week = 7 * 86400000, start = Date.parse('2027-01-01T00:00:00Z');
+test('每週讀一次官方資料，先存嘗試日期再連線。無網路和不允許讀的網站都不能報正常', async () => {
+  const events = [], request = async url => {
+    events.push(url);
+    if (url.endsWith('robots.txt')) return allow;
+    if (url.endsWith('schedule.json')) return JSON.stringify(calendar);
+    if (url.includes('sec.gov')) return '{}';
+    const source = LAW.find(x => url.endsWith(x.id));
+    return lawPage(source.name, source.articles);
+  };
+  const config = { now: start, major: 22, request, save: async () => { events.push('存'); }, wait: async () => {}, trial: async major => ({ major, ok: true }) };
+  const a = await weekly(config);
+  assert.equal(events[0], '存');
+  assert.equal(a.trial.major, 24);
+  assert.equal(a.laws.filter(Boolean).length, 3);
+  assert.ok(events.indexOf('https://law.moj.gov.tw/robots.txt') < events.findIndex(u => u.includes('/LawClass/')));
+  const count = events.length;
+  assert.deepEqual(await weekly({ ...config, previous: a, now: start + week - 1 }), a);
+  assert.equal(events.length, count);
+  let attempts = 0;
+  const b = await weekly({ ...config, previous: a, now: start + week, request: async () => { attempts++; throw new Error('離線'); } });
+  assert.ok(attempts > 0);
+  assert.equal(lifecycle(day, 22, b.calendar).state, MISS);
+  assert.equal(laws(b.laws, a.laws).state, MISS);
+  const calls = attempts;
+  await weekly({ ...config, previous: b, now: start + week + 1, request: async () => { attempts++; } });
+  assert.equal(attempts, calls);
+  let banned = 0;
+  await weekly({ ...config, request: async url => { if (url.includes('/LawClass/')) banned++; return 'User-agent: *\nDisallow: /'; } });
+  assert.equal(banned, 0);
+  await weekly({ ...config, offline: true, request: async () => { attempts++; } });
+  assert.equal(attempts, calls);
+});
+test('八項皆有狀態和依據。示意檔跑兩次會比對上次全名，不聯網，不改任何原檔', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dd-upkeep-')), cache = join(root, 'cache'), put = (k, obj) => writeFileSync(join(root, k + '.json'), JSON.stringify(obj));
+  let calls = 0;
+  const runDemo = () => run({ dir: root, cache, now: Date.parse(day), request: async () => { calls++; throw new Error('不能連網'); } });
+  try {
+    mkdirSync(join(root, 's'));
+    put('market', { demo: true, asOf: day, lastDays: [day] });
+    put('stocks', { asOf: day, cols: ['id', 'name', 'ind', 'c', 'pv', 'amt', 'cap'], rows: [['1101', '示意公司', '食品', 60, 60, 10, 220]] });
+    put('us', { rows: us });
+    put('s/1101', { who: ['舊的示意全名'], rev: monthly(180) });
+    put('trap', { rows: [] }); put('news', { co: [[day, '', '1101', '示例']] });
+    put('macro', { drops: [{ id: 'd261203', top: ['2026-12-03'], fall: -27.3 }] });
+    const before = readFileSync(join(root, 'stocks.json'), 'utf8');
+    const first = await runDemo();
+    assert.equal(first.rows.length, 8);
+    assert.ok(first.rows.every(x => [OK, LOOK, MISS].includes(x.state) && x.why));
+    assert.equal(first.rows.find(x => x.k === 'node').state, MISS);
+    put('s/1101', { who: ['新的示意全名'], rev: monthly(180) });
+    const second = await runDemo();
+    assert.ok(second.rows.find(x => x.k === 'profiles').items.join('').includes('全名'));
+    assert.deepEqual(JSON.parse(readFileSync(join(root, 'upkeep.json'), 'utf8')), second);
+    assert.equal(readFileSync(join(root, 'stocks.json'), 'utf8'), before);
+    assert.equal(calls, 0);
+    put('market', { asOf: day });
+    const offline = await run({ dir: root, cache, now: Date.parse(day), offline: true });
+    assert.equal(offline.rows.length, 8);
+    assert.equal(offline.rows.find(x => x.k === 'laws').state, MISS);
+    assert.equal(offline.rows.find(x => x.k === 'basics').state, MISS);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+test('月初推播只列「要看」，正常、查不到和同月第二次不打擾', () => {
+  const todo = [{ k: 'basics', t: '新公司', next: '2027-02' }, { k: 'stories', t: '大跌', next: '2027-01' }, { k: 'laws', t: '法規', next: '2027-01' }];
+  const upkeep = { asOf: '2027-01-04', rows: [{ k: 'basics', state: LOOK }, { k: 'stories', state: OK }, { k: 'laws', state: MISS }] };
+  const check = prior => decide({ market: { asOf: upkeep.asOf, signals: [], index: { close: 17800, chg: 0 }, light: { level: 2, score: 60, since: 2, name: '示意燈', max: 50 } }, rows: [], sent: { day: prior, on: [] }, todo, upkeep });
+  const text = check('2026-12-30').out.map(x => x.text).join('\n');
+  assert.match(text, /新公司/); assert.doesNotMatch(text, /大跌|法規/);
+  assert.ok(!check('2027-01-03').out.some(x => x.text.includes('新公司')));
+});
+
+test('首週斷線、次週取得基準、第三週才能比較。比對結果和公司異動保留到人工核對', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dd-upkeep-history-')), cache = join(root, 'cache');
+  const put = (k, v) => writeFileSync(join(root, k + '.json'), JSON.stringify(v));
+  const dt = Date.parse('2026-11-01T00:00:00Z');
+  let name = '舊的示意全名', changed = false;
+  const request = async url => {
+    if (url.endsWith('robots.txt')) return allow;
+    if (url.endsWith('schedule.json')) return JSON.stringify(calendar);
+    if (url.includes('sec.gov')) return '{}';
+    const spec = LAW.find(x => url.endsWith(x.id));
+    const html = lawPage(spec.name, spec.articles);
+    return changed && spec.id === 'G0340078' ? html.replace('示意內容', '已調整條文') : html;
+  };
+  const runWeek = async (i, offline = false) => {
+    put('cache/listed', { data: [{ id: '1101', name: '示意公司', full: name, industry: '食品' }] });
+    const answer = await run({ dir: root, cache, now: dt + i * week, request: offline ? async () => { throw new Error('沒有連線'); } : request, wait: async () => {} });
+    return Object.fromEntries(answer.rows.map(x => [x.k, x]));
+  };
+  try {
+    mkdirSync(cache); mkdirSync(join(root, 's')); put('market', { asOf: day });
+    put('stocks', { asOf: day, cols: ['id', 'name', 'ind', 'c', 'pv', 'amt', 'cap'], rows: [['1101', '示意公司', '食品', 60, 60, 10, 220]] });
+    put('s/1101', { rev: monthly(180) }); put('trap', { rows: [] });
+    assert.equal((await runWeek(0, true)).laws.state, MISS);
+    assert.equal((await runWeek(1)).laws.state, MISS);
+    assert.equal((await runWeek(1)).laws.state, MISS, '同一份來源不能拿來跟自己比較');
+    assert.equal((await runWeek(2)).laws.state, OK);
+    name = '新的示意全名'; changed = true;
+    const now = await runWeek(3);
+    assert.equal(now.laws.state, LOOK);
+    assert.equal(now.profiles.state, LOOK);
+    const again = await runWeek(3);
+    assert.equal(again.laws.state, LOOK);
+    assert.equal(again.profiles.state, LOOK);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('4 中文題材不能因斷詞漏掉矽光子或氫能，也不要把公告套語列成題材', () => {
+  const rows = ['本公司投入矽光子及氫能研發', '宣布推出矽光子、氫能', '公告取得矽光子訂單，布局氫能'].map((title, i) => [day, '12:30', String(9001 + i), title]);
+  const hits = topics(day, rows, ['機器人']).items.join(' ');
+  assert.match(hits, /矽光子，3 家/);
+  assert.match(hits, /氫能，3 家/);
+  assert.doesNotMatch(hits, /光子，3 家.*光子，3 家/);
+  assert.equal(topics(day, rows, ['矽光子', '氫能']).state, OK);
+  const admin = rows.map(([d, t, id]) => [d, t, id, '公告本公司董事會決議通過盈餘分派案']);
+  assert.equal(topics(day, admin, ['機器人']).state, OK);
+});
+
+test('當天來源失敗不可把舊快取算成正常，未連線也不能宣稱已核對年度法規', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dd-upkeep-old-')), cache = join(root, 'cache');
+  const put = (k, value) => writeFileSync(join(root, k + '.json'), JSON.stringify(value));
+  try {
+    mkdirSync(cache);
+    put('market', { asOf: day, failures: ['listed', 'quotes', 'traps', 'revenue', 'bulletin2'].map(name => ({ name, stale: day })) });
+    put('stocks', { asOf: day, cols: ['id', 'name', 'ind', 'c', 'pv', 'amt', 'cap'], rows: [['1101', '示意公司', '食品', 60, 60, 10, 220]] });
+    put('cache/listed', { data: [{ id: '1101', name: '示意公司', industry: '食品' }] });
+    put('cache/quotes', { data: { 1101: { date: day, c: 60, v: 500 } } });
+    put('cache/newsAll', { co: [[day, '', '1101', '公告本公司例行事項']] });
+    const answer = await run({ dir: root, cache, now: start, offline: true });
+    for (const key of ['basics', 'ticks', 'topics', 'profiles', 'laws']) assert.equal(answer.rows.find(x => x.k === key).state, MISS, key);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('既有流程只加一次維護，排在算好資料與驗證之間，有超時保護且不影響發布', () => {
+  const y = readFileSync(new URL('../.github/workflows/update.yml', import.meta.url), 'utf8');
+  assert.equal(y.match(/npm run upkeep/g).length, 1);
+  const i = y.indexOf('npm run data'), j = y.indexOf('npm run upkeep'), k = y.indexOf('npm run verify');
+  assert.ok(i < j && j < k);
+  const step = y.slice(y.lastIndexOf('      - name:', j), k);
+  assert.match(step, /continue-on-error: true/);
+  assert.match(step, /timeout\b.*\b2[0-8]s npm run upkeep/);
+  assert.doesNotMatch(step, /secrets\.|permissions:|git push/);
 });
