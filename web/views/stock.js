@@ -1,5 +1,6 @@
 // 個股頁：分成幾個分頁，一次只看一件事。總覽只回答「現在能不能買、跌到哪裡要走」
 import { $, $$, esc, load, loadK, know, all, n, px, pc, delta, store, settings, act, copy, toast, cls, md, go, lists, alarms, trail, chipLive, finLive, press, refit, twDay, onDay, ACT, PACK, amt } from '../util.js';
+import { lineAlarms, linePrice, readLine } from '../core/alarm.js';
 import { bars, mini } from '../charts.js';
 import { probs, oneMonth, warnBox, rowsTable, easyNote, tabBar, panel, tabs, tm, say, how } from './parts.js';
 import { BROAD, CHIP, ETF_NAME, chipTable, isCyclic, riskParts } from '../core/stock.js';
@@ -11,7 +12,7 @@ import { stance } from '../core/health.js';
 import { adjust, epsNow, moves } from '../core/kbars.js';
 import { alive, when } from '../core/dates.js';
 import { mine } from '../book.js';
-import { record, planForm, noteForm, bellForm } from './forms.js';
+import { record, planForm, noteForm, bellForm, modal } from './forms.js';
 import { stockField, bindStock, seen } from '../lookup.js';
 import { askBox, stockText } from '../ai.js';
 import { stockNews } from './news.js';
@@ -156,12 +157,45 @@ export default async function (box, id, sub) {
   const marks = () => { const p = mine.memo(code), h = own(); return [...(L && !p.stop ? [{ p: L.stop, color: '--crit', title: '建議停損' }] : []), ...(h && settings().veil !== '1' ? [{ p: h.cost, color: '--c0', title: '成本' }] : []), ...(p.stop ? [{ p: p.stop, color: '--crit', title: '我的停損' }] : []), ...(p.target ? [{ p: p.target, color: '--good', title: '我的目標' }] : []), ...alarms.all().filter(x => x.id === code && ['up', 'dn'].includes(x.op)).map(x => ({ p: x.p, color: '--warn', title: '提醒' }))]; };
   const refresh = () => { drawTop(); drawKin(); drawMy(); chart?.update({ lines: marks() }); }, addAlarm = p => { if (!(p > 0)) return toast('請填大於 0 的數字'); const x = { id: code, op: p >= close ? 'up' : 'dn', p, at: s.asOf }; toast(alarms.add(x) || `已加入提醒：${s.name}${alarms.say(x)}`); refresh(); };
   // 圖上的風險框：帶去算股數，或寫成計畫
+  const lineRow = { line: K, asOf: last[0] };
+  const trend = (shape, { unit, adj, log }) => {
+    const options = lineAlarms(code, shape, K, { unit, adj, log, close });
+    return options.map(a => {
+      const { edge } = readLine(a), name = { d: '下緣', u: '上緣', l: '' }[edge];
+      const direction = a.op === 'lineDn' ? '跌破' : '突破', price = linePrice(a, lineRow);
+      return {
+        label: `${name}${direction}時提醒我 ${n(price, 2)}`,
+        run() {
+          const why = alarms.add(a);
+          toast(why || `已加入提醒：${s.name}${alarms.say(a, lineRow)}`);
+          if (!why) refresh();
+        },
+      };
+    });
+  };
+  // 單筆刪除、清除全部、復原畫線共用一個入口。還原備份或雲端同步不彈出視窗。
+  const unwatch = store.on((key, before, after) => {
+    if (key !== 'ink.' + id || !Array.isArray(before) || !Array.isArray(after)) return;
+    const removed = alarms.unlinked(code, before, after);
+    if (!removed.length) return;
+    modal('要一起刪除提醒嗎？', `<p>已刪除畫線。這 ${removed.length} 個提醒仍會依設定時的兩個點計算。</p>
+      <ul>${removed.map(x => `<li>${esc(alarms.say(x, lineRow))}</li>`).join('')}</ul>
+      <p class="row" style="margin-top:12px"><button class="main" value="keep">保留提醒</button><button value="remove">一起刪除</button></p>`,
+    (_, button) => {
+      if (button?.value !== 'remove') return;
+      const error = alarms.removeLines(removed);
+      if (error) return error;
+      if (!gone) refresh();
+      toast('已刪除畫線的提醒');
+    });
+  });
+
   const planOn = (k, { entry, stop, target }) => { if (k === 'size') { store.set('calc', { ...store.get('calc', {}), id: code, name: s.name, entry, stop }); location.hash = '#risk'; } else planForm(code, s.name, { price: close, set: stop, goal: target }, refresh); };
   const lag = d => { const k = d ? Math.round((Date.parse(s.asOf) - Date.parse(d)) / 864e5) : 0; return k > 10 ? `法人資料停在 ${d.replaceAll('-', '/')}，已經很久沒有更新，先不要參考。` : k > 0 ? `法人資料到 ${md(d)}，比股價慢 ${k} 天。` : ''; };
   const note = (t = '') => { $('#kn', box).innerHTML = `K 線從 ${K.bars[0][0].slice(0, 7).replace('-', '/')} 開始${usd ? '' : '，預設還原權息<span class="pro">，可以用圖上方的「還原權息」關掉</span>'}。${usd ? '' : s.off ? '股價和成交量都是官方逐日成交。' : '這檔的歷史還沒換成官方資料：近一年很接近，三年前的價格可能有誤差。'}${K.sp.length ? `${K.sp.at(-1)[0].replaceAll('-', '/')} ${K.sp.at(-1)[1] < 1 ? '分割' : '減資'}過，之前的價格已換算成現在的股數。` : ''}${esc(t)}`; };
   async function openK() {
     const [{ kchart }, { signals }] = await Promise.all([import('../kchart.js'), import('./lab.js')]); if (gone) return; const el = $('#k', box); el.replaceChildren();
-    chart = kchart(el, { key: id, kind, title: `${s.name} ${code}`, bars: usd ? K.bars : K.bars.map(b => [...b.slice(0, 5), b[5] / 1000]), factor: K.factor, chip, big: K.big, ref, dp: 2, volName: '成交量', volUnit: usd ? ' 股' : ' 張', units: usd ? { vol: ' 股' } : { vol: ' 張', flow: ' 張', m: ' 張', sh: ' 張' }, lines: marks(), nav, onAlert: addAlarm, onPlan: planOn, on: s.on, grades: full && LAB ? Object.fromEntries(LAB.rules.map(r => [r.id, r.grade])) : null, defaults: chipOK ? ['vol', 'f', 't'] : ['vol', 'kd', 'macd'] });
+    chart = kchart(el, { key: id, kind, title: `${s.name} ${code}`, bars: usd ? K.bars : K.bars.map(b => [...b.slice(0, 5), b[5] / 1000]), factor: K.factor, chip, big: K.big, ref, dp: 2, volName: '成交量', volUnit: usd ? ' 股' : ' 張', units: usd ? { vol: ' 股' } : { vol: ' 張', flow: ' 張', m: ' 張', sh: ' 張' }, lines: marks(), nav, onAlert: addAlarm, trend, onPlan: planOn, on: s.on, grades: full && LAB ? Object.fromEntries(LAB.rules.map(r => [r.id, r.grade])) : null, defaults: chipOK ? ['vol', 'f', 't'] : ['vol', 'kd', 'macd'] });
     signals($('#sg', box), { bars: K.bars, factor: K.factor, kind, on: s.on, lab: full ? LAB : null, light: usd ? null : m.light, play: o => { chart.update(o); el.scrollIntoView({ block: 'start' }); } });
   }
 
@@ -203,7 +237,7 @@ export default async function (box, id, sub) {
     const { h, cuts: [cut] } = mine.own(code, K, s.asOf), p = mine.memo(code), N = mine.notes('note').filter(x => x.id === code), S = mine.notes('plan').find(x => x.i === p.s), X = mine.tx().filter(t => t.id === code && !t.x).sort((x, y) => x.d < y.d ? 1 : -1), v = h && value([h], { [code]: { c: close, chg } }, { fees: mine.fees(), asOf: s.asOf || last[0] })[0], A = shownAlerts.map((x, i) => [x, i]).filter(x => x[0].id === code);
     $('#my', box).innerHTML = `<section class="card"><h3>我的持股</h3>${h ? `${say(`${amt(n(h.shares))} 股，現在 <span class="${cls(v.pnl)}">${pc(v.pnlPct)}</span>`)}<p class="mute">平均成本 ${amt(px(h.cost))}，損益 ${amt(`${v.pnl > 0 ? '+' : ''}${n(v.pnl)}`)} ${usd ? '美元' : '元'}，已扣掉手續費和稅。</p>${cut ? `<p class="serious">這檔在 ${cut.d.replaceAll('-', '/')} ${cut.q > 1 ? '分割' : '減資'}過，你的紀錄還是之前的股數，這裡先照新的股數算。<a href="#hold">到我的持股補記</a></p>` : ''}` : '<p class="mute" style="margin-top:6px">還沒有紀錄。買了之後記一筆，這裡會幫你算損益，也會提醒你什麼時候該走。</p>'}${X.length ? `<ul class="evs">${X.slice(0, 5).map(t => `<li>${md(t.d)} ${TYPES[t.t]} <span class="num">${amt(n(t.q))}${['stk', 'split'].includes(t.t) ? '' : ` 股 @ ${amt(px(t.p))}`}</span></li>`).join('')}</ul>` : ''}<p class="row" style="margin-top:12px;gap:8px"><button data-m="rec">記一筆</button>${h ? '<button data-m="sell">記賣出</button>' : ''}${h ? '<a class="btn" href="#hold">看持股健檢</a>' : ''}${usd ? '' : `<a class="btn" href="#paper/${code}">用假錢試買</a>`}</p></section>
     <section class="card"><h3>我的計畫</h3>${p.stop || p.target || S || p.why ? `<p style="margin-top:6px">${[p.stop ? `停損 <b>${px(p.stop)}</b>${p.stop < close ? `，再跌 ${n((1 - p.stop / close) * 100, 1)}% 就到` : '，已跌破'}` : '還沒有停損價', p.target ? `目標 <b>${px(p.target)}</b>` : '', S ? `策略：${esc(S.t)}` : ''].filter(Boolean).join('；')}</p>${p.why ? `<p class="why">${esc(p.why)}</p>` : ''}` : '<p class="mute" style="margin-top:6px">買之前先寫好跌到多少要賣、為什麼買，跌的時候才不會慌。</p>'}<p style="margin-top:12px"><button data-m="plan">${p.stop || p.why ? '改計畫' : '寫計畫'}</button></p></section>
-    <section class="card"><h3>提醒</h3>${A.length ? `<div class="chips" style="margin-top:10px">${A.map(([x, i]) => `<button type="button" data-ad="${i}" aria-label="刪除提醒 ${esc(alarms.say(x))}">${esc(alarms.say(x))} ✕</button>`).join('')}</div>` : '<p class="mute" style="margin-top:6px">到價、漲跌太多、爆量或跌破均線時提醒你。</p>'}<p style="margin-top:12px"><button data-m="bell">加提醒</button></p></section>
+    <section class="card"><h3>提醒</h3>${A.length ? `<div class="chips" style="margin-top:10px">${A.map(([x, i]) => `<button type="button" data-ad="${i}" style="white-space:normal;overflow-wrap:anywhere" aria-label="刪除提醒 ${esc(alarms.say(x, lineRow))}">${esc(alarms.say(x, lineRow))} ✕</button>`).join('')}</div>` : '<p class="mute" style="margin-top:6px">到價、漲跌太多、爆量或跌破均線時提醒你。</p>'}<p style="margin-top:12px"><button data-m="bell">加提醒</button></p></section>
     <section class="card"><h3>筆記</h3>${N.slice(0, 5).map(x => `<div class="why"><b>${esc(x.t)}</b> <small>${esc(x.d)}</small><p class="pre" style="margin:0">${esc(x.b)}</p></div>`).join('') || '<p class="mute" style="margin-top:6px">寫下你對這檔的看法，之後每次打開都看得到。</p>'}<p style="margin-top:12px"><button data-m="note">寫筆記</button></p></section>`;
   }
 
@@ -241,5 +275,5 @@ export default async function (box, id, sub) {
   });
   // 有填富果金鑰才載入即時區塊
   let unlive = null; const lv = $('#lv', box); if (lv && !PACK && store.get('fg', '')) import('../live.js').then(M => { if (!gone && M.hasKey()) unlive = M.liveStock(lv, { code, name: s.name, own }); }).catch(() => {});
-  return () => { gone = true; unlive?.(); off?.(); chart?.destroy(); };
+  return () => { gone = true; unwatch(); unlive?.(); off?.(); chart?.destroy(); };
 }

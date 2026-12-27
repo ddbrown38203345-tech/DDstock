@@ -139,6 +139,8 @@ export function kchart(host, opt) {
     });
     chart.panes().forEach((p, i) => p.setStretchFactor(!i ? 5 : D.panels[i - 1] === 'sum' ? 1.9 : 1.25));
     k.attachPrimitive(layer(D)); S = { D, k, last };
+    // 重畫時沿用選取的線，提醒的方向、價格和按下去存的兩點都要跟著新圖。
+    if (sel && opt.trend && ink.some(s => s.id === sel && ['l', 'c'].includes(s.t))) select(sel);
 
     // 每個副圖左上角：可以換指標的選單＋目前數值
     const byGroup = D.ok.reduce((m, p) => ((m[p.group] ??= []).push(p), m), {});
@@ -371,11 +373,14 @@ export function kchart(host, opt) {
   function select(i) {
     if (i !== sel) looks = false; sel = i; const s = ink.find(x => x.id === i), h = G('hint'); if (!s) { sel = null; if (!tool) say(''); return; }
     const B = (k, t, o = '') => `<button data-ink="${k}" ${o}>${t}</button>`, P = k => +priceAt(s[k]).toFixed(dp), touch = matchMedia('(pointer:coarse)').matches;
-    h.hidden = false; h.innerHTML = `<span>${TOOLS[s.t].name}${s.z ? '（鎖住了）' : `<small>　拖${s.t === 'h' || s.t === 'm' ? '著它' : '圓點'}可以移動</small>`}</span>${s.t === 'h' && onAlert ? B('alert', '到這個價位提醒我') : ''}${s.t === 'p' && opt.onPlan ? B('size', '能買幾股') + B('plan', '寫成計畫') : ''}${s.t === 'm' && !s.z ? B('text', '改字') : ''}${s.z ? '' : s.t === 'p' ? '' : B('looks', '樣式', `aria-expanded="${looks}"`)}${B('z', s.z ? '解鎖' : '鎖住')}${s.z ? '' : B('del', '刪除')}${B('ok', '完成')}${looks && !s.z ? `<div class="kc-look">${Object.entries(INKS).map(([k, [v, t]]) => B('k:' + k, `<i style="background:var(${v})"></i>`, `aria-label="${t}色" aria-pressed="${(s.k || 'y') === k}"`)).join('')}${B('w', s.t === 'm' ? ['小字', '中字', '大字'][(s.w || 2) - 1] : WIDTHS[(s.w || 2) - 1], 'aria-label="換粗細"')}${s.t === 'm' ? '' : B('s', DASHES[s.s || 0], 'aria-label="換線型"')}</div>` : ''}`; if (!touch) h.classList.remove('low');
+    const options = ['l', 'c'].includes(s.t) && opt.trend ? opt.trend(s, st) : null;
+    const buttons = !options ? '' : options.length ? options.map((o, j) => B('line:' + j, esc(o.label), 'style="white-space:normal"')).join('') : '<small>請選不同根、已有報價的兩個點</small>';
+    h.hidden = false; h.innerHTML = `<span>${TOOLS[s.t].name}${s.z ? '（鎖住了）' : `<small>　拖${s.t === 'h' || s.t === 'm' ? '著它' : '圓點'}可以移動</small>`}</span>${buttons}${s.t === 'h' && onAlert ? B('alert', '到這個價位提醒我') : ''}${s.t === 'p' && opt.onPlan ? B('size', '能買幾股') + B('plan', '寫成計畫') : ''}${s.t === 'm' && !s.z ? B('text', '改字') : ''}${s.z ? '' : s.t === 'p' ? '' : B('looks', '樣式', `aria-expanded="${looks}"`)}${B('z', s.z ? '解鎖' : '鎖住')}${s.z ? '' : B('del', '刪除')}${B('ok', '完成')}${looks && !s.z ? `<div class="kc-look">${Object.entries(INKS).map(([k, [v, t]]) => B('k:' + k, `<i style="background:var(${v})"></i>`, `aria-label="${t}色" aria-pressed="${(s.k || 'y') === k}"`)).join('')}${B('w', s.t === 'm' ? ['小字', '中字', '大字'][(s.w || 2) - 1] : WIDTHS[(s.w || 2) - 1], 'aria-label="換粗細"')}${s.t === 'm' ? '' : B('s', DASHES[s.s || 0], 'aria-label="換線型"')}</div>` : ''}`; if (!touch) h.classList.remove('low');
     const set = o => { commit(ink.map(x => x.id === s.id ? tidy({ ...s, ...o }) : x)); select(s.id); };
     $$('[data-ink]', h).forEach(b => b.onclick = () => {
       const [k, v] = b.dataset.ink.split(':'); if (k === 'k') return set({ k: v }); if (k === 'w') return set({ w: (s.w || 2) % 3 + 1 }); if (k === 's') return set({ s: ((s.s || 0) + 1) % 3 }); if (k === 'z') return set({ z: s.z ? 0 : 1 }); if (k === 'looks') { looks = !looks; return select(s.id); }
       if (k === 'text') return write(s.x, x => x ? set({ x }) : select(s.id)); if (k === 'size' || k === 'plan') return opt.onPlan(k, { entry: P('a'), stop: P('b'), target: P('e') });
+      if (k === 'line') options[+v].run();
       if (k === 'alert') onAlert(+s.a.p.toFixed(dp)); if (k === 'del') remove(s.id); else select(null); S.redraw?.();
     });
   }

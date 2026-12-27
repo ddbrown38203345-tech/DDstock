@@ -22,6 +22,39 @@ async function drawing(mode) {
   await tap(X(.05), 100); await p.click('[data-ink=looks]'); for (const k of ['k:b', 'w', 's']) await p.click(`[data-ink="${k}"]`); const h = (await ink()).find(s => s.t === 'h'); assert.deepEqual([h.k, h.w, h.s], ['b', 3, 1], '顏色、粗細、線型'); await shot('look');
   await p.click('[data-ink=z]'); await drag(X(.05), 100, X(.05), 150); assert.equal((await ink()).find(s => s.t === 'h').a.p, h.a.p, '鎖住就拖不動'); await press('clear'); assert.equal((await ink()).length, 1, '鎖住的不會被清掉'); await press('undo');
   await press('hide'); await tap(X(.5), 180); assert.ok(await p.locator('.kc-tip').isHidden(), '藏起來就點不到'); await press('hide'); await p.reload(); await p.waitForSelector('.kc-plot canvas'); assert.equal((await ink()).length, n, '重新整理後還在');
+  // 趨勢線提醒用同一組實際畫出的日期和價格。重新整理後再到自選核對。
+  const before = (await get(p, 'al')).length;
+  await tool('l'); await plot.evaluate(e => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(300);
+  await tap(X(.16), 171); await tap(X(.48), 160);
+  const line = await last(), button = p.locator('[data-ink="line:0"]');
+  assert.match(await button.innerText(), /跌破時提醒我|突破時提醒我/);
+  await shot('line-alert'); await button.click();
+  const items = await get(p, 'al');
+  assert.equal(items.length, before + 1); assert.equal(items.at(-1).p.split(':')[0], line.id);
+  await p.reload(); await p.waitForSelector('.kc-plot canvas');
+  assert.deepEqual(await last(), line); assert.deepEqual(await get(p, 'al'), items);
+  // 選著同一條線切換週期、還原和對數，提示與存入的提醒都要跟著新圖。
+  await tool('l'); await plot.evaluate(e => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(300);
+  await tap(X(.12), 205); await tap(X(.63), 155);
+  const selected = await last();
+  const checkTip = async (adj, log) => {
+    const expected = await p.evaluate(async ({ selected, adj, log }) => {
+      const { loadK, n } = await import('/util.js'), { lineAlarms, linePrice } = await import('/core/alarm.js');
+      const K = await loadK('2330'), close = K.bars.at(-1)[4];
+      const [a] = lineAlarms('2330', selected, K, { unit: 'W', adj, log, close });
+      return { label: (a.op === 'lineDn' ? '跌破' : '突破') + '時提醒我 ' + n(linePrice(a, { line: K, asOf: a.at }), 2), p: a.p };
+    }, { selected, adj, log });
+    assert.equal(await button.innerText(), expected.label, '提示應按目前的週期、還原和對數設定重算');
+    return expected.p;
+  };
+  await p.click('[data-unit=W]'); await checkTip(true, false);
+  await press('adj'); await checkTip(false, false);
+  await p.locator('summary', { hasText: '指標' }).click(); await p.check('[data-opt=log]'); await p.keyboard.press('Escape');
+  const weekly = await checkTip(false, true);
+  await button.click(); assert.equal((await get(p, 'al')).at(-1).p, weekly, '不必重選就能存下切換後的週線提醒');
+  await visit(p, 'watch/al'); await p.waitForSelector('#al [data-ad]');
+  assert.match(await p.locator('#al').innerText(), /日線趨勢線.*線價/);
+  console.log(`✓ ${mode} 畫線、設提醒、重新整理還在`);
   assert.deepEqual(err, []); await c.close(); return `${mode} 畫線`;
 }
 async function finger() {

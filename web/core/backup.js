@@ -1,6 +1,6 @@
 // 備份與還原：只收認得的欄位，並逐項檢查格式，避免壞掉或惡意的備份檔弄壞畫面。
 import { cleanConds } from './screen.js';
-import { clean as cleanAlarm } from './alarm.js';
+import { clean as cleanAlarm, isLine } from './alarm.js';
 import { MOST, tidy as tidyInk } from './ink.js';
 export const ID = /^[\w.^=-]{1,12}$/;
 const num = v => Number.isFinite(+v) && +v > 0, str = (v, n) => String(v ?? '').slice(0, n), isObj = v => v && typeof v === 'object' && !Array.isArray(v), day = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
@@ -66,7 +66,7 @@ const RULES = {
   // 收藏的頁面：網址和名稱
   fav: v => arr(v, 30, x => /^[\w.^=,/-]{1,60}$/.test(x?.h || '') && x.t ? { h: x.h, t: text(x.t, 24) } : null),
   wl: v => Array.isArray(v) ? ids(v) : null, pos: v => Array.isArray(v) ? v.slice(0, caps.pos[0]).filter(p => ID.test(p?.id || '') && amount(p.shares) && amount(p.cost) && Number.isFinite(p.shares * p.cost)).map(p => ({ id: p.id, shares: +p.shares, cost: +p.cost, stop: num(p.stop) ? +p.stop : null })) : null,
-  al: v => arr(v, MAX_ALARMS, a => stockCode(a?.id) && typeof a.op === 'string' && amount(a.p) ? cleanAlarm({ ...a, id: String(a.id) }, ID, day) : null), cal: v => isObj(v) ? { scope: ['mine', 'all', 'mk'].includes(v.scope) ? v.scope : 'all', off: Array.isArray(v.off) ? v.off.map(String).filter(x => /^[a-z]{2,8}$/.test(x)).slice(0, 10) : [] } : null,
+  al: v => arr(v, MAX_ALARMS, a => stockCode(a?.id) && typeof a.op === 'string' && (isLine(a) || amount(a.p)) ? cleanAlarm({ ...a, id: String(a.id) }, ID, day) : null), cal: v => isObj(v) ? { scope: ['mine', 'all', 'mk'].includes(v.scope) ? v.scope : 'all', off: Array.isArray(v.off) ? v.off.map(String).filter(x => /^[a-z]{2,8}$/.test(x)).slice(0, 10) : [] } : null,
   // 模擬帳戶：下過的單和一開始的假錢
   sim: v => arr(v, caps.sim[0], o => uid.test(o?.i || '') && ['buy', 'sell', 'stop'].includes(o.t) && /^\d\w{3,5}$/.test(o.id || '') && day(o.d) && (num(o.q) || o.t === 'stop' && num(o.s)) ? { i: o.i, t: o.t, id: o.id, q: num(o.q) ? Math.floor(+o.q) : 0, d: o.d, p: num(o.p) ? +o.p : 0, s: num(o.s) ? +o.s : 0, u: stamp(o.u), ...dead(o) } : null), simc: v => num(v) && +v <= 1e11 ? +v : null,
   // 觀念測驗：答對和答錯的題號
