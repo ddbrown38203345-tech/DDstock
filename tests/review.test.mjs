@@ -1,7 +1,7 @@
 // 1.8.0 檢查時找到的錯誤，每一個都留一條測試，免得又壞掉
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { HELD, book, dayGain, missing, parsePaste, postings } from '../web/core/ledger.js'; import { health, stance } from '../web/core/health.js'; import { FEE, replay } from '../web/core/risk.js';
-import { parseHoldingsByWeek, parseInstOTC } from '../lib/providers.mjs'; import { payouts } from '../lib/etf-open.mjs'; import { sourceDateOK } from '../lib/open-cache.mjs'; import { weekdaysBack } from '../lib/demo.mjs'; import { applyEx, mergeEx } from '../lib/series.mjs';
+import { parseHoldingsByWeek, parseInstOTC } from '../lib/providers.mjs'; import { payouts } from '../lib/etf-open.mjs'; import { sourceDateOK } from '../lib/open-cache.mjs'; import { weekdaysBack } from '../lib/demo.mjs'; import { applyEx, mergeEx } from '../lib/series.mjs';; import { decide } from '../scripts/notify.mjs'; import { indexTape } from '../scripts/build-data.mjs';
 
 const T = (t, id, d, q, p = 0, o = {}) => ({ i: t + id + d + q, t, id, d, q, p, ...o }), near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 
@@ -45,4 +45,11 @@ test('ETF 配息表：已經有這個月的除息日時，資料日寫今天，�
 test('除權息改期：只留新的那天，價格不會還原兩次；已經過去的照留', () => {
   const e = d => ({ date: d, cash: 5 }), l = mergeEx([e('2026-11-02'), e('2026-12-10')], [e('2026-12-17')], '2026-12-08'); assert.deepEqual(l.map(x => x.date), ['2026-11-02', '2026-12-17']); assert.deepEqual(mergeEx([e('2026-12-10')], [e('2026-12-17')], '2026-12-10').length, 2, '已經除過的不能刪');
   const D = ['2026-12-08', '2026-12-09', '2026-12-10', '2026-12-17', '2026-12-18'], b = { bars: D.map((d, i) => [d, 100, 100, 100, i < 3 ? 100 : 95, 10]), adj: D.map((d, i) => i < 3 ? 100 : 95) }; assert.ok(Math.abs(applyEx(b, l.slice(1)).adj[0] - 95) < 1e-9);
+});
+test('月初提醒：報告沒產生、不是當天，或那一項查不到時，照原本的日期提醒，不能安靜下來', () => {
+  const m = { asOf: '2027-01-04', signals: [], index: { close: 28000, chg: 0 }, light: { level: 2, score: 60, since: 2, name: '黃燈', max: 60 } }, todo = [{ k: 'laws', t: '稅率', next: '2027-01' }, { k: 'node', t: '執行環境', next: '2027-04' }], say = upkeep => decide({ market: m, rows: [], sent: { day: '2026-12-31', on: [] }, todo, upkeep }).out.map(x => x.text).filter(t => /不會自動更新/.test(t)).join(), rep = (a, b, asOf = m.asOf) => ({ asOf, rows: [{ k: 'laws', state: a }, { k: 'node', state: b }] });
+  for (const u of [undefined, null, {}, rep('正常', '正常', '2026-12-31'), rep('這次查不到', '這次查不到')]) { assert.match(say(u), /稅率/); assert.doesNotMatch(say(u), /執行環境/); } assert.equal(say(rep('正常', '正常')), ''); assert.match(say(rep('正常', '要看')), /執行環境/); assert.doesNotMatch(say(rep('正常', '要看')), /稅率/);
+});
+test('大盤：已經公布的休市日，就算不在交易日曆的範圍裡，也不能多一根 K 棒', () => {
+  const a = Array.from({ length: 1600 }, (_, i) => new Date(Date.UTC(2020, 0, 1) + i * 864e5).toISOString().slice(0, 10)).map(d => [d, 10, 11, 9, 10, 0]), at = new Date(Date.parse(a.at(-1)[0]) + 864e5).toISOString().slice(0, 10), extra = [...a, [at, 10, 10, 10, 10, 0]], tape = h => indexTape({ taiex: a, calendar: [], holidays: h }, { TWII: extra }).last; assert.equal(tape([]), at); assert.equal(tape([[at, '颱風', 1, '']]), a.at(-1)[0]); assert.equal(tape([[at, '開始交易日', 0, '']]), at, '有開盤的紀念日要留著');
 });

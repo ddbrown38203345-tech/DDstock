@@ -122,7 +122,8 @@ export async function run({ dir = process.env.OUT_DIR || 'web/data', cache = pro
   const one = read('web/know/one')?.rows, tags = read('web/know/tags')?.rows, crash = read('web/know/crash')?.rows;
   const reviewed = Object.fromEntries(read('web/know/todo').rows.map(r => [r.k, r]));
   const { listed, reports, prices, observed, co, traps } = tables(dir, cache, m);
-  const topic = topics(day, co, tags?.map(t => t.n).concat(THEMES.map(t => t.name)));
+  // 週末和早上的公告日會比最後交易日新，用今天的日期算，不能當成未來的丟掉
+  const topic = topics(m.demo || !day ? day : taipei(now), co, tags?.map(t => t.n).concat(THEMES.map(t => t.name)));
   const profile = profiles({ day, listed, one, previous: state.seen, reports, traps });
   const off = offline || !!m.demo || !day;
   const week = await weekly({ previous: state.week, now, major: majorNow, offline: off, request, wait, trial, deadline: start + 26000, save: w => save(base, { ...state, week: w }) });

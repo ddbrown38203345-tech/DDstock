@@ -235,12 +235,12 @@ test('八項皆有狀態和依據。示意檔跑兩次會比對上次全名，�
     assert.equal(offline.rows.find(x => x.k === 'basics').state, MISS);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
-test('月初推播只列「要看」，正常、查不到和同月第二次不打擾', () => {
+test('月初推播列「要看」和到期卻查不到的，正常和同月第二次不打擾', () => {
   const todo = [{ k: 'basics', t: '新公司', next: '2027-02' }, { k: 'stories', t: '大跌', next: '2027-01' }, { k: 'laws', t: '法規', next: '2027-01' }];
   const upkeep = { asOf: '2027-01-04', rows: [{ k: 'basics', state: LOOK }, { k: 'stories', state: OK }, { k: 'laws', state: MISS }] };
   const check = prior => decide({ market: { asOf: upkeep.asOf, signals: [], index: { close: 17800, chg: 0 }, light: { level: 2, score: 60, since: 2, name: '示意燈', max: 50 } }, rows: [], sent: { day: prior, on: [] }, todo, upkeep });
   const text = check('2026-12-30').out.map(x => x.text).join('\n');
-  assert.match(text, /新公司/); assert.doesNotMatch(text, /大跌|法規/);
+  assert.match(text, /新公司/); assert.match(text, /法規/, '到期又查不到，不能當成正常'); assert.doesNotMatch(text, /大跌/);
   assert.ok(!check('2027-01-03').out.some(x => x.text.includes('新公司')));
 });
 

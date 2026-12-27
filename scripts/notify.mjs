@@ -29,10 +29,10 @@ export const marker = topic => s => createHash('sha256').update(`${topic}|${s}`)
 // 收盤後要送什麼。sent：上次送過的紀錄 { day, on: [還在發生的價位提醒], did: { 編號: 說過的是哪一天的報價 } }；live：盤中送過的 { day, k: [] }，同一天不再送一次
 // todo：web/know/todo.json，不會自動更新的內容。到期的每個月提醒一次
 export function decide({ market: m, rows, al = [], st = [], sent = {}, live = {}, mark = s => s, todo = [], upkeep }) {
-  // 只把當天報告的「要看」交給月初提醒。不改原始排程，舊版沒傳報告時沿用日期清單。
-  if (upkeep !== undefined) {
-    const review = new Set((upkeep?.asOf === m.asOf && Array.isArray(upkeep.rows) ? upkeep.rows : []).filter(x => x.state === '要看').map(x => x.k));
-    todo = todo.filter(x => review.has(x.k)).map(x => ({ ...x, next: m.asOf.slice(0, 7) }));
+  // 當天的報告說「要看」就提醒，說「正常」就不吵。查不到的項目，和報告沒產生、不是當天的時候，照原本的日期提醒，不能當成正常
+  if (upkeep?.asOf === m.asOf && Array.isArray(upkeep.rows)) {
+    const state = Object.fromEntries(upkeep.rows.map(x => [x.k, x.state]));
+    todo = todo.filter(x => state[x.k] !== '正常').map(x => state[x.k] === '要看' ? { ...x, next: m.asOf.slice(0, 7) } : x);
   }
   // 設定之後才分割或減資的，價位先換算成現在的股數
   const by = Object.fromEntries(rows.map(r => [r.id, r])), fit = x => ({ ...x, p: refit(x.p, x.at, by[x.id]) }); al = al.map(a => isPrice(a) ? fit(a) : a); st = st.map(fit); const L = m.light, out = [], fresh = sent.day !== m.asOf, key = a => mark(tag(a)), on = al.filter(a => hit(a, by[a.id])), told = live.day === m.asOf ? live.k || [] : [];
