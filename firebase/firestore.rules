@@ -3,14 +3,22 @@ rules_version = '2';
 // 用法：把「你的信箱@gmail.com」換成網站主人的 Gmail（全部小寫），整份貼到 Firebase 主控台 → Firestore Database → 規則，按「發布」。
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signed() { return request.auth != null && request.auth.token.email_verified == true; }
     function mail() { return request.auth.token.email.lower(); }
-    function owner() { return signed() && mail() == '你的信箱@gmail.com'; }
+    function google() { return request.auth.token.firebase.sign_in_provider == 'google.com'; }
+    // 信箱要確認過。Gmail 只認用 Google 登入的，免得有人拿你的信箱另外設一組密碼
+    function signed() { return request.auth != null && request.auth.token.email_verified == true && (google() || !mail().matches('.*@(gmail|googlemail)[.]com')); }
+    function owner() { return signed() && google() && mail() == '你的信箱@gmail.com'; }
     function member() { return owner() || (signed() && exists(/databases/$(database)/documents/members/$(mail()))); }
     // 名單：只有網站主人看得到、改得了
     match /members/{email} {
       allow get, list, delete: if owner();
       allow create, update: if owner() && email == email.lower() && request.resource.data.keys().hasOnly(['v']);
+    }
+    // 申請加入：每個人只能送出、收回自己的信箱，只有網站主人看得到、能處理
+    match /requests/{email} {
+      allow get, list: if owner();
+      allow delete: if owner() || (signed() && email == mail());
+      allow create, update: if signed() && email == mail() && request.resource.data.keys().hasOnly(['v']) && request.resource.data.v == 1;
     }
     // 打開看盤資料的鑰匙：名單上的人讀得到，只有網站主人能放、能換
     match /site/key {

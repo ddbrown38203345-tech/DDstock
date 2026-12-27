@@ -8,7 +8,7 @@ import { syncable } from './core/merge.js';
 import { claudeStore } from './core/claude.js';
 
 // kind：off 還沒設定、wait 確認中、out 沒登入、in 已登入。sync：有沒有打開同步。ask：第一次連結時兩邊各有多少資料
-export const S = { kind: 'off', sync: false, who: null, at: 0, err: '', ask: null, busy: false, claude: false };
+export const S = { kind: 'off', sync: false, who: null, at: 0, err: '', ask: null, busy: false, claude: false, asks: 0, look: false };
 const subs = new Set(), tell = () => { for (const f of [...subs]) f(S); }; export const watch = f => { subs.add(f); f(S); return () => subs.delete(f); };
 let P = null, timer = 0, going = null, dirty = false, miss = 0;
 export const conf = () => { const own = store.get('cloud', null); return ready(CLOUD) ? CLOUD : ready(own) ? own : null; };
@@ -35,7 +35,7 @@ export function run(choice) {
   return going;
 }
 // 主動停止後，下次打開也不要自己又同步起來
-const quit = (msg, unlink) => { P?.forget(); if (S.claude) store.raw('nosync', 1); else { store.del('auth'); store.del('syncon'); } if (unlink) store.del('sync'); S.kind = 'out'; S.sync = false; S.who = null; S.ask = null; review = undefined; S.at = 0; S.err = msg || ''; tell(); };
+const quit = (msg, unlink) => { P?.forget(); if (S.claude) store.raw('nosync', 1); else { store.del('auth'); store.del('syncon'); store.del('boss'); S.asks = 0; } if (unlink) store.del('sync'); S.kind = 'out'; S.sync = false; S.who = null; S.ask = null; review = undefined; S.at = 0; S.err = msg || ''; tell(); };
 
 // ── 登入、登出 ──
 export async function signIn() {
@@ -51,6 +51,12 @@ async function finish(hash) {
     const bad = wrong(claims(r.token), { clientId: c.clientId, nonce: o.nonce }); if (bad) throw new Error(bad); P = provider(c); S.who = await P.enter(r.token, o.raw); S.kind = 'in'; S.sync = !!store.get('syncon', 0); tell();
   } catch (e) { S.kind = 'out'; S.who = null; S.err = e.message; tell(); }
 }
+// 用其他信箱。mode：join 註冊（順便寄確認信）、login 登入。Gmail 一律走 Google：雲端規則不認用密碼登入的 Gmail，免得有人先拿走你的信箱
+export const isGmail = m => /@g(oogle)?mail\.com\s*$/i.test(m);
+export async function mail(mode, email, pw) { const c = conf(); if (!c) throw new Error('這個網站還沒設定登入'); P = provider(c); S.who = await P[mode](email, pw); S.kind = 'in'; S.sync = false; S.err = ''; tell(); if (mode === 'join') await P.confirm().catch(() => {}); }
+export const confirm = () => P.confirm(), ask = () => P.ask(), reset = email => provider(conf()).reset(email);
+// 不加入了：收回申請，連雲端的紀錄和帳號一起刪掉。帳號沒刪成（登入太久）時回傳 false
+export async function leave() { await P.unask().catch(() => {}); const all = await P.drop().catch(() => P.leave()); quit('', true); return all; }
 // wipe：連這台的資料一起清掉，借用別人的裝置時用。還沒上傳完就不清，免得資料不見
 export async function signOut(wipe) {
   if (wipe && S.sync) { if (going) await going; await run(); if (S.err || S.ask) throw new Error('還有資料沒有同步到雲端，先不清除。請確認網路後再試'); }
@@ -78,8 +84,9 @@ export async function start(back) {
 
 // ── 上鎖網站的門口（gate.js）──
 // 登入，拿打開看盤資料的鑰匙；不碰這台的任何紀錄。back：從 Google 回來時網址帶的內容
-// 回傳 key 鑰匙、no 不在名單上的信箱、off 主人沒有開放、again 要重新登入、err 為什麼不行
-export async function door(back) {
+// fresh：剛登入或剛註冊，順便把申請送給管理員
+// 回傳 key 鑰匙、no 還沒被同意的信箱（asked 申請有沒有送出去）、wait 還沒按確認信的信箱、off 主人沒有開放、again 要重新登入、err 為什麼不行
+export async function door(back, fresh) {
   if (back) await finish(back); else init(); if (S.kind !== 'in') return { err: S.err, again: true };
   try {
     const key = await P.key(); if (key) return { key }; const mine = await boss();
@@ -87,11 +94,17 @@ export async function door(back) {
   }
   catch (e) {
     if (e.status !== 403) return { err: e.message, again: !!e.out }; const no = S.who.email;
-    // 剛登入、雲端也沒有他的東西：把登入紀錄刪掉，不留下信箱
-    if (back && await P.read().catch(() => 1) === null) await P.leave(); quit(''); return { no };
+    try { if (!await P.checked()) return { wait: no }; } catch (x) { return { err: x.message, again: !!x.out }; }
+    return { no, asked: fresh ? await P.ask().then(() => true, () => false) : undefined };
   }
 }
 // 是不是管理員：名單只有雲端規則裡寫的那個信箱讀得到，讀得到就是。連不上也當成不是
 export const boss = () => P ? P.members().then(() => true, () => false) : Promise.resolve(false);
+// 打開網站時，看有沒有人在等管理員同意。每台裝置登入後問一次，被拒絕就是家人，之後不再問
+export const note = n => { if (S.asks !== n) { S.asks = n; tell(); } };
+export const waiting = async () => {
+  if (!P || S.claude || S.kind !== 'in' || store.get('boss', 1) === 0) return;
+  try { const n = (await P.asks()).length; store.raw('boss', 1); note(n); } catch (e) { if (e.status === 403) store.raw('boss', 0); }
+};
 // 名單和鑰匙，只有網站主人叫得動
 export const family = () => P;

@@ -60,7 +60,7 @@ function notice() {
     icon.parentElement.setAttribute('aria-label', 'DDstock 示意資料，回到速報'); icon.before(tag);
   }
   const e = $('#notice'); let t = '', b = null, quiet = false; const old = info && !GUEST && (Date.now() - Date.parse(info.asOf + 'T14:00:00+08:00')) / 864e5 > 5 && !(twDay() < info.nextOpen); // 連假還沒開市不算過舊
-  if (GUEST) { t = '你現在是 DD 的訪客，只是來參觀，沒有建立帳號。畫面上是示意資料，不是真實行情。'; b = ['登入', () => location.assign('./')]; } else if (info?.demo) t = '目前顯示的是示意資料（亂數產生），不是真實行情。'; else if (!navigator.onLine) t = `目前沒有網路，顯示的是${info ? ` ${info.asOf} ` : ''}存下來的資料。`; else if (fresh) { t = '有新的資料。'; b = ['載入', () => location.reload()]; } else if (stale) { t = '已從雲端帶回其他裝置的修改。'; b = ['更新畫面', () => route()]; } else if (old) t = PACK ? `這份快照停在 ${info.asOf}，已經超過 5 天，而且不會自動更新，請先不要拿來判斷進出。` : `資料停在 ${info.asOf}，已經超過 5 天沒有更新，請先不要拿來判斷進出。`; else if (!KEPT && cloud.S.kind !== 'in') t = '這個瀏覽器不允許儲存，關掉頁面後，自選和持股紀錄會不見。'; else if (PACK) { t = `${info?.asOf || ''} 收盤的快照，不會自動更新`; quiet = true; }
+  if (GUEST) { t = '你現在是 DD 的訪客，只是來參觀，沒有建立帳號。畫面上是示意資料，不是真實行情。'; b = ['登入', () => location.assign('./')]; } else if (info?.demo) t = '目前顯示的是示意資料（亂數產生），不是真實行情。'; else if (!navigator.onLine) t = `目前沒有網路，顯示的是${info ? ` ${info.asOf} ` : ''}存下來的資料。`; else if (fresh) { t = '有新的資料。'; b = ['載入', () => location.reload()]; } else if (stale) { t = '已從雲端帶回其他裝置的修改。'; b = ['更新畫面', () => route()]; } else if (old) t = PACK ? `這份快照停在 ${info.asOf}，已經超過 5 天，而且不會自動更新，請先不要拿來判斷進出。` : `資料停在 ${info.asOf}，已經超過 5 天沒有更新，請先不要拿來判斷進出。`; else if (cloud.S.asks) { t = `有 ${cloud.S.asks} 個人申請加入，等你同意。`; b = ['去看', () => { cloud.S.look = true; location.hash = 'acct'; $('.wait')?.scrollIntoView({ block: 'center' }); }]; } else if (!KEPT && cloud.S.kind !== 'in') t = '這個瀏覽器不允許儲存，關掉頁面後，自選和持股紀錄會不見。'; else if (PACK) { t = `${info?.asOf || ''} 收盤的快照，不會自動更新`; quiet = true; }
   e.hidden = !t; e.classList.toggle('quiet', quiet); e.textContent = t; if (b) { const x = document.createElement('button'); x.textContent = b[0]; x.onclick = b[1]; e.append(x); }
 }
 addEventListener('online', notice); addEventListener('offline', notice);
@@ -70,7 +70,7 @@ let peeked = Date.now(); addEventListener('visibilitychange', async () => { if (
 // 其他裝置的修改同步進來：沒在輸入、也不是在看線圖時直接重畫，否則讓使用者自己按
 addEventListener('dd:synced', () => { applySettings(); const a = document.activeElement; if (parse().arg == null && !(a?.closest('#view') && a.matches('input,textarea,select')) && !$('dialog[open]')) route(); else { stale = true; notice(); } });
 // 同步沒有成功、或要他選怎麼合併時，三條線上面放一個點；細節在選單裡
-cloud.watch(S => { const e = $('#menu'), bad = S.kind === 'in' && (S.err || S.ask); e.classList.toggle('bad', !!bad); e.setAttribute('aria-label', `選單：收藏、畫面、學習、設定${bad ? '。同步需要你看一下' : ''}`); });
+let asks = 0; cloud.watch(S => { if (S.asks !== asks) { asks = S.asks; notice(); } const e = $('#menu'), bad = S.kind === 'in' && (S.err || S.ask); e.classList.toggle('bad', !!bad); e.setAttribute('aria-label', `選單：收藏、畫面、學習、設定${bad ? '。同步需要你看一下' : ''}`); });
 
 (async () => {
   route(); load('market').then(m => { info = m; $('#asof').textContent = `資料日 ${info.asOf}`; notice(); }).catch(() => { /* 由各頁顯示錯誤 */ });
@@ -96,5 +96,5 @@ cloud.watch(S => { const e = $('#menu'), bad = S.kind === 'in' && (S.err || S.as
   document.addEventListener('click', e => { const k = e.target.closest('[data-look]')?.dataset.look.split(':'); if (!k) return; setLook(...k); if (k[0] === 'mode' && !e.target.closest('.seg')) toast(k[1] === 'easy' ? '已切換到簡易版，只留結論和該做什麼' : '已切換到專業版，顯示全部數據'); });
   // 「/」快速搜尋
   addEventListener('keydown', e => { if (e.key === '/' && !e.target.closest?.('input,textarea,select')) { e.preventDefault(); q.focus(); } });
-  register(); if (GUEST) return; cloud.start(back); push.start(); recheck();
+  register(); if (GUEST) return; cloud.start(back); push.start(); recheck(); cloud.waiting();
 })();

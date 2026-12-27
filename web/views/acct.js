@@ -16,14 +16,22 @@ export const RULES = `rules_version = '2';
 // 用法：把「你的信箱@gmail.com」換成網站主人的 Gmail（全部小寫），整份貼到 Firebase 主控台 → Firestore Database → 規則，按「發布」。
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signed() { return request.auth != null && request.auth.token.email_verified == true; }
     function mail() { return request.auth.token.email.lower(); }
-    function owner() { return signed() && mail() == '你的信箱@gmail.com'; }
+    function google() { return request.auth.token.firebase.sign_in_provider == 'google.com'; }
+    // 信箱要確認過。Gmail 只認用 Google 登入的，免得有人拿你的信箱另外設一組密碼
+    function signed() { return request.auth != null && request.auth.token.email_verified == true && (google() || !mail().matches('.*@(gmail|googlemail)[.]com')); }
+    function owner() { return signed() && google() && mail() == '你的信箱@gmail.com'; }
     function member() { return owner() || (signed() && exists(/databases/$(database)/documents/members/$(mail()))); }
     // 名單：只有網站主人看得到、改得了
     match /members/{email} {
       allow get, list, delete: if owner();
       allow create, update: if owner() && email == email.lower() && request.resource.data.keys().hasOnly(['v']);
+    }
+    // 申請加入：每個人只能送出、收回自己的信箱，只有網站主人看得到、能處理
+    match /requests/{email} {
+      allow get, list: if owner();
+      allow delete: if owner() || (signed() && email == mail());
+      allow create, update: if signed() && email == mail() && request.resource.data.keys().hasOnly(['v']) && request.resource.data.v == 1;
     }
     // 打開看盤資料的鑰匙：名單上的人讀得到，只有網站主人能放、能換
     match /site/key {
@@ -48,7 +56,7 @@ service cloud.firestore {
 const twice = (b, text, fn) => { b.onclick = () => { if (b.dataset.sure) return fn(); const old = b.textContent; b.dataset.sure = 1; b.textContent = text; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = old; } }, 5000); }; };
 
 export default function (box) {
-  if (GUEST) { box.innerHTML = '<h1>帳號與同步</h1><div class="card" style="margin-top:14px"><h2 style="margin-top:0">你現在是訪客</h2><p>沒有建立帳號，也沒有上傳任何資料。這裡可以隨意按、隨意記，都只是示範，不會和正式的紀錄混在一起。</p><p style="margin-top:10px">想看真實行情，先請網站主人把你的 Gmail 加進名單，再用 Google 登入。</p><p class="row" style="margin-top:14px"><a class="btn main" href="./">回到登入畫面</a></p></div>'; return; }
+  if (GUEST) { box.innerHTML = '<h1>帳號與同步</h1><div class="card" style="margin-top:14px"><h2 style="margin-top:0">你現在是訪客</h2><p>沒有建立帳號，也沒有上傳任何資料。這裡可以隨意按、隨意記，都只是示範，不會和正式的紀錄混在一起。</p><p style="margin-top:10px">想看真實行情，回到登入畫面註冊，等管理員同意就看得到。</p><p class="row" style="margin-top:14px"><a class="btn main" href="./">回到登入畫面</a></p></div>'; return; }
   box.innerHTML = '<h1>帳號與同步</h1><div id="o" style="margin-top:14px"></div><div id="f"></div><div id="g"></div>'; const o = $('#o', box), g = $('#g', box); let shown = '', bad = '', kin = '', boss = false;
   const fail = e => { bad = e.message; shown = ''; draw(cloud.S); }, home = me => { if (LOCKED && kin !== me) { kin = me; boss = false; family($('#f', box), me).then(b => { if (b && kin === me) { boss = true; draw(cloud.S); } }); } };
   // 用 Google 進來的，登出就是離開：連打開資料的鑰匙一起丟掉，回到門口
@@ -96,7 +104,7 @@ export default function (box) {
   // 網站主人做一次的設定
   function guide(off) {
     const url = cloud.home();
-    g.innerHTML = `<h2>網站主人：${off ? '開啟' : '更改'} Google 登入</h2><details class="card" ${off ? 'open' : ''}><summary>設定步驟（只做一次，免費，不用綁信用卡）</summary><ol class="steps"><li><b>建立 Firebase 專案。</b>用你要當<b>管理員</b>的 Gmail 打開 ${link('https://console.firebase.google.com/', 'Firebase 主控台')}，按「建立專案」，名稱隨意，Google Analytics 可以關掉。</li><li><b>開啟 Google 登入。</b>左邊選單找 Authentication（可能收在 Security 裡）→ 開始使用 → Sign-in method → Google → 啟用，選自己的信箱當支援信箱，按儲存。</li><li><b>建立資料庫。</b>左邊選單找 Firestore（可能收在 Databases &amp; Storage 裡）→ 建立資料庫。問到版本選 Standard，位置選 asia-east1（台灣），用正式版（production）模式。建好後打開「規則」分頁，整份換成下面這段，按「發布」。這段規則決定<b>誰是管理員</b>、誰能進來，也讓每個人只能看自己的紀錄。<label for="cb" style="margin-top:8px">管理員的 Gmail（就是你自己的。只用來填進規則，不會上傳）<input id="cb" type="email" autocomplete="email" placeholder="名字@gmail.com"></label><button id="cr" style="margin-top:8px">複製存取規則</button></li><li><b>拿到設定值。</b>左上齒輪 → 專案設定 → 最下面「你的應用程式」按網頁圖示 <code>&lt;/&gt;</code> 註冊，把畫面上 <code>firebaseConfig</code> 那段複製起來。</li><li><b>允許這個網址登入。</b>打開 ${link('https://console.cloud.google.com/apis/credentials', 'Google Cloud 憑證頁')}（上方要選同一個專案），點「OAuth 2.0 用戶端 ID」裡的網頁用戶端。在「已授權的重新導向 URI」新增下面這個網址並儲存，再複製同一頁的「用戶端 ID」。<br><code id="ru">${esc(url)}</code><br><button id="cu" style="margin-top:8px">複製網址</button></li></ol><form id="cf" style="margin-top:14px"><label for="ct">把 firebaseConfig 那段和用戶端 ID 都貼在這裡<textarea id="ct" rows="6" spellcheck="false" autocomplete="off" placeholder="apiKey: &quot;…&quot;, projectId: &quot;…&quot;&#10;…apps.googleusercontent.com"></textarea></label><p style="margin-top:12px"><button class="main">儲存設定</button></p><div id="cm" aria-live="polite"></div></form></details>`;
+    g.innerHTML = `<h2>網站主人：${off ? '開啟' : '更改'} Google 登入</h2><details class="card" ${off ? 'open' : ''}><summary>設定步驟（只做一次，免費，不用綁信用卡）</summary><ol class="steps"><li><b>建立 Firebase 專案。</b>用你要當<b>管理員</b>的 Gmail 打開 ${link('https://console.firebase.google.com/', 'Firebase 主控台')}，按「建立專案」，名稱隨意，Google Analytics 可以關掉。</li><li><b>開啟 Google 登入。</b>左邊選單找 Authentication（可能收在 Security 裡）→ 開始使用 → Sign-in method → Google → 啟用，選自己的信箱當支援信箱，按儲存。家人沒有 Gmail 的話，同一頁再啟用「電子郵件／密碼」（Email/Password），他們就能用其他信箱註冊。</li><li><b>建立資料庫。</b>左邊選單找 Firestore（可能收在 Databases &amp; Storage 裡）→ 建立資料庫。問到版本選 Standard，位置選 asia-east1（台灣），用正式版（production）模式。建好後打開「規則」分頁，整份換成下面這段，按「發布」。這段規則決定<b>誰是管理員</b>、誰能進來，也讓每個人只能看自己的紀錄。<label for="cb" style="margin-top:8px">管理員的 Gmail（就是你自己的。只用來填進規則，不會上傳）<input id="cb" type="email" autocomplete="email" placeholder="名字@gmail.com"></label><button id="cr" style="margin-top:8px">複製存取規則</button></li><li><b>拿到設定值。</b>左上齒輪 → 專案設定 → 最下面「你的應用程式」按網頁圖示 <code>&lt;/&gt;</code> 註冊，把畫面上 <code>firebaseConfig</code> 那段複製起來。</li><li><b>允許這個網址登入。</b>打開 ${link('https://console.cloud.google.com/apis/credentials', 'Google Cloud 憑證頁')}（上方要選同一個專案），點「OAuth 2.0 用戶端 ID」裡的網頁用戶端。在「已授權的重新導向 URI」新增下面這個網址並儲存，再複製同一頁的「用戶端 ID」。<br><code id="ru">${esc(url)}</code><br><button id="cu" style="margin-top:8px">複製網址</button></li></ol><form id="cf" style="margin-top:14px"><label for="ct">把 firebaseConfig 那段和用戶端 ID 都貼在這裡<textarea id="ct" rows="6" spellcheck="false" autocomplete="off" placeholder="apiKey: &quot;…&quot;, projectId: &quot;…&quot;&#10;…apps.googleusercontent.com"></textarea></label><p style="margin-top:12px"><button class="main">儲存設定</button></p><div id="cm" aria-live="polite"></div></form></details>`;
     $('#cr', g).onclick = () => { const m = $('#cb', g).value.trim().toLowerCase(); if (!/^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(m)) return toast('先在上面填管理員的 Gmail'); copy(RULES.replace('你的信箱@gmail.com\'; }', `${m}'; }`), '已複製，貼到 Firebase 的「規則」分頁'); }; $('#cu', g).onclick = () => copy(url, '已複製網址');
     $('#cf', g).onsubmit = e => {
       e.preventDefault(); const c = readConfig($('#ct', g).value), miss = [['apiKey', 'apiKey'], ['projectId', 'projectId'], ['clientId', '用戶端 ID（結尾是 apps.googleusercontent.com）']].filter(([k]) => !c[k]).map(x => x[1]), m = $('#cm', g);
