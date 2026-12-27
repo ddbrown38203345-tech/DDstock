@@ -1,0 +1,146 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { hostOf, matchSite, resultText } from '../web/views/trap.js';
+import { collectScam, exampleScam, fetchScam, parseScam, resourceOf, validScam } from '../lib/scam.mjs';
+
+const h = '民國年月,網域,網站性質,法律依據,聲請單位';
+const sample = rows => '\ufeff' + h + '\r\n' + rows.map(([m, x]) => [m, '"' + x + '"', '"合併,分類"', '條文', '單位'].join(',')).join('\r\n') + '\r\n';
+const data = sample([['11509', 'WWW.morepay.invalid/a#123'], ['11510', 'morepay.invalid'], ['11511', 'vip.trade.invalid'], ['11510', '股市.example']]);
+const parsed = parseScam(data, '2026-12-27');
+const groups = ['morepay.invalid', 'vip.trade.invalid', new URL('https://股市.example').hostname].sort();
+
+test('按欄名解析民國年月，去重，只留網域和最新涵蓋月份，不能留下路徑或標題', () => {
+  assert.deepEqual(parsed, { asOf: '2026-11', domains: groups });
+  assert.equal(validScam(parsed, '2026-12-27'), true);
+  for (const d of [[], ['not-a-domain'], ['ok.invalid/secret'], ['ok.invalid', 'ok.invalid'], ['ok.invalid', null], ['https://ok.invalid'], ['<b>.invalid']]) {
+    assert.equal(validScam({ ...parsed, domains: d }, '2026-12-27'), false);
+  }
+  assert.equal(validScam({ ...parsed, asOf: '2026-13' }, '2026-12-27'), false);
+  assert.equal(validScam({ ...parsed, asOf: '2027-01' }, '2026-12-27'), false);
+});
+
+test('舊站改版、欄名或年月錯誤、空回應、民國日期超前，都不能當成無詐騙', () => {
+  for (const p of ['<html>忙碌</html>', h, data.replace('網域', '網址'), data.replace('11511', '11513'), data.replace('11509', '11602'), sample([['11501', '無網址']]), data.slice(0, -9)]) {
+    assert.throws(() => parseScam(p, '2026-12-27'));
+  }
+});
+
+test('只取警政署 176455 的授權 CSV，資源網址跟著平台更換，不接受任意轉址', () => {
+  const base = 'https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/29E8E643-88ED-4952-B21E-BD42A3B7108C/resource/';
+  const file = base + '27AAA000-ABCD-4300-9F01-574936054A00/download';
+  const doc = { success: true, result: { datasetId: 176455, title: '165反詐騙諮詢專線_遭停止解析涉詐網站', license: '1',
+    distribution: [{ resourceFormat: 'CSV', resourceDownloadUrl: file }] } };
+  assert.equal(resourceOf(doc), file);
+  for (const fields of [{ datasetId: 160055 }, { license: '2' }, { title: '新資料' }, { distribution: [] }]) {
+    assert.throws(() => resourceOf({ ...doc, result: { ...doc.result, ...fields } }));
+  }
+  for (const url of [file + '?id=1', file.replace('moi.gov.tw', 'moi.gov.tw.example'), file.replace('https:', 'http:'), file.replace('29E8', '6666')]) {
+    const mirror = structuredClone(doc); mirror.result.distribution[0].resourceDownloadUrl = url;
+    assert.throws(() => resourceOf(mirror));
+  }
+});
+
+test('每次只讀平台說明與該次指定的檔案，CSV 欄位調序仍能辨識，首次遇到殘缺檔不標成正常', async () => {
+  const url = 'https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/29E8E643-88ED-4952-B21E-BD42A3B7108C/resource/27AAA000-ABCD-4300-9F01-574936054A00/download';
+  const seen = [], json = async (src, o) => {
+    assert.equal(o.tries, 1); seen.push(src);
+    return { success: true, result: { datasetId: 176455, title: '165反詐騙諮詢專線_遭停止解析涉詐網站', license: '1',
+      distribution: [{ resourceFormat: 'CSV', resourceDownloadUrl: url }] } };
+  };
+  const csv = '網域,民國年月\n' + Array.from({ length: 1100 }, (_, i) => 'test-' + i + '.invalid,11511').join('\n');
+  const result = await fetchScam('2026-12-27', json, async (src, o) => { seen.push(src); assert.equal(o.tries, 1); return csv; });
+  assert.deepEqual(seen, ['https://data.gov.tw/api/v2/rest/dataset/176455', url]);
+  assert.equal(result.domains.length, 1100);
+  await assert.rejects(fetchScam('2026-12-27', json, async () => data), /不完整/);
+});
+
+test('輸入只在本機比對，忽略大小寫、www、路徑、埠號、尾點、全形，不混淆主站與子網域', () => {
+  const withUsername = (name, dest) => {
+    const url = new URL('https://' + dest);
+    url.username = name;
+    return url;
+  };
+  for (const x of ['MorePay.Invalid', ' https://WWW.MorePay.invalid:443/entry/?a=1#cash ', 'http://m.vIp.trade.invalid/', 'ＭＯＲＥＰＡＹ。ＩＮＶＡＬＩＤ', 'ｍｏｒｅｐａｙ．ｉｎｖａｌｉｄ／ａ', 'morepay.invalid.', '//morepay.invalid/p', '股市.example', withUsername('example.org', 'morepay.invalid/login').href]) {
+    assert.equal(matchSite(x, parsed).kind, 'listed', x);
+  }
+  for (const x of ['notmorepay.invalid', 'trade.invalid', 'morepay.invalid.example', withUsername('morepay.invalid', 'trust.example').href.slice(8, -1), 'https://trust.example/?url=morepay.invalid']) {
+    assert.equal(matchSite(x, parsed).kind, 'miss', x);
+  }
+  assert.equal(hostOf('https://WWW.morepay.invalid/a?a=1'), 'morepay.invalid');
+});
+
+test('形似網域只報近似，網站名稱只提示名稱相符，不把近似當成官方指控', () => {
+  for (const x of ['m０repay.invalid', 'm0repay.invalid', 'mоrepay.invalid', 'https://m.Μοrepay.invalid/a']) {
+    const r = matchSite(x, parsed); assert.equal(r.kind, 'similar', x); assert.match(resultText(r), /近似|相似/);
+  }
+  assert.equal(matchSite('Morepay', parsed).kind, 'name');
+  for (const label of ['Ｍ０ＲＥＰＡＹ', 'm0repay', 'mοrepay']) {
+    const m = matchSite(label, parsed);
+    assert.equal(m.kind, 'similar'); assert.match(resultText(m), /近似/);
+  }
+  assert.equal(matchSite('More', parsed).kind, 'noName');
+  assert.equal(matchSite('家人投資網', parsed).kind, 'noName');
+  assert.equal(matchSite('m0repay.invalid', { domains: ['morepay.invalid', 'm0repay.invalid'] }).kind, 'listed');
+});
+
+test('不在名單上同時警示並附查證方法，無來源或輸入有誤時不能報沒列名', () => {
+  for (const q of ['', 'http://', 'javascript:alert(1)', 'file:///tmp/foo', 'a..example', '.example', 'http://a b.example', '<a>危險</a>', 'ftp://morepay.invalid', 'a'.repeat(4200)]) {
+    assert.equal(matchSite(q, parsed).kind, 'invalid', q.slice(0, 20));
+  }
+  for (const missing of [null, {}, { domains: [] }]) assert.equal(matchSite('morepay.invalid', missing).kind, 'unavailable');
+  for (const domains of [['https://not-a-domain.invalid'], ['<tag>'], [null]]) assert.equal(matchSite('test.invalid', { domains }).kind, 'unavailable');
+  for (const q of ['trust.example', 'a.example', 'morepay.invalid', 'm0repay.invalid', 'Morepay', '家人投資網']) {
+    const txt = resultText(matchSite(q, parsed));
+    assert.match(txt, /「不在名單上」不等於安全/); assert.match(txt, /165/); assert.match(txt, /券商/); assert.match(txt, /投顧/);
+    assert.doesNotMatch(txt, /[✔✓✅]|<a |https?:/);
+  }
+  assert.match(resultText(matchSite('trust.example', parsed)), /^不在名單上/);
+  assert.match(resultText(matchSite('morepay.invalid', parsed)), /^在名單上/);
+});
+
+test('國別的共用尾碼不能被當成整個名單的母網域', () => {
+  assert.equal(hostOf('https://www.com.tw/'), 'www.com.tw');
+  assert.equal(hostOf('com.tw'), '');
+  assert.equal(matchSite('another.com.tw', { domains: ['www.com.tw'] }).kind, 'miss');
+  assert.equal(matchSite('https://shop.www.com.tw', { domains: ['www.com.tw'] }).kind, 'listed');
+});
+
+test('示意名單只有三筆保留網域，實際來源無法讀取時絕不改用示意資料', async () => {
+  const demo = exampleScam('2026-12-24'); assert.equal(demo.demo, true); assert.equal(demo.domains.length, 3);
+  for (const d of demo.domains) { assert.match(d, /\.invalid$/); assert.equal(matchSite(d, demo).kind, 'listed'); }
+  const empty = await collectScam({ today: '2026-12-27', read: async () => null, write: async () => {}, fetch: async () => { throw new Error('離線'); } });
+  assert.equal(matchSite('x.invalid', empty).kind, 'unavailable'); assert.ok(!empty?.demo);
+});
+
+function cache() {
+  const saved = new Map(); let count = 0;
+  const read = async k => structuredClone(saved.get(k)), write = async (k, v) => { saved.set(k, structuredClone(v)); };
+  const run = (today, extra = {}) => collectScam({ today, read, write, fetch: async () => { count++; return structuredClone(parsed); }, ...extra });
+  return { run, count: () => count };
+}
+
+test('台北每個月最多一次，失敗也不重複抓；離線不消耗機會，重試成功解掉沿用狀態', async () => {
+  const c = cache(), now = await c.run('2026-12-01');
+  assert.deepEqual(now.domains, groups); assert.equal(now.checked, '2026-12-01'); assert.equal(now.stale, false);
+  assert.deepEqual(await c.run('2026-12-31'), now); assert.equal(c.count(), 1);
+  const off = await c.run('2027-01-01', { offline: true });
+  assert.equal(off.checked, now.checked); assert.equal(c.count(), 1);
+  let bad = 0;
+  const stale = await c.run('2027-01-02', { fetch: async () => { bad++; throw Error('查不到'); } });
+  assert.equal(bad, 1); assert.deepEqual(stale.domains, groups); assert.equal(stale.stale, true);
+  assert.equal(stale.asOf, '2026-11'); assert.equal(stale.checked, '2026-12-01');
+  assert.deepEqual(await c.run('2027-01-05'), stale); assert.equal(c.count(), 1);
+  const back = await c.run('2027-02-01');
+  assert.equal(back.stale, false); assert.equal(back.checked, '2027-02-01'); assert.equal(c.count(), 2);
+});
+
+test('網路或儲存壞掉不影響主流程，退回很舊月份或突然少一半都保留完整資料', async () => {
+  const c = cache(), ok = await c.run('2026-12-01');
+  for (const [i, changed] of [{ ...parsed, asOf: '2026-10' }, { ...parsed, domains: [groups[0]] }, null, { ...parsed, domains: ['<b>'] }].entries()) {
+    const old = await c.run('2027-0' + (i + 1) + '-01', { fetch: async () => changed });
+    assert.equal(old.checked, ok.checked); assert.equal(old.stale, true); assert.deepEqual(old.domains, groups);
+  }
+  const fail = async () => { throw Error('磁碟無法讀寫'); };
+  const x = await c.run('2027-09-01', { read: fail, write: fail });
+  assert.deepEqual(x.domains, groups);
+});
