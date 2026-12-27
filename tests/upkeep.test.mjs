@@ -97,3 +97,48 @@ test('2 重算後改名套用於名單和個股，舊行情還在的下市代號
   assert.ok(themes.themes.every(t => files['s/T_' + t.id].mem.every(x => x[0] !== old)));
   assert.deepEqual(files['s/' + old].themes, []);
 });
+
+import { trading, lawSource, laws, allowLaw } from '../lib/upkeep.mjs';
+
+const trade = (i, overrides = {}) => ({ id: String(3000 + i), date: day, c: 50, previous: 50, v: 1, ...overrides });
+test('5 成交價不合升降單位或超過一成，21 家才提醒，同一家公司只算一次', () => {
+  const normal = Array.from({ length: 22 }, (_, i) => trade(i, { c: 55 }));
+  assert.equal(trading(day, normal).state, OK);
+  const off = Array.from({ length: 21 }, (_, i) => trade(i, { c: 50.02, o: 51.02, h: 52.02, l: 49.02 }));
+  assert.equal(trading(day, off.slice(0, 20)).state, OK);
+  assert.equal(trading(day, [...off.slice(0, 20), off[0]]).state, OK);
+  assert.equal(trading(day, off).state, LOOK);
+  assert.equal(trading(day, normal.map(r => ({ ...r, h: 55.1 }))).state, LOOK);
+  assert.equal(trading(day, normal.map(r => ({ ...r, l: 44.9 }))).state, LOOK);
+  for (const key of ['fresh', 'ex', 'split']) assert.equal(trading(day, normal.map(r => ({ ...r, c: 70, [key]: true }))).state, OK);
+  assert.equal(trading(day, normal.map(r => ({ ...r, c: 70, etf: true }))).state, OK);
+  assert.equal(trading(day, normal.map(r => ({ ...r, v: 0 }))).state, MISS);
+  assert.equal(trading(day, normal.map(r => ({ ...r, date: '2026-12-23' }))).state, MISS);
+  assert.equal(trading(day, []).state, MISS);
+});
+const allow = 'User-agent: *\nDisallow: /\nAllow: /LawClass/LawAll.aspx\n';
+const lawPage = (name, articles) => '<a id="hlLawName">' + name + '</a><tr id="trLNNDate"><td>民國 115 年 1 月 2 日</td></tr>' +
+  articles.map(a => '<div class="row"><a name="' + a + '">條次</a><div class="law-article"><div class="line-0000">示意內容第' + a + '段</div></div></div>').join('');
+test('6 只在明確允許時讀法規全文。比對日期和條文，其他網頁內容不會造成誤報', () => {
+  assert.ok(allowLaw(allow));
+  for (const text of ['', 'User-agent: *\nDisallow: /', 'User-agent: other\nAllow: /LawClass/LawAll.aspx', allow + 'Disallow: /LawClass/LawAll.aspx?pcode=G0340078']) assert.ok(!allowLaw(text));
+  const spec = { name: '測試條例', articles: ['2', '2-1'] }, page = lawPage(spec.name, spec.articles);
+  const source = lawSource(page, spec);
+  assert.equal(source.date, '2026-01-02');
+  assert.deepEqual(lawSource(page + '<footer>日期不同</footer>', spec), source);
+  assert.equal(lawSource(page.replace('測試條例', '別的法規'), spec), null);
+  assert.equal(lawSource(page.replace('name="2-1"', 'name="4"'), spec), null);
+  const set = [source, source, source];
+  assert.equal(laws(set, set).state, OK);
+  assert.equal(laws([source, { ...source, date: '2026-11-01' }, source], set).state, LOOK);
+  assert.equal(laws([lawSource(page.replace('示意內容', '示意改過'), spec), source, source], set).state, LOOK);
+  assert.equal(laws(null, set).state, MISS);
+  assert.equal(laws([null, source, source], set).state, MISS);
+  assert.equal(laws(set, null).state, MISS);
+  assert.equal(laws(null, set, true).state, LOOK, '禁止讀取且到期時仍須人工確認');
+});
+
+test('5 只有正常價位卻沒有比價基準時，不能宣稱兩項都正常', () => {
+  assert.equal(trading(day, [trade(0, { previous: null })]).state, MISS);
+  assert.ok(!allowLaw(allow + 'Disallow: /LawClass/LawAll.aspx'));
+});
