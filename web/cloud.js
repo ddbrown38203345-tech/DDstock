@@ -1,4 +1,5 @@
 // 登入與雲端同步，兩件事分開：登入只用信箱確認是誰；紀錄要不要存一份到雲端，由使用者自己打開（S.sync），沒打開就只留在這台。
+// 每個 Gmail 各有一份紀錄（core/space.js），換帳號一定重新載入網頁，兩個帳號的紀錄不會混在一起
 // 沒有網路時照常使用，連上後自動補同步。私人快照版沒有 Google 登入，改用 Claude 帳號附的個人儲存空間
 import { store, KEPT } from './util.js';
 import { CLOUD } from './config.js';
@@ -6,6 +7,8 @@ import { firebase, ready, signInURL, readReturn, claims, wrong } from './core/go
 import { syncOnce } from './core/sync.js';
 import { syncable } from './core/merge.js';
 import { claudeStore } from './core/claude.js';
+import { mailOf } from './core/space.js';
+import { current, how, rawKey } from './lock.js';
 
 // kind：off 還沒設定、wait 確認中、out 沒登入、in 已登入。sync：有沒有打開同步。ask：第一次連結時兩邊各有多少資料
 export const S = { kind: 'off', sync: false, who: null, at: 0, err: '', ask: null, busy: false, claude: false };
@@ -23,7 +26,7 @@ const later = ms => { clearTimeout(timer); timer = setTimeout(() => { timer = 0;
 // 連不上，或別台正在同步（關掉到一半的頁面最多會占住 30 秒）：5 秒後再試，還是不行就越隔越久，最久一分鐘
 const again = () => later(Math.min(6e4, 5e3 * 2 ** miss++));
 export function run(choice) {
-  if (S.kind !== 'in' || !P || !S.sync) return Promise.resolve(); if (going) { dirty = true; return going; } clearTimeout(timer); timer = 0; S.busy = true; S.err = ''; tell(); const me = S.who.uid;
+  if (store.moved()) { location.reload(); return Promise.resolve(); } if (S.kind !== 'in' || !P || !S.sync) return Promise.resolve(); if (going) { dirty = true; return going; } clearTimeout(timer); timer = 0; S.busy = true; S.err = ''; tell(); const me = S.who.uid;
   going = (async () => {
     try {
       const r = await syncOnce({ store, P, uid: me, choice, review: choice ? review ?? null : undefined, auto: S.claude }); if (S.who?.uid !== me) return; if (r.state === 'gone') return quit('雲端那份已經在別的裝置刪除，這台停止同步。這台的資料都還在。', true);
@@ -34,10 +37,8 @@ export function run(choice) {
   })();
   return going;
 }
-// 這台有沒有打開同步。換了另一個帳號登入就不算，要再打開一次
-const syncing = uid => !!store.get('syncon', 0) && [undefined, uid].includes(store.get('sync', null)?.uid);
-// unlink：不只登出，也停止同步。登入失效的不用，重新登入就接著同步
-const quit = (msg, unlink) => { P?.forget(); if (S.claude) store.raw('nosync', 1); else store.del('auth'); if (unlink) { store.del('sync'); store.del('syncon'); } S.kind = 'out'; S.sync = false; S.who = null; S.ask = null; review = undefined; S.at = 0; S.err = msg || ''; tell(); };
+// unlink：不只登出，也停止同步。平常登出或登入失效，重新登入就接著同步。別的分頁已經換了帳號時，不能動到那個人的登入
+const quit = (msg, unlink) => { if (store.moved()) { location.reload(); return; } P?.forget(); if (S.claude) store.raw('nosync', 1); else store.del('auth'); if (unlink) { store.del('sync'); store.del('syncon'); } S.kind = 'out'; S.sync = false; S.who = null; S.ask = null; review = undefined; S.at = 0; S.err = msg || ''; tell(); };
 
 // ── 登入、登出 ──
 export async function signIn() {
@@ -47,25 +48,40 @@ export async function signIn() {
 }
 export const returning = () => !!readReturn(location.hash);
 async function finish(hash) {
-  const r = readReturn(hash), o = store.get('oauth', null), c = conf(); store.del('oauth'); S.err = ''; S.kind = 'wait'; tell();
+  const r = readReturn(hash), o = store.get('oauth', null), c = conf(), was = store.get('auth', null); store.del('oauth'); S.err = ''; S.kind = 'wait'; tell();
   try {
     if (!r || !c || !o || r.state !== o.state || Date.now() - o.at > 9e5) throw new Error('這次登入的來源對不上，為了安全沒有登入，請再按一次登入'); if (r.error) throw new Error(r.error === 'access_denied' ? '你取消了登入' : `Google 沒有完成登入（${r.error.slice(0, 40)}）`);
-    const bad = wrong(claims(r.token), { clientId: c.clientId, nonce: o.nonce }); if (bad) throw new Error(bad); P = provider(c); S.who = await P.enter(r.token, o.raw); S.kind = 'in'; S.sync = syncing(S.who.uid); tell();
+    const bad = wrong(claims(r.token), { clientId: c.clientId, nonce: o.nonce }); if (bad) throw new Error(bad); P = provider(c); S.who = await P.enter(r.token, o.raw); S.kind = 'in'; S.sync = false; tell();
+    // 這台原本登入的另一個 Gmail 留著，之後可以直接切換
+    const rest = store.get('accts', []).filter(a => a.uid !== S.who.uid); store.raw('accts', was?.rt && was.uid !== S.who.uid ? [...rest, was] : rest);
   } catch (e) { S.kind = 'out'; S.who = null; S.err = e.message; tell(); }
 }
 // wipe：連這台的資料一起清掉，借用別人的裝置時用。還沒上傳完就不清，免得資料不見
 export async function signOut(wipe) {
   if (wipe && S.sync) { if (going) await going; await run(); if (S.err || S.ask) throw new Error('還有資料沒有同步到雲端，先不清除。請確認網路後再試'); }
-  quit(''); store.del('syncon'); if (wipe) for (const k of store.keys()) if (!['cloud', 'nosync'].includes(k)) store.del(k); tell();
+  quit(''); if (wipe) for (const k of store.keys()) if (k !== 'nosync') store.del(k); store.del('accts'); store.del('space'); tell();
 }
-export async function drop() { const all = await P.drop(); quit('', true); return all; }
+// 登出、換帳號都要重新載入，要說的話先寄放著，載入後再說
+const NOTE = 'dd.say'; export const note = text => { try { sessionStorage.setItem(NOTE, text); } catch { /* 不給存就不說 */ } }, noted = () => { try { const t = sessionStorage.getItem(NOTE) || ''; sessionStorage.removeItem(NOTE); return t; } catch { return ''; } };
+// 現在開始看這個 Gmail 的紀錄。這台還沒有人登入過的話，原本的紀錄就歸他
+function settle(who) { if (!store.get('owner', '')) store.raw('owner', mailOf(who)); store.raw('space', { email: mailOf(who) }); }
+// 這台登入過的其他 Gmail。change：直接切換，不用再登入一次；part：不再留在這台
+export const others = () => store.get('accts', []);
+export async function change(uid) {
+  const l = others(), to = l.find(a => a.uid === uid), me = store.get('auth', null); if (!to) return; if (timer || going) await Promise.race([run(), new Promise(ok => setTimeout(ok, 4000))]);
+  store.raw('accts', [...l.filter(a => a.uid !== uid), ...(me?.rt ? [me] : [])]); store.raw('auth', to); settle(to); note(`現在是 ${to.email}`); location.reload();
+}
+export const part = uid => store.raw('accts', others().filter(a => a.uid !== uid));
+export async function drop() { const all = await P.drop(); quit('', true); store.del('space'); return all; }
 
-const provider = c => firebase({ conf: c, auth: { get: () => store.get('auth', null), set: v => { store.raw('auth', v); } } });
-// 讀這台存著的登入狀態，不連線
-function init() { if (S.claude) { S.kind = 'in'; S.sync = true; S.who = { uid: P.uid }; } else { const c = conf(), a = store.get('auth', null); P = c && provider(c); S.kind = !c ? 'off' : a?.rt ? 'in' : 'out'; S.who = S.kind === 'in' ? a : null; S.sync = S.kind === 'in' && syncing(a.uid); } S.at = store.get('sync', null)?.at || 0; tell(); }
-const begin = () => { init(); return run(); };
+const provider = c => firebase({ conf: c, auth: { get: () => store.moved() ? null : store.get('auth', null), set: v => { if (!store.moved()) store.raw('auth', v); } } });
+// 讀這台存著的登入狀態，不連線。登入的是誰，看的就一定是誰的紀錄：登入到一半關掉、或 1.8.3 以前登入的，在這裡補上
+function init() { if (S.claude) { S.kind = 'in'; S.sync = true; S.who = { uid: P.uid }; } else { const c = conf(), a = store.get('auth', null); P = c && provider(c); S.kind = !c ? 'off' : a?.rt ? 'in' : 'out'; S.who = S.kind === 'in' ? a : null; S.sync = S.kind === 'in' && !!store.get('syncon', 0); if (S.who && mailOf(a) !== mailOf(store.get('space', null))) settle(a); } S.at = store.get('sync', null)?.at || 0; tell(); }
+const begin = () => { init(); if (store.moved()) { location.reload(); return Promise.resolve(); } if (S.kind === 'in' && !S.claude && store.get('syncon', null) === null) follow(); return run(); };
+// 這個 Gmail 在別台打開過同步，這台也接上。在這台按過「停止同步」的不會
+const follow = () => P.read().then(r => { if (r && S.kind === 'in' && !S.sync && store.get('syncon', null) === null) sync(true); }, () => {});
 // 打開或停止雲端同步。停止時雲端那份留著，要刪用 drop
-export function sync(on) { if (on) store.raw('syncon', 1); else store.del('syncon'); S.sync = !!on; S.ask = null; review = undefined; S.err = ''; tell(); return run(); }
+export function sync(on) { if (on) store.raw('syncon', 1); else store.raw('syncon', 0); S.sync = !!on; S.ask = null; review = undefined; S.err = ''; tell(); return run(); }
 export function setup(c) { store.raw('cloud', c); quit(''); begin(); }
 let on = false;
 // back：從 Google 登入回來時網址帶的內容
@@ -73,25 +89,36 @@ export async function start(back) {
   if (on) return; on = true; store.on(k => { if (S.kind === 'in' && syncable(k)) later(2500); });
   addEventListener('online', () => later(500)); addEventListener('visibilitychange', () => { if (S.kind !== 'in') return; if (document.hidden) { if (timer) run(); } else if (Date.now() - S.at > 6e4) later(300); });
   // 別的分頁登入或登出時，這一頁跟著換
-  addEventListener('storage', e => { if (e.key === 'dd.auth' && !S.claude) { P?.forget(); begin(); } });
+  addEventListener('storage', e => { if (S.claude || !['dd.auth', 'dd.space'].includes(e.key)) return; if (store.moved()) location.reload(); else if (e.key === 'dd.auth') { P?.forget(); begin(); } });
   if (globalThis.claude?.use) { S.kind = 'wait'; S.claude = true; tell(); P = await claudeStore(globalThis.claude).catch(() => null); if (!P) { S.kind = 'off'; tell(); return; } if (store.get('nosync', 0)) { S.kind = 'out'; tell(); return; } }
-  if (back) { await finish(back); return run(); } begin();
+  if (!back) return begin(); await finish(back);
+  // 沒有登入成功（例如按了取消）：原本登入的還在，把原因說一聲就好
+  if (S.kind !== 'in') { const e = S.err; begin(); S.err = e; tell(); return; } await connect().catch(() => {}); settle(S.who); if (store.moved()) { note(`現在是 ${S.who.email}`); location.reload(); } else begin();
 }
 
-// ── 上鎖網站的門口（gate.js）──
-// 登入，拿打開真實行情的鑰匙；不碰這台的任何紀錄。back：從 Google 回來時網址帶的內容
-// 回傳 key 鑰匙（還沒放過是空字串）、no 不是主人的 Gmail（gone 登入紀錄刪掉了沒）、again 要重新登入、err 為什麼不行
+// ── 上鎖的網站 ──
+// 讓現在登入的 Gmail 進得來。還沒加過的，用這台已經有的鑰匙加進去；雲端還沒有鑰匙，或換過網站密碼，也順便放上去
+// 回傳 { k 鑰匙, t 手機通知的主題, url 網站的網址 }；這台也沒有鑰匙可以放的話是 null
+let hub = null; export const connect = () => hub ??= admit().catch(e => { hub = null; throw e; });
+async function admit() {
+  const raw = rawKey(); let h; try { h = await P.hub(); } catch (e) { if (e.status !== 403 || !raw) throw e; await P.join(raw); h = await P.hub(); }
+  if (h?.k && await current(h.k)) return h; if (!raw) return null; await P.share(raw); return { t: '', url: '', ...h, k: raw };
+}
+export const share = k => P.share(k), info = () => P.info(), members = () => P.members(), remove = m => P.remove(m), sendPush = (o, name) => P.sendPush(o, name), ackPush = () => P.ackPush();
+// 門口（gate.js）：登入，拿打開真實行情的鑰匙；不碰這台的任何紀錄。back：從 Google 回來時網址帶的內容
+// 回傳 key 鑰匙（還沒放過是空字串）、no 沒有從專用連結加進來過的 Gmail（gone 登入紀錄刪掉了沒）、again 要重新登入、err 為什麼不行
 export async function door(back) {
-  if (back) await finish(back); else init(); if (S.kind !== 'in') return { err: S.err, again: true };
-  try { return { key: await P.key() || '' }; } catch (e) {
-    if (e.status !== 403) return { err: e.message, again: !!e.out };
-    // 以前登入過、現在卻被擋：按過「登出所有裝置」。重新登入就好
-    if (!back) { quit(''); return { err: '這台已經登出，請重新登入。這台的紀錄都還在。', again: true }; }
-    const gone = await P.leave(); quit(''); return { no: true, gone };
+  if (back) await finish(back); else init(); if (S.kind !== 'in') return { err: S.err };
+  try { const h = await P.hub(); settle(S.who); return { key: h?.k || '' }; } catch (e) {
+    // 登入失效：要重新登入。紀錄還看得到
+    if (e.out) { quit(e.message); note(e.message); return { err: e.message, again: true }; } if (e.status !== 403) { settle(S.who); return { err: e.message }; } const mail = S.who.email;
+    if (back) { const gone = await P.leave(); quit(''); return { no: true, gone }; }
+    // 以前進得來、現在被擋：在別台按過「登出所有裝置」，連這個 Gmail 的紀錄也先收起來。只是還沒加進來的（或規則還是舊的），到「帳號與同步」處理
+    const out = await P.ousted().catch(() => false); if (!out && how() !== 'google') return { err: e.message };
+    quit(''); store.del('space'); note(`${mail} 已經在這台登出，請重新登入。這台的紀錄都還在。`); return { again: true };
   }
 }
-export const key = () => P.key(), share = k => P.share(k), info = () => P.info();
 // 登出所有裝置：在這之前登入的，雲端規則都會擋掉，所以這台也要重新登入
-export async function expire() { await P.expire(); quit(''); }
+export async function expire() { await P.expire(); quit(''); store.del('space'); }
 // 設定只存在這個瀏覽器：別的裝置還不能登入，要把它放進網站
 export const local = () => ready(CLOUD) ? null : conf();

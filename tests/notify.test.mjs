@@ -3,16 +3,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { hit, say, now, clean, gap, refit, refitMemo, touched } from '../web/core/alarm.js';
 import { parseSpark, quotes } from '../lib/quotes.mjs';
 import { merge } from '../web/core/merge.js';
 import { ID } from '../web/core/backup.js';
-import { decide, marker, parseAlerts, watch } from '../scripts/notify.mjs';
+import { cloudPush, decide, decideAll, marker, own, parseAlerts, watch, watchAll } from '../scripts/notify.mjs';
 import { saltOf } from '../scripts/lock.mjs';
 import { keyOf, ownSalt } from '../web/core/lock.js';
-import { box, MAX, pack, readBox, tidy, topicOf, unpack } from '../web/core/push.js';
+import { box, MAX, nick, pack, readBox, tidy, topicOf, unpack } from '../web/core/push.js';
 
 const r = { id: '2330', name: '台積電', c: 100, chg: -6, vr: 2.5, d20: 1, d60: -2, d240: null }, day = v => /^\d{4}-/.test(v || '');
 test('提醒種類：價位、漲跌幅、爆量、跌破均線；沒有資料不算發生', () => { const h = (op, p) => hit({ op, p }, r); assert.deepEqual([h('up', 100), h('up', 101), h('dn', 100), h('dn', 99), h('pd', 5), h('pd', 7), h('pu', 1), h('vol', 2), h('vol', 3), h('ma', 60), h('ma', 20), h('ma', 240)], [true, false, true, false, true, false, false, true, false, true, false, false]); assert.equal(hit({ op: 'constructor', p: 1 }, r), false); assert.equal(hit({ op: 'up', p: 1 }, undefined), false); });
@@ -73,6 +74,30 @@ test('整套流程：取回設定、回條、自選交給補歷史、送出推�
     await send({ u: 100, on: true, al: [{ id: '2330', op: 'dn', p: 105, at: '2026-12-20' }], st: [{ id: '2330', p: 101, at: '2026-12-20' }], w: ['2330', '6645'] }); const o1 = await run(['--pull']); assert.match(o1, /收到新的推播設定/); assert.deepEqual(J('first.json'), ['2330', '6645']); assert.doesNotMatch(readFileSync(d + '/push.json', 'utf8'), /2330|6645/, '快取裡存的是加密的'); assert.match(readFileSync(d + '/out', 'utf8'), /changed=true/); assert.match(mail[P][0], /推播接好了/); assert.equal((await readBox(k, mail[X].map(line).join('\n'))).ack.u, 100);
     assert.match(await run(['--pull']), /沒有改變/); assert.equal(mail[P].length, 1, '沒有改就不再打招呼'); const o2 = await run(); assert.match(o2, /已送出 3 則/); assert.doesNotMatch(o1 + o2, /2330|6645|台積電/); assert.match(mail[P].at(-1), /跌破停損[\s\S]*台積電/); assert.match(await run(['--fail']), /失敗通知/);
     await send({ u: 200, on: false }); assert.match(await run(['--pull']), /收到新的推播設定/); assert.deepEqual(J('first.json'), []); const n = mail[P].length; assert.match(await run(), /沒有打開手機推播/); assert.equal(mail[P].length, n); assert.match(await run(['--pull'], { SITE_PASSWORD: '' }), /沒有設定 SITE_PASSWORD/);
+  } finally { s.close(); s.closeAllConnections?.(); }
+});
+
+// ── 登入的帳號：每個 Gmail 各盯各的，通知寫明是哪一個 ──
+const two = [{ id: '', who: '', al: [], st: [] }, { id: 'U1', who: 'dd…45', al: [], st: [{ id: '2330', p: 101, at: '2026-12-20' }] }, { id: 'U2', who: 'sa…14', al: [{ id: '2330', op: 'dn', p: 105, at: '2026-12-20' }], st: [{ id: '2330', p: 101, at: '2026-12-20' }] }];
+test('好幾個帳號：燈號只說一次，停損和提醒各說各的；同一天不重複，隔天停損再提醒一次；第一次用也不會漏掉後面的帳號', () => {
+  const m = M(), go = (sent, asOf = m.asOf) => decideAll({ market: { ...m, asOf }, rows: [{ ...r, asOf }], sent, mark: marker('t') }, two), a = go({}); assert.equal(a.out.filter(x => /股票最多放資金/.test(x.text)).length, 1); assert.deepEqual(a.out.slice(1).map(x => x.text.split('\n')[0]), ['【dd…45】跌破停損，下次開盤就照計畫賣出', '【sa…14】你的提醒', '【sa…14】跌破停損，下次開盤就照計畫賣出']);
+  assert.deepEqual(go(a.sent).out, []); const next = go(a.sent, '2026-12-29').out.map(x => x.text.split('\n')[0]); assert.equal(next.filter(t => /跌破停損/.test(t)).length, 2); assert.equal(next.filter(t => /你的提醒/.test(t)).length, 0, '價位提醒只說一次'); assert.ok(!JSON.stringify(a.sent).includes('2330'));
+  assert.deepEqual(decideAll({ market: m, rows: [r], sent: {} }, [two[0]]), decide({ market: m, rows: [r], sent: {} }), '只有一份時和以前一樣');
+});
+test('盤中：兩個帳號設同一個停損，兩個都通知；各自記得說過了', () => { const day = '2026-12-28', q = { 2330: { c: 99, h: 102, l: 98, pv: 100, at: Date.parse(day + 'T10:35:00+08:00') } }, o = { q, rows: { 2330: ['台積電', 0, 100] }, day, mark: marker('t') }, a = watchAll({ ...o, live: {} }, two.map(p => ({ ...p, al: [] }))); assert.deepEqual(a.out.map(x => x.text.slice(0, 12)), ['【dd…45】盤中碰到停', '【sa…14】盤中碰到停']); assert.equal(watchAll({ ...o, live: a.live }, two.map(p => ({ ...p, al: [] }))).out.length, 0); assert.notEqual(own(s => s, 'U1')('x'), own(s => s, 'U2')('x')); });
+test('帳號的簡稱只露頭尾；雲端裡壞掉的設定略過，網址不對的不用', async () => {
+  assert.deepEqual(['someone1234@example.com', 'amy@example.com', 'a@example.com', '', undefined].map(nick), ['so…34', 'a…', '', '', '']);
+  const d = o => JSON.stringify({ u: 1, on: true, al: [], st: [], w: ['2330'], ...o }), l = await cloudPush({ list: async () => [{ id: 'a', d: d({ url: 'https://dd.example/' }), u: 7, n: '甲】\n亂', ack: 3 }, { id: 'b', d: '{壞' }, { id: 'c' }, { id: 'd', d: d({ url: 'javascript:alert(1)' }), u: 1 }] }); assert.deepEqual(l.map(p => [p.id, p.who, p.u, p.ack, p.url, p.w]), [['a', '甲亂', 7, 3, 'https://dd.example/', ['2330']], ['d', '', 1, 0, '', ['2330']]]);
+});
+test('整套流程（登入的帳號）：從雲端讀設定、回條、通知寫明帳號、按下去回到那個網址；雲端一時連不上就用上次的；快取和紀錄看不到股票', async () => {
+  const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }), secret = JSON.stringify({ project_id: 'demo-dd', client_email: 'bot@example.com', private_key: pem }), mail = [], S = v => ({ stringValue: v }), docs = { U1: { d: S(JSON.stringify({ u: 5, on: true, url: 'https://dd.example/', al: [], st: [{ id: '2330', p: 101, at: '2026-12-20' }], w: ['2330', '6645'] })), u: { integerValue: '5' }, n: S('dd…45') } }; let down = false;
+  const s = createServer((q, a) => { let b = ''; const [u] = q.url.split('?'); q.on('data', c => b += c).on('end', () => { if (u.startsWith('/oauth2')) return a.end('{"access_token":"T"}'); if (u.startsWith('/firestore')) { if (down) { a.statusCode = 400; return a.end('{}'); } const id = u.split('/push/')[1]; if (q.method === 'PATCH') { Object.assign(docs[id], JSON.parse(b).fields); return a.end('{}'); } return a.end(JSON.stringify({ documents: Object.entries(docs).map(([k, fields]) => ({ name: 'x/push/' + k, fields })) })); } if (q.method === 'POST') mail.push([b, q.headers['x-click']]); a.end(q.method === 'POST' ? '{}' : ''); }); }).listen(0, '127.0.0.1'); await new Promise(f => s.once('listening', f));
+  try {
+    const base = `http://127.0.0.1:${s.address().port}`, d = mkdtempSync(tmpdir() + '/dd-'), swap = 'data:text/javascript,' + encodeURIComponent(`const f = globalThis.fetch; globalThis.fetch = (u, o) => f(String(u).replace(/^https:\\/\\/(oauth2|firestore)\\.googleapis\\.com/, '${base}/$1'), o);`); writeFileSync(d + '/market.json', JSON.stringify(M())); writeFileSync(d + '/us.json', '{"rows":[]}'); writeFileSync(d + '/stocks.json', JSON.stringify({ cols: Object.keys(r), rows: [Object.values(r)] }));
+    const run = (...args) => new Promise(f => { const p = spawn(process.execPath, ['--no-warnings', '--import', swap, 'scripts/notify.mjs', ...args], { env: { ...process.env, OUT_DIR: d, CACHE_DIR: d, NTFY_URL: base, NTFY_TOPIC: '', DD_ALERTS: '', SITE_URL: '', SITE_PASSWORD: PW, FIREBASE_KEY: secret, GITHUB_REPOSITORY: REPO, FIRST_FILE: d + '/first.json', GITHUB_OUTPUT: d + '/out' } }); let o = ''; p.stdout.on('data', c => o += c); p.stderr.on('data', c => o += c); p.on('close', () => f(o)); });
+    const o1 = await run('--pull'); assert.match(o1, /登入的帳號有 1 個打開手機推播/); assert.deepEqual(JSON.parse(readFileSync(d + '/first.json', 'utf8')), ['2330', '6645']); assert.deepEqual([docs.U1.ack.integerValue, mail.length], ['5', 1]); assert.match(mail[0][0], /【dd…45】推播接好了/); assert.equal(mail[0][1], 'https://dd.example/'); assert.doesNotMatch(readFileSync(d + '/people.json', 'utf8'), /2330|dd…45/);
+    await run('--pull'); assert.equal(mail.length, 1, '回過條就不再打招呼'); const o2 = await run(); assert.match(o2, /已送出 2 則/); assert.match(mail.at(-1)[0], /【dd…45】跌破停損/); assert.equal(mail.at(-1)[1], 'https://dd.example/');
+    down = true; writeFileSync(d + '/notify.json', '{}'); const o3 = await run(); assert.match(o3, /先用上次的/); assert.match(o3, /已送出 2 則/); assert.doesNotMatch(o1 + o2 + o3, /2330|6645|台積電|example|dd…45/);
   } finally { s.close(); s.closeAllConnections?.(); }
 });
 

@@ -1,7 +1,7 @@
 // 進入點：換頁、搜尋、頂端提示、離線與更新
 import { $, $$, esc, load, pull, twDay, store, PACK, KEPT, applySettings, settings, toast, hush } from './util.js';
 import { gate, recheck } from './gate.js';
-import { GUEST } from './lock.js';
+import { GUEST, inLink } from './lock.js';
 import { INDEX } from './core/indices.js';
 import { register } from './pwa.js';
 import * as cloud from './cloud.js';
@@ -22,6 +22,8 @@ let clean = null, seq = 0, tab = 'home', stamp = 0, last = null; const seen = ne
 const START = settings().start; if (!location.hash && START !== 'home' && Object.hasOwn(V, START || '')) history.replaceState(null, '', '#' + START);
 function parse() {
   let h = 'home'; try { h = decodeURIComponent(location.hash.slice(1)) || h; } catch { /* 網址打錯就回速報 */ }
+  // 專用連結：鑰匙先留在網址上，這時存成書籤才有用。換頁就不見了
+  if (inLink(location.hash)) h = Object.hasOwn(V, START || '') ? START : 'home';
   // 網址後面的 /k、/why 是那一頁的分頁
   const [, p, sub] = /^([^/]*)(?:\/([a-z0-9]{1,8}))?$/.exec(h) || /^(paper)\/(\d\w{3,5})$/.exec(h) || [, h]; h = p;
   // 台積電 ADR 有完整的個股頁，指數那一頁不重複；「大盤」就是加權指數那一頁
@@ -70,7 +72,7 @@ let peeked = Date.now(); addEventListener('visibilitychange', async () => { if (
 // 其他裝置的修改同步進來：沒在輸入、也不是在看線圖時直接重畫，否則讓使用者自己按
 addEventListener('dd:synced', () => { applySettings(); const a = document.activeElement; if (parse().arg == null && !(a?.closest('#view') && a.matches('input,textarea,select')) && !$('dialog[open]')) route(); else { stale = true; notice(); } });
 // 同步沒有成功、或要他選怎麼合併時，三條線上面放一個點；細節在選單裡
-cloud.watch(S => { const e = $('#menu'), bad = S.kind === 'in' && (S.err || S.ask); e.classList.toggle('bad', !!bad); e.setAttribute('aria-label', `選單：收藏、畫面、學習、設定${bad ? '。同步需要你看一下' : ''}`); });
+cloud.watch(S => { const e = $('#menu'), bad = S.kind === 'in' && (S.err || S.ask) || S.kind === 'out' && store.get('space', null); e.classList.toggle('bad', !!bad); e.setAttribute('aria-label', `選單：收藏、畫面、學習、設定${bad ? '。同步需要你看一下' : ''}`); });
 
 (async () => {
   route(); load('market').then(m => { info = m; $('#asof').textContent = `資料日 ${info.asOf}`; notice(); }).catch(() => { /* 由各頁顯示錯誤 */ });
@@ -96,5 +98,5 @@ cloud.watch(S => { const e = $('#menu'), bad = S.kind === 'in' && (S.err || S.as
   document.addEventListener('click', e => { const k = e.target.closest('[data-look]')?.dataset.look.split(':'); if (!k) return; setLook(...k); if (k[0] === 'mode' && !e.target.closest('.seg')) toast(k[1] === 'easy' ? '已切換到簡易版，只留結論和該做什麼' : '已切換到專業版，顯示全部數據'); });
   // 「/」快速搜尋
   addEventListener('keydown', e => { if (e.key === '/' && !e.target.closest?.('input,textarea,select')) { e.preventDefault(); q.focus(); } });
-  register(); if (GUEST) return; cloud.start(back); push.start(); recheck();
+  register(); if (GUEST) return; const said = cloud.noted(); if (said) toast(said); cloud.start(back).then(recheck); push.start();
 })();

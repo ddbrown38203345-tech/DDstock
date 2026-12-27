@@ -1,26 +1,43 @@
 rules_version = '2';
-// DDstock 的雲端規則：只有一個 Gmail 拿得到打開真實行情的鑰匙、存得了紀錄。其他人登入，什麼都讀不到也寫不進去。
-// 用法：把「你的信箱@gmail.com」換成你自己的 Gmail（全部小寫），整份貼到 Firebase 主控台 → Firestore Database → 規則，按「發布」。
+// DDstock 的雲端規則：用專用連結進來過的 Gmail 才進得來，進來的權限都一樣，各存各的紀錄，互相讀不到。其他人登入，什麼都讀不到也寫不進去。
+// GitHub 裡設了 FIREBASE_KEY 的話，每次發布會自己把這一份放上去，不用手動貼。
+// 沒有設的話：把「你的信箱@gmail.com」換成你自己的 Gmail（全部小寫），整份貼到 Firebase 主控台 → Firestore Database → 規則，按「發布」。
 service cloud.firestore {
   match /databases/{database}/documents {
-    function out() { return /databases/$(database)/documents/site/out; }
+    function mail() { return request.auth.token.email.lower(); }
+    function out() { return /databases/$(database)/documents/out/$(request.auth.uid); }
     // 只認用 Google 登入、信箱確認過的，免得有人拿你的信箱另外設一組密碼。按過「登出所有裝置」的，在那之前登入的都不算
     function signed() {
       return request.auth != null && request.auth.token.email_verified == true && request.auth.token.firebase.sign_in_provider == 'google.com'
         && (!exists(out()) || get(out()).data.at <= request.auth.token.auth_time);
     }
-    function me() { return signed() && request.auth.token.email.lower() == '你的信箱@gmail.com'; }
-    // 打開真實行情的鑰匙
+    function member() { return signed() && (mail() == '你的信箱@gmail.com' || exists(/databases/$(database)/documents/members/$(mail()))); }
+    // 進得來的 Gmail。要加進來，得交出專用連結裡的那把鑰匙，而且只能加自己
+    match /members/{email} {
+      allow get, list, delete: if member();
+      allow create: if signed() && email == mail() && request.resource.data.keys().hasOnly(['v', 'k'])
+        && request.resource.data.k == get(/databases/$(database)/documents/site/key).data.k;
+    }
+    // 打開真實行情的鑰匙。同一份裡的手機通知主題和網站網址由 GitHub 放，網頁改不了
     match /site/key {
-      allow get, delete: if me();
-      allow create, update: if me() && request.resource.data.keys().hasOnly(['k', 'v']) && request.resource.data.k is string && request.resource.data.k.size() < 60;
+      allow get: if member();
+      function mine() { return request.resource.data.k is string && request.resource.data.k.size() < 60; }
+      allow create: if member() && mine() && request.resource.data.keys().hasOnly(['k', 'v']);
+      allow update: if member() && mine() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['k', 'v']);
     }
     // 登出所有裝置的時間：只能往後改，不能寫成未來，也不能刪
-    match /site/out {
-      allow create, update: if me() && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at is int
+    match /out/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if member() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at is int
         && request.resource.data.at <= request.time.toMillis() / 1000 && (resource == null || request.resource.data.at >= resource.data.at);
     }
-    // 自己的紀錄：別的帳號讀不到，大小也有上限
+    // 手機通知要盯的提醒和停損：每個帳號一份，GitHub 會來讀
+    match /push/{uid} {
+      allow get, delete: if signed() && request.auth.uid == uid;
+      allow create, update: if member() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['d', 'u', 'n', 'ack', 'got'])
+        && request.resource.data.d is string && request.resource.data.d.size() < 60000 && request.resource.data.u is int && request.resource.data.n is string && request.resource.data.n.size() < 40;
+    }
+    // 每個帳號自己的紀錄：別的帳號讀不到，大小也有上限
     function ok() {
       let d = request.resource.data;
       return d.keys().hasOnly(['d', 'v']) && d.keys().hasAll(['d', 'v'])
@@ -28,7 +45,7 @@ service cloud.firestore {
     }
     match /users/{uid} {
       allow get, delete: if signed() && request.auth.uid == uid;
-      allow create, update: if me() && request.auth.uid == uid && ok();
+      allow create, update: if member() && request.auth.uid == uid && ok();
     }
   }
 }

@@ -1,6 +1,6 @@
-// 帳號：登入、要不要同步、雲端用了多少、登出所有裝置、刪除雲端資料。還沒設定 Google 登入時，教主人怎麼開
-import { $, esc, store, copy, toast } from '../util.js';
-import { GUEST, LOCKED, current, forget, how, linked, toShare } from '../lock.js';
+// 帳號：登入、要不要同步、雲端用了多少、登出所有裝置、刪除雲端資料。還沒設定 Google 登入時，教怎麼開
+import { $, $$, esc, store, copy, toast } from '../util.js';
+import { GUEST, LOCKED, byLink, byPassword, forget, how, linkOf, rawKey } from '../lock.js';
 import * as cloud from '../cloud.js';
 import { count, encode } from '../core/merge.js';
 import { ROOM, bytes, snapshot } from '../core/sync.js';
@@ -13,31 +13,48 @@ const kb = b => b < 1000 ? '不到 1 KB' : `${(b / 1000).toLocaleString('zh-TW',
 // 複製給 Firebase 的規則：把信箱填好
 const myRules = mail => RULES.replace("'你的信箱@gmail.com'", `'${mail}'`);
 const when = t => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-const link = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
+const link2 = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
 // 和 firebase/firestore.rules 相同，測試會核對
 export const RULES = `rules_version = '2';
-// DDstock 的雲端規則：只有一個 Gmail 拿得到打開真實行情的鑰匙、存得了紀錄。其他人登入，什麼都讀不到也寫不進去。
-// 用法：把「你的信箱@gmail.com」換成你自己的 Gmail（全部小寫），整份貼到 Firebase 主控台 → Firestore Database → 規則，按「發布」。
+// DDstock 的雲端規則：用專用連結進來過的 Gmail 才進得來，進來的權限都一樣，各存各的紀錄，互相讀不到。其他人登入，什麼都讀不到也寫不進去。
+// GitHub 裡設了 FIREBASE_KEY 的話，每次發布會自己把這一份放上去，不用手動貼。
+// 沒有設的話：把「你的信箱@gmail.com」換成你自己的 Gmail（全部小寫），整份貼到 Firebase 主控台 → Firestore Database → 規則，按「發布」。
 service cloud.firestore {
   match /databases/{database}/documents {
-    function out() { return /databases/$(database)/documents/site/out; }
+    function mail() { return request.auth.token.email.lower(); }
+    function out() { return /databases/$(database)/documents/out/$(request.auth.uid); }
     // 只認用 Google 登入、信箱確認過的，免得有人拿你的信箱另外設一組密碼。按過「登出所有裝置」的，在那之前登入的都不算
     function signed() {
       return request.auth != null && request.auth.token.email_verified == true && request.auth.token.firebase.sign_in_provider == 'google.com'
         && (!exists(out()) || get(out()).data.at <= request.auth.token.auth_time);
     }
-    function me() { return signed() && request.auth.token.email.lower() == '你的信箱@gmail.com'; }
-    // 打開真實行情的鑰匙
+    function member() { return signed() && (mail() == '你的信箱@gmail.com' || exists(/databases/$(database)/documents/members/$(mail()))); }
+    // 進得來的 Gmail。要加進來，得交出專用連結裡的那把鑰匙，而且只能加自己
+    match /members/{email} {
+      allow get, list, delete: if member();
+      allow create: if signed() && email == mail() && request.resource.data.keys().hasOnly(['v', 'k'])
+        && request.resource.data.k == get(/databases/$(database)/documents/site/key).data.k;
+    }
+    // 打開真實行情的鑰匙。同一份裡的手機通知主題和網站網址由 GitHub 放，網頁改不了
     match /site/key {
-      allow get, delete: if me();
-      allow create, update: if me() && request.resource.data.keys().hasOnly(['k', 'v']) && request.resource.data.k is string && request.resource.data.k.size() < 60;
+      allow get: if member();
+      function mine() { return request.resource.data.k is string && request.resource.data.k.size() < 60; }
+      allow create: if member() && mine() && request.resource.data.keys().hasOnly(['k', 'v']);
+      allow update: if member() && mine() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['k', 'v']);
     }
     // 登出所有裝置的時間：只能往後改，不能寫成未來，也不能刪
-    match /site/out {
-      allow create, update: if me() && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at is int
+    match /out/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if member() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at is int
         && request.resource.data.at <= request.time.toMillis() / 1000 && (resource == null || request.resource.data.at >= resource.data.at);
     }
-    // 自己的紀錄：別的帳號讀不到，大小也有上限
+    // 手機通知要盯的提醒和停損：每個帳號一份，GitHub 會來讀
+    match /push/{uid} {
+      allow get, delete: if signed() && request.auth.uid == uid;
+      allow create, update: if member() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['d', 'u', 'n', 'ack', 'got'])
+        && request.resource.data.d is string && request.resource.data.d.size() < 60000 && request.resource.data.u is int && request.resource.data.n is string && request.resource.data.n.size() < 40;
+    }
+    // 每個帳號自己的紀錄：別的帳號讀不到，大小也有上限
     function ok() {
       let d = request.resource.data;
       return d.keys().hasOnly(['d', 'v']) && d.keys().hasAll(['d', 'v'])
@@ -45,7 +62,7 @@ service cloud.firestore {
     }
     match /users/{uid} {
       allow get, delete: if signed() && request.auth.uid == uid;
-      allow create, update: if me() && request.auth.uid == uid && ok();
+      allow create, update: if member() && request.auth.uid == uid && ok();
     }
   }
 }
@@ -55,11 +72,18 @@ const twice = (b, text, fn) => { b.onclick = () => { if (b.dataset.sure) return 
 
 export default function (box) {
   if (GUEST) { box.innerHTML = '<h1>帳號與同步</h1><div class="card" style="margin-top:14px"><h2 style="margin-top:0">你現在是訪客</h2><p>沒有建立帳號，也沒有上傳任何資料。這裡可以隨意按、隨意記，都只是示範，不會和正式的紀錄混在一起。</p><p style="margin-top:10px">數字是編的示意資料。真實行情的來源不准公開，所以這裡不放。</p><p class="row" style="margin-top:14px"><a class="btn main" href="./">回到登入畫面</a></p></div>'; return; }
-  box.innerHTML = '<h1>帳號與同步</h1><div id="o" style="margin-top:14px"></div><div id="f"></div><div id="g"></div>'; const o = $('#o', box), f = $('#f', box), g = $('#g', box); let shown = '', bad = '', kin = '', log = null;
-  const fail = e => { bad = e.message; shown = ''; draw(cloud.S); }, home = me => { if (kin === me) return; kin = me; more(); if (LOCKED && how() === 'pw') connect(me); cloud.info().then(r => { log = r; more(); }, () => {}); };
-  // 登出就是離開：上鎖的網站連打開資料的鑰匙一起丟掉，回到門口
-  const bye = async text => { if (LOCKED) { await forget(); history.replaceState(null, '', './'); location.reload(); return; } kin = ''; f.innerHTML = g.innerHTML = ''; if (text) toast(text); };
-  const drop = () => cloud.drop().then(all => all ? bye('雲端資料已刪除') : fail(new Error('雲端資料已刪除。登入紀錄（只有信箱）太久以前建立的，要重新登入後再刪一次才會消失')), fail);
+  box.innerHTML = '<h1>帳號與同步</h1><div id="o" style="margin-top:14px"></div><div id="f"></div><div id="g"></div>'; const o = $('#o', box), f = $('#f', box), g = $('#g', box); let shown = '', bad = '', kin = '', log = null, site = null, list = [];
+  const fail = e => { bad = e.message; shown = ''; draw(cloud.S); }, home = me => { if (kin === me) return; kin = me; more(); if (LOCKED) connect(); cloud.info().then(r => { log = r; more(); }, () => {}); };
+  // 登出：換回沒有登入的那一份紀錄，所以要重新載入。只靠 Google 進來的，連打開資料的鑰匙一起丟掉，回到門口
+  const bye = async text => { if (cloud.S.claude) { if (text) toast(text); return; } const out = how() === 'google'; if (text) cloud.note(text); if (out) await forget(); history.replaceState(null, '', out ? './' : '#acct'); location.reload(); };
+  const drop = () => cloud.drop().then(all => bye(all ? '雲端的紀錄和登入紀錄都刪掉了。這台的還在，用同一個 Gmail 登入就看得到' : '雲端的紀錄刪掉了。登入紀錄（只有信箱）太久以前建立的，要重新登入再刪一次才會消失'), fail);
+  // 這台登入過的其他 Gmail，按一下就切換
+  const rest = () => { const l = cloud.others(); return `<h2>其他 Gmail</h2><div class="card"><p>每個 Gmail 各有一份自己的自選、持股、停損和筆記，不會混在一起。</p>${l.map(a => `<p class="row between" style="margin-top:12px;gap:8px"><span style="min-width:0;overflow-wrap:anywhere">${esc(a.email)}</span><span class="row" style="gap:8px"><button data-to="${esc(a.uid)}">切換</button><button class="text" data-part="${esc(a.uid)}">移出這台</button></span></p>`).join('')}<p style="margin-top:14px"><button id="more">再登入一個 Gmail</button></p>${l.length ? '<small style="display:block;margin-top:10px">移出之後，這台的紀錄還在，用那個 Gmail 登入就看得到。</small>' : ''}</div>`; };
+  const wire = () => {
+    for (const b of $$('[data-to]', o)) b.onclick = () => { b.disabled = true; cloud.change(b.dataset.to); };
+    for (const b of $$('[data-part]', o)) twice(b, '確定移出', () => { cloud.part(b.dataset.part); shown = ''; draw(cloud.S); });
+    const b = $('#more', o); if (b) b.onclick = () => { b.disabled = true; cloud.signIn().catch(e => { b.disabled = false; fail(e); }); };
+  };
   function draw(S) {
     const c = count(snapshot(store).data), key = JSON.stringify([S, c, bad]); if (key === shown) return; const err = bad || S.err; shown = key; bad = '';
     const list = x => UNIT.map(([k, t, u]) => `<tr><td>${t}</td>${x.map(v => `<td class="num">${v[k]} ${u}</td>`).join('')}</tr>`).join(''), room = () => {
@@ -85,45 +109,51 @@ export default function (box) {
     }
     // 登入了，但沒有打開同步：這是預設，紀錄只留在這台
     if (S.kind === 'in' && !S.sync) {
-      o.innerHTML = `<div class="card">${msg}<div class="row"><span class="av big">${esc([...S.who.email][0] || '我')}</span><p style="min-width:0;overflow-wrap:anywhere"><b>${esc(S.who.email)}</b><br><small>已登入</small></p></div><p style="margin-top:12px">你的自選、持股和筆記<b>只存在這台裝置</b>，沒有上傳。</p><p class="row" style="margin-top:14px"><button id="out">登出</button></p></div>
+      o.innerHTML = `<div class="card">${msg}<div class="row"><span class="av big">${esc([...S.who.email][0] || '我')}</span><p style="min-width:0;overflow-wrap:anywhere"><b>${esc(S.who.email)}</b><br><small>已登入</small></p></div><p style="margin-top:12px">你的自選、持股和筆記<b>只存在這台裝置</b>，沒有上傳。</p><p class="row" style="margin-top:14px"><button id="out">登出</button></p></div>${rest()}
         <h2>換手機也想看到？</h2><div class="card"><p>打開同步，會把${UNIT.map(x => x[1]).join('、')}存一份到你自己的 Google 資料庫，在別台登入就看得到。不開也能用全部功能。</p><p style="margin-top:12px"><button class="main" id="syn">打開同步</button></p></div>${room()}
         <h2>不想用了</h2><div class="card"><p>刪掉這個網站的登入紀錄（信箱）和雲端的紀錄。這台的紀錄不受影響。</p><p style="margin-top:10px"><button id="del">刪除登入紀錄</button></p></div>`;
-      $('#out', o).onclick = () => cloud.signOut().then(() => bye(), fail); $('#syn', o).onclick = () => cloud.sync(true); twice($('#del', o), '確定刪除', drop); home(S.who.email); return;
+      $('#out', o).onclick = () => cloud.signOut().then(() => bye(), fail); $('#syn', o).onclick = () => cloud.sync(true); twice($('#del', o), '確定刪除', drop); wire(); home(S.who.email); return;
     }
     if (S.kind === 'in') {
       const name = S.claude ? '你的 Claude 帳號' : S.who.name || S.who.email;
-      o.innerHTML = `<div class="card">${msg}<div class="row"><span class="av big">${esc([...name][0] || '我')}</span><p><b>${esc(name)}</b><br><small>${S.claude ? '紀錄存在你的 Claude 帳號，只有你自己看得到' : esc(S.who.email)}</small></p></div><p style="margin-top:12px" role="status">${S.busy ? '同步中…' : err ? '這次沒有同步成功，資料都還在這台' : S.at ? `✓ 已同步（${when(S.at)}）` : '準備同步'}</p><p class="mute">改了東西，幾秒後會自動同步；在別台打開網頁時也會自動帶過去。沒有網路時照常記錄，連上後補同步。</p><p class="row" style="margin-top:14px"><button class="main" id="go" ${S.busy ? 'disabled' : ''}>立即同步</button>${S.claude ? '' : '<button id="stop">停止同步</button>'}<button id="out">${S.claude ? '停止同步' : '登出'}</button></p></div>${S.claude ? `<h2>已同步的內容</h2><div class="card"><div class="scroll"><table>${list([c])}</table></div><p class="mute" style="margin-top:8px">畫線、風控規則和漲跌顏色也會一起同步。</p></div>` : room()}<h2>離開或刪除</h2><div class="card"><p>用的是別人的裝置，離開前把這台的資料清掉。雲端那份會留著，下次登入就回來。</p><p style="margin-top:10px"><button id="wipe">${S.claude ? '停止同步' : '登出'}並清除這台的資料</button></p><p style="margin-top:20px">不想再用雲端：把雲端那份永久刪除。這台的資料不受影響。</p><p style="margin-top:10px"><button id="del">刪除雲端資料</button></p></div>`;
+      o.innerHTML = `<div class="card">${msg}<div class="row"><span class="av big">${esc([...name][0] || '我')}</span><p style="min-width:0;overflow-wrap:anywhere"><b>${esc(name)}</b><br><small>${S.claude ? '紀錄存在你的 Claude 帳號，只有你自己看得到' : S.who.name ? esc(S.who.email) : '已登入，同步打開中'}</small></p></div><p style="margin-top:12px" role="status">${S.busy ? '同步中…' : err ? '這次沒有同步成功，資料都還在這台' : S.at ? `✓ 已同步（${when(S.at)}）` : '準備同步'}</p><p class="mute">改了東西，幾秒後會自動同步；在別台打開網頁時也會自動帶過去。沒有網路時照常記錄，連上後補同步。</p><p class="row" style="margin-top:14px"><button class="main" id="go" ${S.busy ? 'disabled' : ''}>立即同步</button>${S.claude ? '' : '<button id="stop">停止同步</button>'}<button id="out">${S.claude ? '停止同步' : '登出'}</button></p></div>${S.claude ? '' : rest()}${S.claude ? `<h2>已同步的內容</h2><div class="card"><div class="scroll"><table>${list([c])}</table></div><p class="mute" style="margin-top:8px">畫線、風控規則和漲跌顏色也會一起同步。</p></div>` : room()}<h2>離開或刪除</h2><div class="card"><p>用的是別人的裝置，離開前把${S.claude ? '' : '這個 Gmail 在'}這台的資料清掉。雲端那份會留著，下次登入就回來。</p><p style="margin-top:10px"><button id="wipe">${S.claude ? '停止同步' : '登出'}並清除這台的資料</button></p><p style="margin-top:20px">不想再用雲端：把雲端那份永久刪除。這台的資料不受影響。</p><p style="margin-top:10px"><button id="del">刪除雲端資料</button></p></div>`;
       $('#go', o).onclick = () => cloud.run(); $('#out', o).onclick = () => cloud.signOut().then(() => bye(), fail); if (!S.claude) $('#stop', o).onclick = () => { cloud.sync(false); toast('已停止同步。雲端那份還在，重新打開就會接上'); };
-      twice($('#wipe', o), '確定清除這台的資料', () => cloud.signOut(true).then(() => bye('已清除這台的資料'), fail)); twice($('#del', o), '確定永久刪除', drop); if (!S.claude) home(S.who.email); return;
+      twice($('#wipe', o), '確定清除這台的資料', () => cloud.signOut(true).then(() => bye('已清除這台的資料'), fail)); twice($('#del', o), '確定永久刪除', drop); if (!S.claude) { wire(); home(S.who.email); } return;
     }
-    const inApp = /Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent), off = S.kind === 'off';
-    o.innerHTML = `<div class="card">${msg}<h2 style="margin-top:0">換手機、換電腦，都看得到自己的紀錄</h2><p>登入後可以打開同步：${UNIT.map(x => x[1]).join('、')}，還有畫線和風控規則。</p><p style="margin-top:14px">${S.kind === 'wait' ? '<span role="status">確認登入狀態中…</span>' : off ? (S.claude ? '這個頁面現在連不到你的 Claude 儲存空間，紀錄會先存在這個瀏覽器。' : '這個網站還沒開啟 Google 登入，紀錄目前只存在這個瀏覽器。') : `<button class="main" id="in">${S.claude ? '開始同步' : '用 Google（Gmail）登入'}</button>`}</p>${inApp && !off ? '<p class="serious" style="margin-top:10px">Google 不允許在 LINE、Facebook 裡面登入。請用右上角選單改在 Safari 或 Chrome 開啟。</p>' : ''}${S.claude ? '' : '<ul class="tick" style="margin-top:14px"><li>只看你的信箱。看不到你的信件和聯絡人，也不會寄信</li><li>登入之後，紀錄還是只留在這台，除非你自己打開同步</li><li>不登入也能用全部功能，紀錄就只留在這台</li><li>這裡只做紀錄，不會連到證券帳戶，也不能下單</li></ul>'}</div>${off || c.tx + c.watch + c.notes + c.scr ? `<h2>這台現在有的紀錄</h2><div class="card"><div class="scroll"><table>${list([c])}</table></div><p class="mute" style="margin-top:8px">沒有登入時，換裝置前可以到<a href="#set/data">設定</a>下載備份。</p></div>` : ''}`;
+    const inApp = /Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent), off = S.kind === 'off', lost = store.get('space', null)?.email;
+    o.innerHTML = `<div class="card">${msg || (lost ? `<p class="serious" role="alert" style="margin-bottom:12px">${esc(lost)} 的登入已經失效，重新登入就會接著同步。下面是它存在這台的紀錄。</p>` : '')}<h2 style="margin-top:0">換手機、換電腦，都看得到自己的紀錄</h2><p>登入後可以打開同步：${UNIT.map(x => x[1]).join('、')}，還有畫線和風控規則。</p><p style="margin-top:14px">${S.kind === 'wait' ? '<span role="status">確認登入狀態中…</span>' : off ? (S.claude ? '這個頁面現在連不到你的 Claude 儲存空間，紀錄會先存在這個瀏覽器。' : '這個網站還沒開啟 Google 登入，紀錄目前只存在這個瀏覽器。') : `<button class="main" id="in">${S.claude ? '開始同步' : '用 Google（Gmail）登入'}</button>`}</p>${inApp && !off ? '<p class="serious" style="margin-top:10px">Google 不允許在 LINE、Facebook 裡面登入。請用右上角選單改在 Safari 或 Chrome 開啟。</p>' : ''}${S.claude ? '' : '<ul class="tick" style="margin-top:14px"><li>每個 Gmail 各有一份自己的紀錄，換帳號就換成那個帳號的</li><li>只看你的信箱。看不到你的信件和聯絡人，也不會寄信</li><li>登入之後，紀錄還是只留在這台，除非你自己打開同步</li><li>不登入也能用全部功能，紀錄就只留在這台</li><li>這裡只做紀錄，不會連到證券帳戶，也不能下單</li></ul>'}</div>${off || c.tx + c.watch + c.notes + c.scr ? `<h2>這台現在有的紀錄</h2><div class="card"><div class="scroll"><table>${list([c])}</table></div><p class="mute" style="margin-top:8px">沒有登入時，換裝置前可以到<a href="#set/data">設定</a>下載備份。</p></div>` : ''}`;
     const b = $('#in', o); if (b) b.onclick = () => { b.disabled = true; cloud.signIn().catch(e => { b.disabled = false; fail(e); }); };
-    if (!g.innerHTML && off && !S.claude) guide();
+    if (!g.innerHTML && off && !S.claude) guide(); if (!off && LOCKED && rawKey() && kin !== '-') { kin = '-'; g.innerHTML = share(); wireShare(); }
   }
-  // 這台是用網站密碼打開的：雲端還沒有鑰匙的話，輸入一次密碼放上去，之後用 Google 就能直接進來
-  async function connect(me) {
-    let k; try { k = await cloud.key(); } catch (e) { f.innerHTML = `<h2>還差一步</h2><div class="card"><p>${e.status === 403 ? `雲端規則裡寫的 Gmail 不是 ${esc(me)}，所以不能同步，也不能用它直接登入。請登出，改用規則裡的那一個。` : esc(e.message)}</p></div>`; return; }
-    if (k && await current(k)) { await linked(); return; }
-    f.innerHTML = `<h2>還差一步</h2><form class="card" id="fk"><label>${k ? '網站密碼換過了，輸入一次新的密碼' : '輸入一次網站密碼，之後用 Google 就能直接進來'}<input id="fp" type="password" required autocomplete="current-password"></label><p style="margin-top:12px"><button class="main">完成</button></p><p class="serious" role="alert"></p><small>密碼不會上傳。放到你雲端的是用密碼算出來的鑰匙，只能打開行情資料。</small></form>`;
-    const fk = $('#fk', f); fk.onsubmit = async e => { e.preventDefault(); const b = $('button', fk), p = $('[role=alert]', fk); if (b.disabled) return; b.disabled = true; p.textContent = ''; try { const x = await toShare($('#fp', fk).value); if (!x) throw new Error('密碼不對，請再試一次'); await cloud.share(x); await linked(); f.innerHTML = ''; toast('完成了，之後用 Google 就能直接進來'); } catch (x) { p.textContent = x.message; b.disabled = false; } };
+  // 專用連結
+  const link = () => linkOf(site?.url || cloud.home(), rawKey());
+  const share = () => !rawKey() ? '' : `<h2>專用連結</h2><div class="card"><p>打開就是真實行情，不用登入、不用密碼。存成書籤，或傳給自己，換手機也能用。</p><p class="row" style="margin-top:12px"><button class="main" id="lc">複製專用連結</button></p>${site?.url && new URL(site.url).origin !== location.origin ? `<p style="margin-top:12px">新的網址是 <b>${esc(new URL(site.url).host)}</b>。紀錄不會自己跟過去：先在這裡打開同步，再到新網址用同一個 Gmail 登入；或用<a href="#set/data">備份檔</a>搬。</p>` : ''}<small style="display:block;margin-top:12px">拿到連結的人都看得到真實行情，還能把自己的 Gmail 加進來，所以不要貼出去。連結裡沒有你的持股和筆記。外流的話，換掉網站密碼，舊連結就失效。</small></div>`;
+  const wireShare = () => { const b = $('#lc', g); if (b) b.onclick = () => copy(link(), '已複製，存成書籤就好'); };
+  // 登入之後：確認雲端有鑰匙、這個 Gmail 進得來。平常不會出現任何東西
+  async function connect() {
+    let h; try { h = await cloud.connect(); } catch (e) { if (e.status !== 403) return; if (!rawKey()) return ask('這個 Gmail 還沒加進來。輸入一次網站密碼，或改從專用連結打開，再登入一次'); f.innerHTML = '<h2>還差一步</h2><div class="card"><p>這個 Gmail 還不能同步，也不能直接登入。</p><div id="ro"></div></div>'; rules($('#ro', f)); return; }
+    if (!h) return ask('輸入一次網站密碼，之後用 Google 就能直接進來'); if (!rawKey()) await byLink(h.k); site = h; f.innerHTML = ''; if (kin === cloud.S.who?.email) { more(); cloud.members().then(l => { list = l; more(); }, () => {}); }
   }
-  // 登入之後才有的：帳號安全；設定只存在這個瀏覽器時，提醒把它放進網站
+  function ask(text) {
+    f.innerHTML = `<h2>還差一步</h2><form class="card" id="fk"><label>${text}<input id="fp" type="password" required autocomplete="current-password"></label><p style="margin-top:12px"><button class="main">完成</button></p><p class="serious" role="alert"></p><small>密碼不會上傳。放到你雲端的是用密碼算出來的鑰匙，只能打開行情資料。</small></form>`;
+    const fk = $('#fk', f); fk.onsubmit = async e => { e.preventDefault(); const b = $('button', fk), p = $('[role=alert]', fk); if (b.disabled) return; b.disabled = true; p.textContent = ''; try { if (!await byPassword($('#fp', fk).value)) throw new Error('密碼不對，請再試一次'); toast('完成了'); await connect(); } catch (x) { p.textContent = x.message; b.disabled = false; } };
+  }
+  // Firebase 裡還是以前貼的規則：教他換成新的
+  function rules(el) {
+    el.innerHTML = `<p style="margin-top:10px">Firebase 裡的規則是舊版，要更新一次：</p><ol class="steps"><li><button data-rl>複製新的規則</button></li><li>打開 ${link2('https://console.firebase.google.com/', 'Firebase 主控台')} → Firestore → 規則，整份換掉，按「發布」。</li><li>等一分鐘，再回來重新整理。</li></ol><small>在 GitHub 設好 FIREBASE_KEY 的話不用手動貼，下一次發布會自己更新。</small>`; $('[data-rl]', el).onclick = () => copy(myRules(cloud.S.who.email.toLowerCase()), '已複製，信箱也填好了');
+  }
+  // 登入之後才有的：專用連結、帳號安全；設定只存在這個瀏覽器時，提醒把它放進網站
   function more() {
-    const c = cloud.local(), file = c && `export const CLOUD = {\n  apiKey: '${c.apiKey}',\n  projectId: '${c.projectId}',\n  clientId: '${c.clientId}',\n};\n`;
-    g.innerHTML = `<h2>帳號安全</h2><div class="card">${log?.last ? `<p>最近一次登入：${when(log.last)}${log.first ? `<br><small>第一次登入：${new Date(log.first).toLocaleDateString('zh-TW')}。時間是 Google 記的</small>` : ''}</p>` : ''}<p style="margin-top:10px">手機掉了，或在別人的電腦登入過：按下面這個鍵，所有裝置都要重新登入，包括這一台。每台裝置裡存的紀錄不會被刪。</p><p style="margin-top:10px"><button id="all">登出所有裝置</button></p><p class="serious" role="alert" id="am"></p></div>${file ? `<h2>手機還不能用 Google 登入</h2><div class="card"><p>登入的設定現在只存在這個瀏覽器。把下面這段<b>貼給 Claude</b>，請它放進 <code>web/config.js</code>，手機和其他電腦就能登入。這三個值是公開的識別碼，不是密碼，可以貼。</p><pre class="code">${esc(file)}</pre><p><button id="cc">複製</button></p></div>` : ''}`;
-    if (file) $('#cc', g).onclick = () => copy(file);
-    twice($('#all', g), '確定全部登出', async () => {
-      try { await cloud.expire(); await bye('已登出所有裝置'); } catch (e) {
-        const m = $('#am', g); if (!e.old) { m.textContent = e.message; return; }
-        m.innerHTML = `Firebase 裡的規則是舊版，要先更新一次才能用：<br>1. <button id="rl" style="margin:6px 0">複製新的規則</button><br>2. 打開 ${link('https://console.firebase.google.com/', 'Firebase 主控台')} → Firestore → 規則，整份換掉，按「發布」。<br>3. 等一分鐘，再回來按一次。`; $('#rl', m).onclick = () => copy(myRules(cloud.S.who.email.toLowerCase()), '已複製，信箱也填好了');
-      }
-    });
+    const c = cloud.local(), file = c && `export const CLOUD = {\n  apiKey: '${c.apiKey}',\n  projectId: '${c.projectId}',\n  clientId: '${c.clientId}',\n};\n`, me = cloud.S.who?.email?.toLowerCase(), far = list.filter(m => m !== me);
+    g.innerHTML = `${LOCKED ? share() : ''}<h2>帳號安全</h2><div class="card">${log?.last ? `<p style="margin-bottom:10px">最近一次登入：${when(log.last)}${log.first ? `<br><small>第一次登入：${new Date(log.first).toLocaleDateString('zh-TW')}。時間是 Google 記的</small>` : ''}</p>` : ''}<p>手機掉了，或在別人的電腦登入過：按下面這個鍵，這個 Gmail 在所有裝置都要重新登入，包括這一台。</p><p style="margin-top:10px"><button id="all">登出所有裝置</button></p><div id="am"></div>${far.length ? `<details style="margin-top:14px"><summary>進得來的其他 Gmail（${far.length} 個）</summary>${far.map(m => `<p class="row between" style="margin-top:10px;gap:8px"><span style="min-width:0;overflow-wrap:anywhere">${esc(m)}</span><button data-off="${esc(m)}">移除</button></p>`).join('')}<small>從專用連結登入過的都在這裡。看到不認識的，除了移除，也要換掉網站密碼，舊的專用連結才會失效。</small></details>` : ''}</div>${file ? `<h2>手機還不能用 Google 登入</h2><div class="card"><p>登入的設定現在只存在這個瀏覽器。在 GitHub 設好 FIREBASE_KEY，下一次發布就會自己放進網站。不想設的話，把下面這段<b>貼給 Claude</b>，請它放進 <code>web/config.js</code>。這三個值是公開的識別碼，不是密碼，可以貼。</p><pre class="code">${esc(file)}</pre><p><button id="cc">複製</button></p></div>` : ''}`;
+    wireShare(); if (file) $('#cc', g).onclick = () => copy(file);
+    for (const b of $$('[data-off]', g)) twice(b, '確定移除', () => cloud.remove(b.dataset.off).then(() => { list = list.filter(m => m !== b.dataset.off); more(); toast('已移除'); }, e => toast(e.message)));
+    twice($('#all', g), '確定全部登出', () => cloud.expire().then(() => bye('所有裝置都登出了，請重新登入'), e => { const m = $('#am', g); if (e.old) rules(m); else m.innerHTML = `<p class="serious" role="alert" style="margin-top:10px">${esc(e.message)}</p>`; }));
   }
-  // 還沒設定 Google 登入時，教主人怎麼開。設定好之後就不再出現
+  // 還沒設定 Google 登入時，教怎麼開。設定好之後就不再出現
   function guide() {
     const url = cloud.home();
-    g.innerHTML = `<h2>開啟 Google 登入</h2><details class="card" open><summary>設定步驟（只做一次，免費，不用綁信用卡）</summary><ol class="steps"><li><b>建立 Firebase 專案。</b>用你自己的 Gmail 打開 ${link('https://console.firebase.google.com/', 'Firebase 主控台')}，按「建立專案」，名稱隨意，Google Analytics 可以關掉。</li><li><b>開啟 Google 登入。</b>左邊選單找 Authentication（可能收在 Security 裡）→ 開始使用 → Sign-in method → Google → 啟用，選自己的信箱當支援信箱，按儲存。</li><li><b>建立資料庫。</b>左邊選單找 Firestore（可能收在 Databases &amp; Storage 裡）→ 建立資料庫。問到版本選 Standard，位置選 asia-east1（台灣），用正式版（production）模式。建好後打開「規則」分頁，整份換成下面這段，按「發布」。規則寫好之後，只有這個 Gmail 看得到真實行情、存得了紀錄。<label for="cb" style="margin-top:8px">你自己的 Gmail（只用來填進規則，不會上傳）<input id="cb" type="email" autocomplete="email" placeholder="名字@gmail.com"></label><button id="cr" style="margin-top:8px">複製存取規則</button></li><li><b>拿到設定值。</b>左上齒輪 → 專案設定 → 最下面「你的應用程式」按網頁圖示 <code>&lt;/&gt;</code> 註冊，把畫面上 <code>firebaseConfig</code> 那段複製起來。</li><li><b>允許這個網址登入。</b>打開 ${link('https://console.cloud.google.com/apis/credentials', 'Google Cloud 憑證頁')}（上方要選同一個專案），點「OAuth 2.0 用戶端 ID」裡的網頁用戶端。在「已授權的重新導向 URI」新增下面這個網址並儲存，再複製同一頁的「用戶端 ID」。<br><code id="ru">${esc(url)}</code><br><button id="cu" style="margin-top:8px">複製網址</button></li></ol><form id="cf" style="margin-top:14px"><label for="ct">把 firebaseConfig 那段和用戶端 ID 都貼在這裡<textarea id="ct" rows="6" spellcheck="false" autocomplete="off" placeholder="apiKey: &quot;…&quot;, projectId: &quot;…&quot;&#10;…apps.googleusercontent.com"></textarea></label><p style="margin-top:12px"><button class="main">儲存設定</button></p><div id="cm" aria-live="polite"></div></form></details>`;
+    g.innerHTML = `<h2>開啟 Google 登入</h2><details class="card" open><summary>設定步驟（只做一次，免費，不用綁信用卡）</summary><ol class="steps"><li><b>建立 Firebase 專案。</b>用你自己的 Gmail 打開 ${link2('https://console.firebase.google.com/', 'Firebase 主控台')}，按「建立專案」，名稱隨意，Google Analytics 可以關掉。</li><li><b>開啟 Google 登入。</b>左邊選單找 Authentication（可能收在 Security 裡）→ 開始使用 → Sign-in method → Google → 啟用，選自己的信箱當支援信箱，按儲存。</li><li><b>建立資料庫。</b>左邊選單找 Firestore（可能收在 Databases &amp; Storage 裡）→ 建立資料庫。問到版本選 Standard，位置選 asia-east1（台灣），用正式版（production）模式。建好後打開「規則」分頁，整份換成下面這段，按「發布」。規則寫好之後，只有這個 Gmail 看得到真實行情、存得了紀錄。<label for="cb" style="margin-top:8px">你自己的 Gmail（只用來填進規則，不會上傳）<input id="cb" type="email" autocomplete="email" placeholder="名字@gmail.com"></label><button id="cr" style="margin-top:8px">複製存取規則</button></li><li><b>拿到設定值。</b>左上齒輪 → 專案設定 → 最下面「你的應用程式」按網頁圖示 <code>&lt;/&gt;</code> 註冊，把畫面上 <code>firebaseConfig</code> 那段複製起來。</li><li><b>允許這個網址登入。</b>打開 ${link2('https://console.cloud.google.com/apis/credentials', 'Google Cloud 憑證頁')}（上方要選同一個專案），點「OAuth 2.0 用戶端 ID」裡的網頁用戶端。在「已授權的重新導向 URI」新增下面這個網址並儲存，再複製同一頁的「用戶端 ID」。<br><code id="ru">${esc(url)}</code><br><button id="cu" style="margin-top:8px">複製網址</button></li></ol><form id="cf" style="margin-top:14px"><label for="ct">把 firebaseConfig 那段和用戶端 ID 都貼在這裡<textarea id="ct" rows="6" spellcheck="false" autocomplete="off" placeholder="apiKey: &quot;…&quot;, projectId: &quot;…&quot;&#10;…apps.googleusercontent.com"></textarea></label><p style="margin-top:12px"><button class="main">儲存設定</button></p><div id="cm" aria-live="polite"></div></form></details>`;
     $('#cr', g).onclick = () => { const m = $('#cb', g).value.trim().toLowerCase(); if (!/^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(m)) return toast('先在上面填你的 Gmail'); copy(myRules(m), '已複製，貼到 Firebase 的「規則」分頁'); }; $('#cu', g).onclick = () => copy(url, '已複製網址');
     $('#cf', g).onsubmit = e => {
       e.preventDefault(); const c = readConfig($('#ct', g).value), miss = [['apiKey', 'apiKey'], ['projectId', 'projectId'], ['clientId', '用戶端 ID（結尾是 apps.googleusercontent.com）']].filter(([k]) => !c[k]).map(x => x[1]), m = $('#cm', g);

@@ -48,11 +48,12 @@ jobs:
           path: cache
           key: dd2-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: dd2-
-      # 選用：在自己網站的「設定」打開手機推播之後，這裡取回你的提醒、停損和自選。內容是加密的，紀錄不會印出來
+      # 選用：在自己網站的「設定」打開手機推播之後，這裡取回每個帳號的提醒、停損和自選。內容不會印出來
       - if: github.ref == 'refs/heads/main'
         run: node scripts/notify.mjs --pull
         env:
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}
           SITE_URL: ${{ vars.SITE_URL }}
           FIRST_FILE: ${{ runner.temp }}/first.json
       - id: fetch
@@ -83,6 +84,7 @@ jobs:
         run: node scripts/notify.mjs
         env:
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           DD_ALERTS: ${{ secrets.DD_ALERTS }}
           SITE_URL: ${{ vars.SITE_URL }}
@@ -92,7 +94,7 @@ jobs:
         with:
           path: cache
           key: dd2-${{ github.run_id }}-${{ github.run_attempt }}
-      # 真實行情只給網站主人和他名單上的人看，所以先上鎖才發布；沒有設密碼就不發布。訪客看的是另外編的示意資料。還沒設定好不算失敗，在摘要說明下一步
+      # 真實行情不能公開，只給自己看，所以先上鎖才發布；沒有設密碼就不發布。訪客看的是另外編的示意資料。還沒設定好不算失敗，在摘要說明下一步
       - name: 上鎖
         id: pages
         if: github.ref == 'refs/heads/main'
@@ -107,6 +109,11 @@ jobs:
             echo "::notice::資料已更新。網站還沒設定好，所以沒有發布，做法在這次執行的摘要。"
             { echo "### 資料已更新，網站還沒發布"; echo; echo "想用手機直接看的話，完成這些再重新執行一次："; echo; printf -- '- %s\n' "${todo[@]}"; } >> "$GITHUB_STEP_SUMMARY"
           fi
+      # 選用：有 FIREBASE_KEY 的話，把登入要用的三個公開識別碼放進網站，手機才能用 Google 登入
+      - if: steps.pages.outputs.on == 'true'
+        run: node scripts/firebase.mjs --config
+        env:
+          FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}
       - if: steps.pages.outputs.on == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
@@ -115,6 +122,7 @@ jobs:
         run: node scripts/notify.mjs --fail
         env:
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           TRY: ${{ github.run_attempt }}
@@ -134,6 +142,39 @@ jobs:
       - uses: actions/configure-pages@v5
       - id: deploy
         uses: actions/deploy-pages@v4
+  # 選用：同一份上鎖的網站，也放到自己的 Firebase 網址，並更新規則、放好鑰匙。沒有設 FIREBASE_KEY 就略過；這裡失敗不影響上面的網址
+  host:
+    needs: data
+    if: needs.data.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - id: want
+        env:
+          KEY: ${{ secrets.FIREBASE_KEY }}
+        run: if [ -n "$KEY" ]; then echo "on=true" >> "$GITHUB_OUTPUT"; else echo '沒有設定 FIREBASE_KEY，略過'; fi
+      - if: steps.want.outputs.on
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - if: steps.want.outputs.on
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - if: steps.want.outputs.on
+        uses: actions/download-artifact@v5
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/pages
+      - if: steps.want.outputs.on
+        name: 放到 Firebase
+        run: |
+          mkdir site && tar -xf "$RUNNER_TEMP/pages/artifact.tar" -C site
+          node scripts/firebase.mjs --host
+        env:
+          FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          HOST_NAME: ${{ vars.HOST_NAME || 'ddbrown1014' }}   # 網址開頭的名字
   # 每月一次，把檢查結果存進「資料檢查紀錄.md」。只有這一步能寫進專案，而且拿不到任何密鑰。存不進去不算更新失敗，下一次更新會再試
   record:
     needs: data

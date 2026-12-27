@@ -1,4 +1,4 @@
-// 把網頁和資料打包成上鎖的網站（site/）：資料全部加密，只有網站主人和他名單上的人打得開。另外附一份編出來的示意資料給訪客看，不上鎖。
+// 把網頁和資料打包成上鎖的網站（site/）：資料全部加密，只有拿到專用連結、或用加進來的 Gmail 登入才打得開。另外附一份編出來的示意資料給訪客看，不上鎖。
 // 用法：SITE_PASSWORD='至少 12 個字' node scripts/lock.mjs。程式本身是公開的，不加密
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { appendFile, cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';

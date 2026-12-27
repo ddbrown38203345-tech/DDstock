@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ROUNDS, bitsOf, fits, fromB64, keyOf, makeLock, ownSalt, readLock, seal, sealed, toB64, toKey, unseal, weak } from '../web/core/lock.js';
+import { ROUNDS, bitsOf, fits, fromB64, inLink, keyOf, linkOf, makeLock, ownSalt, readLock, seal, sealed, toB64, toKey, unseal, weak } from '../web/core/lock.js';
 import { MADE, demo } from '../lib/demo.mjs';
 import { topicOf } from '../web/core/push.js';
 import { lock, tour } from '../scripts/lock.mjs';
@@ -29,9 +29,13 @@ test('打包：資料全部加密、程式照抄、同一個專案的鹽不變�
   await lock({ ...o, repo: 'me/ddstock' }); assert.deepEqual([...readLock(/content="([^"]+)"/.exec(readFileSync(join(to, 'index.html'), 'utf8'))[1]).salt], [...L.salt]);
   await assert.rejects(lock({ ...o, password: '  short      ' }), /太短/); await assert.rejects(lock({ ...o, password: undefined }), /太短/); rmSync(join(from, 'data'), { recursive: true }); mkdirSync(join(from, 'data')); await assert.rejects(lock(o), /沒有資料/);
 });
-test('同一個密碼有兩把鑰匙：交給家人的那把打得開行情，解不開推播設定，也算不出推播的主題', async () => {
+test('同一個密碼有兩把鑰匙：放在專用連結和雲端的那把打得開行情，解不開推播設定，也算不出推播的主題', async () => {
   const given = await toKey(fromB64(toB64(await bitsOf(PW, salt, 1000)))), own = await keyOf(PW, await ownSalt(salt), 1000), secret = await seal(own, '停損', 'push'); assert.equal(await unseal(given, await seal(key, text, 'market'), 'market'), text);
   await assert.rejects(unseal(given, secret, 'push'), /密碼不對/); assert.notEqual(await topicOf(given), await topicOf(own)); assert.notDeepEqual([...await ownSalt(salt)], [...salt]); await assert.rejects(crypto.subtle.exportKey('raw', given));
+});
+test('專用連結：從整條網址找回同一把鑰匙，打得開；少一個字、多一個字或別的頁面都不算；網址裡沒有會被切斷的符號', async () => {
+  for (let i = 0; i < 40; i++) { const b = crypto.getRandomValues(new Uint8Array(32)), t = toB64(b), u = linkOf('https://dd.example/', t); assert.match(u, /^https:\/\/dd\.example\/#k=[\w-]{43}$/); assert.equal(inLink(u), t); assert.equal(inLink(new URL(u).hash), t); assert.equal(inLink(u.slice(0, -1)), ''); assert.equal(inLink(u + 'a'), ''); }
+  const u = linkOf('https://dd.example/', toB64(await bitsOf(PW, salt, 1000))); assert.equal(await unseal(await toKey(fromB64(inLink(u))), await seal(key, text, 'market'), 'market'), text); for (const x of ['', undefined, '#home', '#k=', '#stock/2330']) assert.equal(inLink(x), '');
 });
 test('給訪客看的示意資料：標明是示意，真的公司沒有編出來的壞消息', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'dd-tour-')); t.after(() => rmSync(dir, { recursive: true, force: true })); const o = { days: 700, stocks: 30, tour: true }, n = tour(dir, o), J = f => JSON.parse(readFileSync(join(dir, f + '.json'), 'utf8')), made = new Set(MADE.map(s => s.id)); assert.ok(n > 60); assert.equal(J('market').demo, true);

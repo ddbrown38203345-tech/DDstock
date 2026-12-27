@@ -9,7 +9,12 @@ self.ddLook = function (s) {
   if (!self.ddLook.last) day.addEventListener('change', function () { self.ddLook(self.ddLook.last); });
   self.ddLook.last = s; if (was && was !== d.dataset.theme) dispatchEvent(new Event('dd:look'));
 };
-(function () { var s = {}; try { s = JSON.parse(localStorage.getItem((/[?&]tour\b/.test(location.search) ? 'ddv.' : 'dd.') + 'set')) || {}; } catch (e) { /* 讀不到就用預設值 */ } self.ddLook(s); })();
+// 現在該讀哪一份紀錄，和 core/space.js 相同，測試會核對
+self.ddSpace = function () {
+  function read(k) { try { return JSON.parse(localStorage.getItem('dd.' + k)); } catch (e) { return null; } }
+  if (/[?&]tour\b/.test(location.search)) return 'ddv.'; var s = read('space'), me = String(s && s.email || '').trim().toLowerCase(), base = String(read('owner') || ''); return me ? me === base ? 'dd.' : 'dd~' + me + '|' : base ? 'dd~|' : 'dd.';
+};
+(function () { var s = {}; try { s = JSON.parse(localStorage.getItem(self.ddSpace() + 'set')) || {}; } catch (e) { /* 讀不到就用預設值 */ } self.ddLook(s); })();
 // 首頁要用的兩個資料檔先開始下載。上鎖的網站，只有進得來的裝置才先抓（dd.in 由 lock.js 記著），還在門口的人不抓
 (function () {
   var tour = /[?&]tour\b/.test(location.search), lock = document.querySelector('meta[name="dd-lock"]'), known = false; try { known = !!localStorage.getItem('dd.in'); } catch (e) { /* 不給存的瀏覽器就不先抓 */ } if (lock && !tour && !known) return;

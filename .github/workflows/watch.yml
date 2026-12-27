@@ -57,6 +57,7 @@ jobs:
         run: node scripts/notify.mjs --live
         env:
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           DD_ALERTS: ${{ secrets.DD_ALERTS }}
           FUGLE_KEY: ${{ secrets.FUGLE_KEY }}

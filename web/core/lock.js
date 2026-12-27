@@ -33,3 +33,6 @@ export async function unseal(key, bytes, name) {
 export const makeLock = async (key, salt, rounds = ROUNDS) => [toB64(salt), rounds, toB64(await seal(key, 'ok', 'lock'))].join(':');
 export function readLock(s) { const [salt, rounds, check] = (s || '').split(':'); return check ? { salt: fromB64(salt), rounds: +rounds, check: fromB64(check) } : null; }
 export const fits = async (key, lock) => { try { return await unseal(key, lock.check, 'lock') === 'ok'; } catch { return false; } };
+// 專用連結：把打開看盤資料的鑰匙放在網址 # 後面。inLink 從整條連結或 location.hash 找出鑰匙，不是就回傳空字串
+export const linkOf = (home, text) => `${home}#k=${text.replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')}`;
+export const inLink = s => { const m = /#k=([\w-]{43})(?![\w-])/.exec(s || ''); return m ? m[1].replaceAll('-', '+').replaceAll('_', '/') + '=' : ''; };

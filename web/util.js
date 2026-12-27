@@ -1,11 +1,12 @@
 // 共用：格式化、資料讀取、本機儲存、自選清單
-export const VERSION = '1.8.3';
+export const VERSION = '1.8.4';
 import { unpack, alignChip } from './core/kbars.js';
 import { GUEST, LOCKED, open } from './lock.js';
 import { ID, listLimit, MAX_ALARMS } from './core/backup.js';
 import * as A from './core/alarm.js';
 import { syncable } from './core/merge.js';
 import { writeBatch } from './core/sync.js';
+import { SHARED, prefix } from './core/space.js';
 import { fmURL, parseInstStock, parseMarginHist, parseRevHist, parseFinHist, withRev, parsePER, parseCash, parseStockpile, parseShorts } from './core/finmind.js';
 import { parseStockNews } from './core/news.js';
 import { revenueSeries } from './core/open.js';
@@ -67,14 +68,15 @@ export const all = async () => { const [a, b] = await Promise.all([load('stocks'
 
 // ── 只存在這個瀏覽器的資料 ──
 // 訪客的紀錄用另一個字首。示意資料的分割和股價是編的，混在一起會改掉真的停損價
-const NS = GUEST ? 'ddv.' : 'dd.';
 // 瀏覽器不給存的時候（例如某些無痕模式），先放在記憶體，關掉頁面就沒了；KEPT 會是 false，頁面上方會提醒
 const LS = (() => { try { localStorage.setItem('dd._', '1'); localStorage.removeItem('dd._'); return localStorage; } catch { return null; } })(), mem = new Map();
 export const KEPT = !!LS; const heard = new Set();
+// 每個 Gmail 各一份（core/space.js）。NS 在打開網頁時決定，之後不變：換帳號一定重新載入，畫面上才不會混到兩個人的紀錄
+const shared = k => { try { return JSON.parse(LS ? LS.getItem('dd.' + k) : mem.get('dd.' + k)); } catch { return null; } }, spot = () => GUEST ? 'ddv.' : prefix(shared('space'), shared('owner')), NS = spot(), at = k => (!GUEST && SHARED.has(k) ? 'dd.' : NS) + k;
 export const store = {
-  get(k, d) { try { return JSON.parse(LS ? LS.getItem(NS + k) : mem.get(NS + k)) ?? d; } catch { return d; } },
+  get(k, d) { try { return JSON.parse(LS ? LS.getItem(at(k)) : mem.get(at(k))) ?? d; } catch { return d; } },
   // raw：只寫入，不算使用者的修改（同步寫回時用）
-  raw(k, v) { try { const s = JSON.stringify(v); if (LS) LS.setItem(NS + k, s); else mem.set(NS + k, s); return true; } catch { return false; } },
+  raw(k, v) { try { const s = JSON.stringify(v); if (LS) LS.setItem(at(k), s); else mem.set(at(k), s); return true; } catch { return false; } },
   // set：內容真的有變才寫，並記下修改時間，登入時會自動同步
   set(k, v) { const before = this.get(k, null); if (JSON.stringify(v) === JSON.stringify(before)) return true; if (!this.raw(k, v)) return false; if (syncable(k)) { this.raw('tm', { ...this.get('tm', {}), [k]: Date.now() }); for (const f of heard) f(k, before, v); } return true; },
   // 連修改時間都寫入後才通知同步與推播，失敗復原時不送出中間的資料。
@@ -89,8 +91,10 @@ export const store = {
     writeBatch(this, entries, '瀏覽器不允許儲存，還原沒有完成');
     for (const k of changed) for (const f of heard) f(k);
   },
-  del(k) { if (LS) try { LS.removeItem(NS + k); } catch { /* 無法存取時略過 */ } else mem.delete(NS + k); },
-  keys() { return (LS ? Object.keys(LS) : [...mem.keys()]).filter(k => k.startsWith(NS)).map(k => k.slice(NS.length)); },
+  del(k) { if (LS) try { LS.removeItem(at(k)); } catch { /* 無法存取時略過 */ } else mem.delete(at(k)); },
+  keys() { return (LS ? Object.keys(LS) : [...mem.keys()]).filter(k => k.startsWith(NS)).map(k => k.slice(NS.length)).filter(k => !SHARED.has(k)); },
+  // 換了帳號，畫面上還是前一個人的紀錄：要重新載入
+  moved: () => spot() !== NS,
   // 使用者改了什麼就通知（雲端同步、手機推播用）
   on(f) { heard.add(f); return () => heard.delete(f); },
 };

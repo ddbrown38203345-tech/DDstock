@@ -5,7 +5,7 @@ export const ready = c => /^[\w-]{20,80}$/.test(c?.apiKey || '') && /^[a-z][a-z0
 export function readConfig(text) { const g = k => new RegExp(`${k}["']?\\s*[:=]\\s*["']([^"'\\s]+)["']`).exec(text)?.[1] || ''; return { apiKey: g('apiKey'), projectId: g('projectId'), clientId: /[\w-]{10,100}\.apps\.googleusercontent\.com/.exec(text)?.[0] || '' }; }
 
 // ── 登入：導向 Google，帶著一次性的 state 與 nonce，回來時逐項核對 ──
-// 只要信箱，不要姓名和照片：信箱是用來認出主人的
+// 只要信箱，不要姓名和照片：信箱是用來認帳號的
 export const signInURL = ({ clientId, redirect, state, nonce }) => `${AUTH}?${new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: 'id_token', scope: 'openid email', state, nonce, prompt: 'select_account' })}`;
 export function readReturn(hash) { const p = new URLSearchParams(String(hash).replace(/^#/, '')); return p.get('state') && (p.get('id_token') || p.get('error')) ? { state: p.get('state'), token: p.get('id_token') || '', error: p.get('error') || '' } : null; }
 export function claims(jwt) { try { return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(String(jwt).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)))); } catch { return null; } }
@@ -19,7 +19,7 @@ export function why(status, body) {
   const e = body?.error || {}, m = `${typeof e === 'string' ? e : ''} ${e.status || ''} ${e.message || ''}`;
   if (/CONFIGURATION_NOT_FOUND|OPERATION_NOT_ALLOWED/.test(m)) return 'Firebase 還沒開啟 Google 登入（Authentication → Sign-in method）'; if (/API key not valid|API_KEY_INVALID/i.test(m)) return '設定裡的 apiKey 不正確'; if (/referer|referrer|API_KEY_HTTP/i.test(m)) return '這把 apiKey 不允許這個網址使用，請到 Google Cloud 的憑證頁修改限制';
   if (/INVALID_IDP_RESPONSE|INVALID_CREDENTIAL/.test(m)) return 'Firebase 不接受這次登入，請確認用戶端 ID 屬於同一個 Firebase 專案'; if (/USER_DISABLED/.test(m)) return '這個帳號已被停用'; if (/TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_NOT_FOUND|INVALID_ID_TOKEN|MISSING_REFRESH/.test(m)) return '登入已經失效，請重新登入。這台的資料都還在';
-  if (/database .*(does not exist|not found)|has not been used in project|firestore.* disabled/i.test(m)) return '還沒建立 Firestore 資料庫'; if (status === 403) return '資料庫不允許這個帳號存取，請確認已經貼上存取規則'; if (status === 429) return '今天的免費用量用完了，明天會自動恢復同步'; return `雲端回應錯誤（${status}）`;
+  if (/database .*(does not exist|not found)|has not been used in project|firestore.* disabled/i.test(m)) return '還沒建立 Firestore 資料庫'; if (status === 403) return '雲端不讓這個 Gmail 存取。可能還沒加進來，或按過「登出所有裝置」：請打開專用連結，再登入一次'; if (status === 429) return '今天的免費用量用完了，明天會自動恢復同步'; return `雲端回應錯誤（${status}）`;
 }
 
 // auth：{ get(), set(v) }，保存登入憑證的地方。回傳 enter 登入、read 讀、write 寫、drop 刪除
@@ -35,7 +35,7 @@ export function firebase({ conf, auth, net = (...a) => fetch(...a), now = Date.n
     try { const r = await call(TOKEN + key, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: a.rt }).toString() }); keep(r.id_token, r.expires_in); if (r.refresh_token && r.refresh_token !== a.rt) auth.set({ ...a, rt: r.refresh_token }); return id; }
     catch (e) { if (/TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_DISABLED|USER_NOT_FOUND/.test(e.code || '')) e.out = true; throw e; }
   }
-  const root = `${conf.projectId}/databases/(default)/documents`, mine = () => `${root}/users/${auth.get()?.uid || ''}`, doc = () => DB + mine(), KEY = `${DB}${root}/site/key`, OUT = `${DB}${root}/site/out`;
+  const root = `${conf.projectId}/databases/(default)/documents`, mine = () => `${root}/users/${auth.get()?.uid || ''}`, doc = () => DB + mine(), at = (coll, id) => `${DB}${root}/${coll}/${encodeURIComponent(id)}`, uid = () => auth.get()?.uid || '', me = () => (auth.get()?.email || '').toLowerCase(), KEY = at('site', 'key'), ONE = { integerValue: '1' }, only = (...k) => '?' + k.map(x => 'updateMask.fieldPaths=' + x).join('&');
   const none = e => e.status === 404 && !/database/i.test(e.code.replace(/databases\/\(default\)\/documents/, '')), field = v => ({ method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: v }) }); // none：資料庫在，只是還沒有這一份
   async function db(url, o = {}, again = true) { const t = await token(); try { return await call(url, { ...o, headers: { ...o.headers, Authorization: 'Bearer ' + t } }); } catch (e) { if (e.status !== 401 || !again) throw e; await token(true); return db(url, o, false); } }
   return {
@@ -50,17 +50,26 @@ export function firebase({ conf, auth, net = (...a) => fetch(...a), now = Date.n
       const w = { update: { name: 'projects/' + mine(), fields: { d: { stringValue: text }, v: { integerValue: '1' } } }, currentDocument: rev ? { updateTime: rev } : { exists: false } };
       try { await db(`${DB}${root}:commit`, json({ writes: [w] })); } catch (e) { if (e.status === 409 || e.status === 404 || /FAILED_PRECONDITION/.test(e.code || '')) e.conflict = true; throw e; }
     },
-    // 先刪資料，再刪登入帳號。登入太久時 Google 會要求重新登入才能刪帳號，這時回傳 false
-    async drop() { try { await db(doc(), { method: 'DELETE' }); } catch (e) { if (e.status !== 404) throw e; } try { await call(`${IDP}delete${key}`, json({ idToken: await token() })); return true; } catch { return false; } },
-    // 只刪登入帳號：不是主人的 Gmail 登入過，不留下他的信箱。萬一雲端有這個帳號的紀錄就不刪，免得接不回來
+    // 先刪紀錄、通知設定和名單上的自己，再刪登入帳號。登入太久時 Google 會要求重新登入才能刪帳號，這時回傳 false
+    async drop() { for (const [url, old] of [[doc()], [at('push', uid()), 1], [at('members', me()), 1]]) try { await db(url, { method: 'DELETE' }); } catch (e) { if (e.status !== 404 && !(old && e.status === 403)) throw e; } try { await call(`${IDP}delete${key}`, json({ idToken: await token() })); return true; } catch { return false; } },
+    // 只刪登入帳號：不是從專用連結進來的 Gmail，不留下他的信箱。萬一雲端有這個帳號的紀錄就不刪，免得接不回來
     async leave() { try { if (await this.read()) return false; await call(`${IDP}delete${key}`, json({ idToken: await token() })); return true; } catch { return false; } },
-    // 打開真實行情的鑰匙：不是規則裡那個 Gmail 會是 403，還沒放是 null
-    async key() { try { return (await db(KEY)).fields?.k?.stringValue || null; } catch (e) { if (none(e)) return null; throw e; } },
-    async share(k) { await db(KEY, field({ k: { stringValue: k }, v: { integerValue: '1' } })); },
+    // ── 網站 ──。k 打開真實行情的鑰匙、t 手機通知的主題、url 網站的網址；後兩個由 GitHub 放。沒有加進來的 Gmail 會是 403，還沒放是 null
+    async hub() { try { const f = (await db(KEY)).fields || {}; const s = (k, ok) => ok.test(f[k]?.stringValue || '') ? f[k].stringValue : ''; return { k: s('k', /./), t: s('t', /^[\w-]{3,64}$/), url: s('url', /^https:\/\/[\w.-]+\/$/) }; } catch (e) { if (none(e)) return null; throw e; } },
+    async share(k) { await db(KEY + only('k', 'v'), field({ k: { stringValue: k }, v: ONE })); },
+    // 把現在這個 Gmail 加進來：交出專用連結裡的鑰匙，規則核對過才收
+    async join(k) { await db(at('members', me()) + '?currentDocument.exists=false', field({ v: ONE, k: { stringValue: k } })); },
+    async members() { return ((await db(`${DB}${root}/members?pageSize=300`)).documents || []).map(d => decodeURIComponent(d.name.split('/').at(-1))).sort(); },
+    async remove(mail) { await db(at('members', mail), { method: 'DELETE' }); },
     // 登出所有裝置（1.8.4 之前貼的規則沒有這一項，會是 403，標成 old）：記下現在的時間，在這之前登入的，規則一律不給讀寫。時間用 Google 給的，不看這台的時鐘
-    async expire() { try { await db(OUT, field({ at: { integerValue: String(claims(await token(true)).iat) } })); } catch (e) { e.old = e.status === 403; throw e; } },
+    async expire() { try { await db(at('out', uid()), field({ at: { integerValue: String(claims(await token(true)).iat) } })); } catch (e) { e.old = e.status === 403; throw e; } },
+    // 被擋（403）的時候問一下：是不是在別台按過「登出所有裝置」。auth_time 是這台登入的時間
+    async ousted() { try { return +(await db(at('out', uid()))).fields?.at?.integerValue > claims(await token()).auth_time; } catch (e) { if (none(e) || e.status === 403) return false; throw e; } },
     // Google 記下的第一次和最近一次登入時間
     async info() { const u = (await call(`${IDP}lookup${key}`, json({ idToken: await token() }))).users?.[0]; return { first: +u?.createdAt || 0, last: +u?.lastLoginAt || 0 }; },
+    // 手機通知要盯的內容。ack 是 GitHub 收到的那一份的時間
+    async sendPush(o, name) { await db(at('push', uid()) + only('d', 'u', 'n'), field({ d: { stringValue: JSON.stringify(o) }, u: { integerValue: String(o.u) }, n: { stringValue: name } })); },
+    async ackPush() { try { const f = (await db(at('push', uid()))).fields || {}; return { u: +f.ack?.integerValue || 0, at: +f.got?.integerValue || 0 }; } catch (e) { if (none(e)) return { u: 0, at: 0 }; throw e; } },
     forget() { id = ''; exp = 0; },
   };
 }

@@ -4,6 +4,8 @@ import { seal, unseal, toB64, fromB64 } from './lock.js';
 import { clean } from './alarm.js';
 import { ID } from './backup.js';
 
+// 通知前面寫是哪個帳號。通知會經過 ntfy 的伺服器，所以只露頭尾，不寫整個信箱
+export function nick(mail) { const n = String(mail || '').split('@')[0]; return n.length > 5 ? `${n.slice(0, 2)}…${n.slice(-2)}` : n.length > 1 ? `${n[0]}…` : ''; }
 const enc = new TextEncoder(), SPOT = enc.encode('ddstock-ntfy'), day = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
 export async function topicOf(key) {
   const c = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: SPOT }, key, enc.encode('topic')), h = new Uint8Array(await crypto.subtle.digest('SHA-256', c));
