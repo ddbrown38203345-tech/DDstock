@@ -27,6 +27,10 @@ async function drawing(mode) {
   await tool('l'); await plot.evaluate(e => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(300);
   await tap(X(.16), 171); await tap(X(.48), 160);
   const line = await last(), button = p.locator('[data-ink="line:0"]');
+  const latest = await p.evaluate(async () => (await (await import('/util.js')).loadK('2330')).bars.at(-1)[0]);
+  for (const s of (await ink()).filter(s => s.t === 'l' || s.t === 'c')) {
+    for (const q of [s.a, s.b, s.e].filter(Boolean)) assert.equal(q.at, latest, '每個點都要記錄畫圖時最後一根日 K 的日期');
+  }
   assert.match(await button.innerText(), /跌破時提醒我|突破時提醒我/);
   await shot('line-alert'); await button.click();
   const items = await get(p, 'al');

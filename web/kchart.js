@@ -1,9 +1,10 @@
 // K 線圖元件：日／週／月線、寬螢幕並排、縮放拖曳、十字線數值、均線與布林、1～4 個可換的副圖、畫線、除權息標記、全螢幕。
 // 計算都在 core/（kbars、panels、ink），這個檔只負責畫面與操作。
 import { createChart, createSeriesMarkers, CandlestickSeries, HistogramSeries, LineSeries, LineStyle, PriceScaleMode } from './vendor/lightweight-charts.mjs';
-import { $, $$, esc, n, px, md, cls, store, css, short, onDay } from './util.js';
+import { $, $$, esc, n, px, md, cls, store, css, short, onDay, saveInk } from './util.js';
 import { adjust, exDays, resample, roll, slotOf, indexOf } from './core/kbars.js';
 import { sma, boll } from './core/indicators.js';
+import { pointPrice } from './core/alarm.js';
 import { PANEL, available, MA, UNIT, maName } from './core/panels.js';
 import { DASHES, INKS, MIN, MOST, NEXT, TEXT, TOOLS, WIDTHS, ahead, extend, fibLevels, goal, grip, history as steps, hit, measure, odds, ordered, profile, shift, snap, tidy, turn } from './core/ink.js';
 import { costOf, edge, GRADES, RULES, RULE, prep, recap, spot, stateOf, trades } from './core/strategy.js';
@@ -26,7 +27,19 @@ export function kchart(host, opt) {
   const saved = store.get('kc.' + kind, {}), st = { unit: 'D', ma: [5, 20, 60], boll: false, log: false, adj: true, ex: true, tag: true, mark: true, room: false, vp: false, snap: true, lock: false, hide: false, panels: defaults.slice(0, narrow() ? 2 : 3), span: {}, rule: '', pat: false, ...saved }; if (!UNIT[st.unit]) st.unit = 'D';
   const keep = () => store.set('kc.' + kind, st), tools = on => { $('.kc-bar', root).classList.toggle('open', on); $('[data-do=tools]', root).setAttribute('aria-expanded', on); }, hasAdj = factor.some(f => Math.abs(f - 1) > 1e-4), id = `kc${++uid}`;
   // 畫線：每個動作存一步，可以復原。st.bar 是工具列開著沒有，沒選過時電腦打開、手機收起來
-  let ink = store.get('ink.' + key, []); const past = steps(ink), saveInk = () => { if (!store.set('ink.' + key, ink)) say('瀏覽器不允許儲存，重新整理後畫線會消失'); }, put = list => { ink = list; saveInk(); inkBar(); S?.redraw?.(); }, commit = list => put(past.set(list)), barOn = () => st.bar ?? !narrow();
+  let ink = store.get('ink.' + key, []);
+  const past = steps(ink), barOn = () => st.bar ?? !narrow();
+  function showError(error) {
+    select(null);
+    say(error);
+    S?.redraw?.();
+  }
+  function commit(change) {
+    const error = saveInk(key, past, change);
+    if (error) { showError(error); return false; }
+    ink = past.now; inkBar(); S?.redraw?.();
+    return true;
+  }
 
   const wide = matchMedia('(min-width: 1280px)'), periods = ['D', 'W', 'M'];
   let peer = null;
@@ -263,7 +276,11 @@ export function kchart(host, opt) {
   }
 
   // ── 畫線圖層：可視範圍的最高最低、使用者畫的線 ──
-  const priceAt = q => q.d && st.adj ? q.p * (factor[indexOf(bars, q.d)] ?? 1) : q.p; // 兩點的圖形存原始價，切換還原時跟著走
+  const quoteDay = bars.at(-1)[0];
+  const priceAt = q => {
+    const p = q.at ? pointPrice(q, quoteDay, opt.sp) : q.p;
+    return p == null ? null : q.d && st.adj ? p * (factor[indexOf(bars, q.d)] ?? 1) : p;
+  };
   const spot2 = (D, d) => { const z = D.b.length - 1; if (!D.next.length || d <= D.b[z][0]) return slotOf(D.b, d); const i = D.next.findIndex(x => x >= d); return z + (i < 0 ? D.next.length : i + 1); }, dayAt = (D, i) => D.b[i]?.[0] ?? D.next[i - D.b.length], shapes = () => st.hide ? [] : live ? ink.map(s => s.id === live.id ? live : s) : ink;
   function layer(D) {
     let ch = null, sr = null, queued = false, frozen = null;
@@ -275,7 +292,7 @@ export function kchart(host, opt) {
       return colors.get(token);
     };
     const font = getComputedStyle(document.body).fontFamily;
-    const place2 = s => { const q = z => ({ x: s.t === 'h' ? 0 : X(spot2(D, z.d)), y: Y(s.t === 'h' ? z.p : priceAt(z)) }), a = q(s.a), b = s.b ? q(s.b) : null, e = s.e ? q(s.e) : null; return [a, b, e].some(z => z && (z.x == null || z.y == null)) ? null : { ...s, a, b, e, s, ...(s.t === 'm' ? { box: S?.boxes?.[s.id] } : {}) }; };
+    const place2 = s => { const q = z => { const p = s.t === 'h' ? z.p : priceAt(z); return { x: s.t === 'h' ? 0 : X(spot2(D, z.d)), y: p == null ? null : Y(p) }; }, a = q(s.a), b = s.b ? q(s.b) : null, e = s.e ? q(s.e) : null; return [a, b, e].some(z => z && (z.x == null || z.y == null)) ? null : { ...s, a, b, e, s, ...(s.t === 'm' ? { box: S?.boxes?.[s.id] } : {}) }; };
     // 非同步資料、縮放或重建時依元件更新座標。只拖線時在透明圖層上重畫，不使所有副圖失效。
     function paint(W, H, user = false) {
       const scale = window.devicePixelRatio || 1, w = Math.round(W * scale), h = Math.round(H * scale);
@@ -342,7 +359,7 @@ export function kchart(host, opt) {
     return { attached(p) { ch = p.chart; sr = p.series; queueMicrotask(() => { if (ch && S?.D === D) { S.redraw = redraw; S.at0 = z => { const x = X(spot2(D, z.d)), y = Y(priceAt(z)); return x == null || y == null ? null : { x, y }; }; S.screen = () => shapes().map(place2).filter(Boolean); } }); }, detached() { ch = null; sheet.remove(); frozen?.base.remove(); }, updateAllViews() {}, paneViews: () => ch ? v : [] };
   }
   // 點擊位置 → 日期與價格（會吸附到附近的開高低收）
-  function at(x, y, { px: near = 12, flat = false } = {}) { const { D, k, last } = S, i = Math.max(0, Math.min(last + D.next.length, Math.round(chart.timeScale().coordinateToLogical(x) ?? last))), raw = k.coordinateToPrice(y), p = (st.snap && near && D.b[i] ? snap(D.b[i], y, q => k.priceToCoordinate(q), near) : null) ?? raw, d = dayAt(D, i); return { d, p: flat ? p : p / (st.adj ? factor[indexOf(bars, d)] ?? 1 : 1) }; }
+  function at(x, y, { px: near = 12, flat = false } = {}) { const { D, k, last } = S, i = Math.max(0, Math.min(last + D.next.length, Math.round(chart.timeScale().coordinateToLogical(x) ?? last))), raw = k.coordinateToPrice(y), p = (st.snap && near && D.b[i] ? snap(D.b[i], y, q => k.priceToCoordinate(q), near) : null) ?? raw, d = dayAt(D, i); return { d, p: flat ? p : p / (st.adj ? factor[indexOf(bars, d)] ?? 1 : 1), ...(opt.trend && ['l', 'c'].includes(grab?.s.t || tool) ? { at: quoteDay } : {}) }; }
   // 按著 Shift 畫第二點：角度固定在 15 度的倍數（水平、垂直都包含）
   function pick(e, soft = false) { let { x, y } = e.point, free = false; if (e.sourceEvent?.shiftKey && draft && !draft.b0) { const v = S.at0?.(draft.a); if (v) { ({ x, y } = turn(v, { x, y })); free = true; } } return at(x, y, { px: free ? 0 : soft ? 8 : 12, flat: tool === 'h' }); }
   // 點擊自己判斷：圖表元件會把半秒內的第二下當成雙擊，畫得快的人第二點會沒反應
@@ -366,7 +383,7 @@ export function kchart(host, opt) {
   function peek(e) { const { D, k, last } = S, i = Math.max(0, Math.min(last, Math.round(chart.timeScale().coordinateToLogical(e.point.x) ?? last))); if (i === peeked) { peeked = null; chart.clearCrosshairPosition(); show(null); } else { peeked = i; chart.setCrosshairPosition(D.b[i][4], D.b[i][0], k); show(i); } }
   function finish(s) {
     s = s.t === 'r' ? s : tidy(s, q => q, Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36)); draft = null; if (!s) return setTool(null);
-    if (s.t === 'r') { ruler = s; return setTool(null); } if (ink.length >= MOST) { setTool(null); return say(`一檔最多 ${MOST} 個，先刪掉幾個再畫`); } commit([...ink, s]); setTool(null); select(s.id);
+    if (s.t === 'r') { ruler = s; return setTool(null); } if (ink.length >= MOST) { setTool(null); return say(`一檔最多 ${MOST} 個，先刪掉幾個再畫`); } setTool(null); if (commit([...ink, s])) select(s.id);
   }
   function setTool(t) { tool = t; draft = null; if (t) { ruler = null; select(null); if (st.hide) { st.hide = false; keep(); } } inkBar(); plot.classList.toggle('drawing', !!t); if (t) ask(TOOLS[t].hint); else say(''); S.redraw?.(); }
   const ask = t => { const h = G('hint'); h.hidden = false; h.innerHTML = `<span>${esc(t)}</span><button data-do="stop">取消</button>`; };
@@ -376,17 +393,17 @@ export function kchart(host, opt) {
     const options = ['l', 'c'].includes(s.t) && opt.trend ? opt.trend(s, st) : null;
     const buttons = !options ? '' : options.length ? options.map((o, j) => o.run ? B('line:' + j, esc(o.label), 'style="white-space:normal"') : `<small>${esc(o.label)}</small>`).join('') : '<small>請選不同根、已有報價的兩個點</small>';
     h.hidden = false; h.innerHTML = `<span>${TOOLS[s.t].name}${s.z ? '（鎖住了）' : `<small>　拖${s.t === 'h' || s.t === 'm' ? '著它' : '圓點'}可以移動</small>`}</span>${buttons}${s.t === 'h' && onAlert ? B('alert', '到這個價位提醒我') : ''}${s.t === 'p' && opt.onPlan ? B('size', '能買幾股') + B('plan', '寫成計畫') : ''}${s.t === 'm' && !s.z ? B('text', '改字') : ''}${s.z ? '' : s.t === 'p' ? '' : B('looks', '樣式', `aria-expanded="${looks}"`)}${B('z', s.z ? '解鎖' : '鎖住')}${s.z ? '' : B('del', '刪除')}${B('ok', '完成')}${looks && !s.z ? `<div class="kc-look">${Object.entries(INKS).map(([k, [v, t]]) => B('k:' + k, `<i style="background:var(${v})"></i>`, `aria-label="${t}色" aria-pressed="${(s.k || 'y') === k}"`)).join('')}${B('w', s.t === 'm' ? ['小字', '中字', '大字'][(s.w || 2) - 1] : WIDTHS[(s.w || 2) - 1], 'aria-label="換粗細"')}${s.t === 'm' ? '' : B('s', DASHES[s.s || 0], 'aria-label="換線型"')}</div>` : ''}`; if (!touch) h.classList.remove('low');
-    const set = o => { commit(ink.map(x => x.id === s.id ? tidy({ ...s, ...o }) : x)); select(s.id); };
+    const set = o => { if (commit(ink.map(x => x.id === s.id ? tidy({ ...s, ...o }) : x))) select(s.id); };
     $$('[data-ink]', h).forEach(b => b.onclick = () => {
       const [k, v] = b.dataset.ink.split(':'); if (k === 'k') return set({ k: v }); if (k === 'w') return set({ w: (s.w || 2) % 3 + 1 }); if (k === 's') return set({ s: ((s.s || 0) + 1) % 3 }); if (k === 'z') return set({ z: s.z ? 0 : 1 }); if (k === 'looks') { looks = !looks; return select(s.id); }
       if (k === 'text') return write(s.x, x => x ? set({ x }) : select(s.id)); if (k === 'size' || k === 'plan') return opt.onPlan(k, { entry: P('a'), stop: P('b'), target: P('e') });
-      if (k === 'line') options[+v].run();
+      if (k === 'line') { const error = options[+v].run(); if (error) return showError(error); }
       if (k === 'alert') onAlert(+s.a.p.toFixed(dp)); if (k === 'del') remove(s.id); else select(null); S.redraw?.();
     });
   }
   // 寫字：放在提示列，手機的鍵盤不會蓋住
   function write(was, done) { const h = G('hint'); h.hidden = false; h.innerHTML = `<form class="kc-write"><input maxlength="${TEXT}" value="${esc(was)}" aria-label="要寫的字" placeholder="例如：跌破這裡就賣"><button>好</button><button type="button" data-no>取消</button></form>`; const f = $('form', h), i = $('input', h); i.focus(); f.onsubmit = e => { e.preventDefault(); done(i.value.trim()); }; $('[data-no]', h).onclick = () => done(was); }
-  const remove = i => { if (ink.find(x => x.id === i)?.z) return; commit(ink.filter(x => x.id !== i)); select(null); S.redraw?.(); }, wayBack = k => { put(past[k]()); select(null); };
+  const remove = i => { if (ink.find(x => x.id === i)?.z) return; if (commit(ink.filter(x => x.id !== i))) { select(null); S.redraw?.(); } }, wayBack = k => { if (commit(k)) select(null); };
   function inkBar() {
     const el = G('ink'), on = barOn() && !easy(); el.hidden = !on; $('[data-do=bar]', root).setAttribute('aria-pressed', on); if (!on) return; const B = (d, k, t, o = '') => `<button ${d} ${o}>${ico(k)}<small>${t}</small></button>`, was = el.scrollLeft;
     el.innerHTML = Object.entries(TOOLS).filter(([k]) => k !== 'p' || opt.onPlan).map(([k, t]) => B(`data-tool="${k}"`, k, t.sn, `aria-label="${t.name}" title="${t.name}：${t.hint}" aria-pressed="${tool === k}"`)).join('') + '<i></i>' + B('data-do="snap"', 'snap', '吸附', `title="自動對齊最近的開高低收" aria-pressed="${!!st.snap}"`) + B('data-do="undo"', 'undo', '復原', past.canUndo ? '' : 'disabled') + B('data-do="redo"', 'redo', '重做', past.canRedo ? '' : 'disabled') + B('data-do="lock"', 'lock', st.lock ? '已鎖' : '鎖定', `title="鎖定之後不會誤碰到線" aria-label="鎖定全部畫線" aria-pressed="${!!st.lock}"`) + B('data-do="hide"', 'hide', st.hide ? '已藏' : '隱藏', `aria-label="隱藏全部畫線" aria-pressed="${!!st.hide}"`) + B('data-do="clear"', 'clear', '清除', 'aria-label="清除全部畫線"'); el.scrollLeft = was;
@@ -416,7 +433,7 @@ export function kchart(host, opt) {
     }
     if (b.x > 0 && b.x < plot.clientWidth - chart.priceScale('right').width() && b.y < plot.clientHeight - chart.timeScale().height()) click({ point: b, paneIndex: b.y < chart.panes()[0].getHeight() ? 0 : 1, sourceEvent: e });
   }
-  function drop(e) { if (e.type === 'pointercancel') press = null; if (!grab || e.pointerId !== grab.id) return; const g = grab, next = live; grab = live = null; if (g.moved && next && e.type === 'pointerup') commit(ink.map(x => x.id === next.id ? tidy(next) : x)); select(g.s.id); S.redraw?.(); }
+  function drop(e) { if (e.type === 'pointercancel') press = null; if (!grab || e.pointerId !== grab.id) return; const g = grab, next = live; grab = live = null; if (g.moved && next && e.type === 'pointerup' && !commit(ink.map(x => x.id === next.id ? tidy(next) : x))) return; select(g.s.id); S.redraw?.(); }
   // 圖表元件自己也聽滑鼠和觸控，拖線的時候不讓它收到，圖才不會跟著跑
   const mute = e => { if (grab) { if (e.cancelable) e.preventDefault(); e.stopPropagation(); } };
 
@@ -444,7 +461,7 @@ export function kchart(host, opt) {
     else if (d.do === 'close') b.closest('details').open = false; else if (d.do === 'bar') { st.bar = !barOn(); keep(); if (tool) setTool(null); inkBar(); } else if (d.do === 'undo' || d.do === 'redo') wayBack(d.do); else if (d.do === 'snap' || d.do === 'lock' || d.do === 'hide') { st[d.do] = !st[d.do]; keep(); select(null); inkBar(); S.redraw?.(); if (d.do === 'lock') say(st.lock ? '畫線鎖住了，不會誤碰到' : ''); }
     else if (d.do === 'tools') { st.open = !st.open; keep(); tools(st.open); } else if (d.do === 'stop') { setTool(null); plot.focus({ preventScroll: true }); } else if (d.do === 'adj') { st.adj = !st.adj; keep(); build(view()); menus(); }
     else if (d.do === 'in') zoom(0.65); else if (d.do === 'out') zoom(1.55); else if (d.do === 'full') setFull(!isFull()); else if (d.do === 'exit') setFull(false);
-    else if (d.do === 'clear') { if (!ink.length) return say('這檔還沒有畫線'); const all = ink.filter(s => !s.z), left = ink.length - all.length; if (!all.length) return say('剩下的都鎖住了，先解鎖再刪'); commit(ink.filter(s => s.z)); select(null); say(`清掉 ${all.length} 個畫線${left ? `，鎖住的 ${left} 個留著` : ''}。按「復原」可以拿回來`); }
+    else if (d.do === 'clear') { if (!ink.length) return say('這檔還沒有畫線'); const all = ink.filter(s => !s.z), left = ink.length - all.length; if (!all.length) return say('剩下的都鎖住了，先解鎖再刪'); if (!commit(ink.filter(s => s.z))) return; select(null); say(`清掉 ${all.length} 個畫線${left ? `，鎖住的 ${left} 個留著` : ''}。按「復原」可以拿回來`); }
     else if (d.do === 'more') { const next = S.D.ok.find(p => !S.D.panels.includes(p.id)); if (next) { st.panels = [...S.D.panels, next.id].slice(0, 4); keep(); build(view()); menus(); } }
     else if (d.do === 'norule') { st.rule = ''; keep(); build(view()); menus(); }
     else if (d.do === 'less') { st.panels = S.D.panels.slice(0, -1); keep(); build(view()); menus(); }

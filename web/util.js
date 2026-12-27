@@ -104,6 +104,20 @@ export const applySettings = () => self.ddLook?.(settings());
 
 // 復原只能覆寫剛才那一步的結果。別的分頁或同步改過清單時，保留新內容並更新畫面。
 const failed = '瀏覽器不允許儲存';
+
+// 每次存的是整張圖。舊分頁即使只改顏色，也不能把另一頁剛換過價格的線寫回去。
+export function saveInk(key, past, change) {
+  const name = 'ink.' + key, before = past.now;
+  if (JSON.stringify(store.get(name, [])) !== JSON.stringify(before)) return '畫線已有變動，請重新整理再設定';
+  const step = change === 'undo' || change === 'redo', next = step ? past[change]() : change;
+  if (!store.set(name, next)) {
+    if (step && next !== before) past[change === 'undo' ? 'redo' : 'undo']();
+    return failed;
+  }
+  if (!step) past.set(next);
+  return '';
+}
+
 function undo(name, next, read, restore, refresh) {
   const expected = JSON.stringify(next);
   return ['復原', () => {
@@ -168,17 +182,32 @@ export const ALARMS = MAX_ALARMS;
 export const alarms = {
   all: () => store.get('al', []), others(a) { return this.all().filter(x => !sameAlarm(a, x)); },
   // 畫線的端點日期不是作圖日。舊線沒有分割基準，不能拿未換算的價位覆蓋原提醒。
-  lineWarning(id, key, K) {
-    if (!K?.sp?.length || !key) return '';
+  lineWarning(id, key, K, shape, candidate) {
+    if (!key) return '';
+    // 舊頁在新提醒建立後才選線，也可能完全沒有分割資料。先比同週期、同側的資料日。
+    if (candidate && this.all().some(a => a.at > candidate.at && sameAlarm(a, candidate))) return '這頁的行情較舊，請重新整理。原提醒已保留';
+    if (!K?.sp?.length) return '';
     const last = K.bars?.at(-1)?.[0];
     if (!last) return '缺少交易資料，暫時不能設定提醒';
-    return this.all().some(a => a.id === id && A.readLine(a)?.key === key && K.sp.some(([d, f]) => f > 0 && f !== 1 && d > a.at && d <= last))
-      ? '分割或減資後，請重畫再設提醒。原提醒已保留' : '';
+    const changed = at => K.sp.some(([d, f]) => f > 0 && f !== 1 && d > at && d <= last);
+    // 三個點都有基準的通道，另一側或另一個週期仍可新增提醒。
+    const dated = shape?.a?.at && shape.b?.at && (shape.t !== 'c' || shape.e?.at);
+    if (dated && !candidate) return '';
+    if (this.all().some(a => a.id === id && A.readLine(a)?.key === key && changed(a.at) && (!dated || sameAlarm(a, candidate)))) return '分割或減資後，請重畫再設提醒。原提醒已保留';
+    if (shape && !dated && changed('')) return '舊線缺少分割前後的價格基準，請重畫再設提醒';
+    return '';
   },
   // 回傳空字串＝存好了，不然就是存不進去的原因
-  add(a, K) {
-    const warning = this.lineWarning(a.id, A.readLine(a)?.key, K);
+  add(a, K, shown) {
+    const warning = this.lineWarning(a.id, A.readLine(a)?.key, K, shown?.shape, a);
     if (warning) return warning;
+    // 選到線和按下提醒之間，另一頁可能已經改過同一條線或同一側的提醒。
+    if (shown && A.isLine(a)) {
+      const { shape, alerts } = shown, current = store.get('ink.' + fileOf(a.id), []).find(x => x.id === shape.id);
+      if (current?.t !== shape.t || ['a', 'b', 'e'].some(k => current[k]?.d !== shape[k]?.d || current[k]?.p !== shape[k]?.p || current[k]?.at !== shape[k]?.at)) return '畫線已有變動，請重新整理再設定';
+      const before = alerts.filter(x => sameAlarm(a, x)), now = this.all().filter(x => sameAlarm(a, x));
+      if (before.length !== now.length || before.some(x => !now.some(y => sameVersion(x, y)))) return '提醒已有變動，請重新確認';
+    }
     const s = twDay(), L = this.others(a);
     if (L.length >= ALARMS) return `提醒最多 ${ALARMS} 個，已經滿了。請先到「自選」刪掉用不到的`;
     return store.set('al', [...L, s > a.at ? { ...a, s } : a]) ? '' : failed;

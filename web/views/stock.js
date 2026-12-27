@@ -159,18 +159,22 @@ export default async function (box, id, sub) {
   // 圖上的風險框：帶去算股數，或寫成計畫
   const lineRow = { line: K, asOf: last[0] };
   const trend = (shape, { unit, adj, log }) => {
-    const warning = alarms.lineWarning(code, shape.id, K);
+    const warning = alarms.lineWarning(code, shape.id, K, shape);
     if (warning) return [{ label: warning }];
     const options = lineAlarms(code, shape, K, { unit, adj, log, close });
+    const shown = { shape, alerts: alarms.all() };
     return options.map(a => {
       const { edge } = readLine(a), name = { d: '下緣', u: '上緣', l: '' }[edge];
+      const locked = alarms.lineWarning(code, shape.id, K, shape, a);
+      if (locked) return { label: name + locked };
       const direction = a.op === 'lineDn' ? '跌破' : '突破', price = linePrice(a, lineRow);
       return {
         label: `${name}${direction}時提醒我 ${n(price, 2)}`,
         run() {
-          const why = alarms.add(a, K);
-          toast(why || `已加入提醒：${s.name}${alarms.say(a, lineRow)}`);
-          if (!why) refresh();
+          const why = alarms.add(a, K, shown);
+          if (why) return why;
+          toast(`已加入提醒：${s.name}${alarms.say(a, lineRow)}`);
+          refresh();
         },
       };
     });
@@ -197,7 +201,7 @@ export default async function (box, id, sub) {
   const note = (t = '') => { $('#kn', box).innerHTML = `K 線從 ${K.bars[0][0].slice(0, 7).replace('-', '/')} 開始${usd ? '' : '，預設還原權息<span class="pro">，可以用圖上方的「還原權息」關掉</span>'}。${usd ? '' : s.off ? '股價和成交量都是官方逐日成交。' : '這檔的歷史還沒換成官方資料：近一年很接近，三年前的價格可能有誤差。'}${K.sp.length ? `${K.sp.at(-1)[0].replaceAll('-', '/')} ${K.sp.at(-1)[1] < 1 ? '分割' : '減資'}過，之前的價格已換算成現在的股數。` : ''}${esc(t)}`; };
   async function openK() {
     const [{ kchart }, { signals }] = await Promise.all([import('../kchart.js'), import('./lab.js')]); if (gone) return; const el = $('#k', box); el.replaceChildren();
-    chart = kchart(el, { key: id, kind, title: `${s.name} ${code}`, bars: usd ? K.bars : K.bars.map(b => [...b.slice(0, 5), b[5] / 1000]), factor: K.factor, chip, big: K.big, ref, dp: 2, volName: '成交量', volUnit: usd ? ' 股' : ' 張', units: usd ? { vol: ' 股' } : { vol: ' 張', flow: ' 張', m: ' 張', sh: ' 張' }, lines: marks(), nav, onAlert: addAlarm, trend, onPlan: planOn, on: s.on, grades: full && LAB ? Object.fromEntries(LAB.rules.map(r => [r.id, r.grade])) : null, defaults: chipOK ? ['vol', 'f', 't'] : ['vol', 'kd', 'macd'] });
+    chart = kchart(el, { key: id, kind, title: `${s.name} ${code}`, bars: usd ? K.bars : K.bars.map(b => [...b.slice(0, 5), b[5] / 1000]), factor: K.factor, sp: K.sp, chip, big: K.big, ref, dp: 2, volName: '成交量', volUnit: usd ? ' 股' : ' 張', units: usd ? { vol: ' 股' } : { vol: ' 張', flow: ' 張', m: ' 張', sh: ' 張' }, lines: marks(), nav, onAlert: addAlarm, trend, onPlan: planOn, on: s.on, grades: full && LAB ? Object.fromEntries(LAB.rules.map(r => [r.id, r.grade])) : null, defaults: chipOK ? ['vol', 'f', 't'] : ['vol', 'kd', 'macd'] });
     signals($('#sg', box), { bars: K.bars, factor: K.factor, kind, on: s.on, lab: full ? LAB : null, light: usd ? null : m.light, play: o => { chart.update(o); el.scrollIntoView({ block: 'start' }); } });
   }
 

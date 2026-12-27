@@ -5,7 +5,11 @@ import { MOST, tidy as tidyInk } from './ink.js';
 export const ID = /^[\w.^=-]{1,12}$/;
 const num = v => Number.isFinite(+v) && +v > 0, str = (v, n) => String(v ?? '').slice(0, n), isObj = v => v && typeof v === 'object' && !Array.isArray(v), day = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
 const flat = (v, depth = 0) => typeof v === 'number' ? (Number.isFinite(v) ? v : 0) : typeof v === 'boolean' ? v : typeof v === 'string' ? (/^[\w.\- ]{0,40}$/.test(v) ? v : '') : Array.isArray(v) && depth < 2 ? v.slice(0, 60).map(x => flat(x, depth + 1)) : isObj(v) && depth < 2 ? Object.fromEntries(Object.entries(v).slice(0, 40).filter(([k]) => /^[\w.]{1,20}$/.test(k)).map(([k, x]) => [k, flat(x, depth + 1)])) : null;
-const point = p => isObj(p) && day(p.d) && num(p.p) ? { d: p.d, p: +p.p } : null;
+const inkDay = d => typeof d === 'string' && day(d) && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d;
+const point = p => {
+  if (!isObj(p) || !inkDay(p.d) || !num(p.p) || 'at' in p && !inkDay(p.at)) return null;
+  return { d: p.d, p: +p.p, ...(p.at ? { at: p.at } : {}) };
+};
 const ink = a => Array.isArray(a) ? a.slice(0, MOST).map(s => tidyInk(s, point, str(s?.id, 20).replace(/\W/g, '') || 'x')).filter(Boolean) : [];
 // 舊清單也可能用數字存代號。先檢查型別，避免把空值或陣列轉成看似有效的代號。
 const stockCode = x => (typeof x === 'string' || Number.isSafeInteger(x) && x > 0) && ID.test(x);
@@ -92,6 +96,8 @@ export function readBackup(text) {
   // 過濾無效紀錄仍可供檢查。真正還原前必須明確告知並停下，以免覆寫完整帳本。
   // 同一份帳本裡的編號必須唯一，否則同步依編號合併時會悄悄少一筆。
   const duplicate = data.tx && new Set(data.tx.map(t => String(t.i))).size !== data.tx.length;
-  const incomplete = duplicate || brokenWatch(o.data) || ['al', 'tx', 'notes', 'sim', 'pos'].some(k => o.data[k] != null && (!Array.isArray(o.data[k]) || o.data[k].length !== data[k]?.length));
+  // 同一檔的線用編號同步。清理後撞號也會把兩條合成一條。
+  const lostInk = Object.entries(data).some(([k, lines]) => k.startsWith('ink.') && (!Array.isArray(o.data[k]) || lines.length !== o.data[k].length || new Set(lines.map(l => l.id)).size !== lines.length));
+  const incomplete = duplicate || lostInk || brokenWatch(o.data) || ['al', 'tx', 'notes', 'sim', 'pos'].some(k => o.data[k] != null && (!Array.isArray(o.data[k]) || o.data[k].length !== data[k]?.length));
   return { ok: true, ...(incomplete && { incomplete }), at: twDate(o.at), data, pos: data.tx?.filter(t => !t.x).length || data.pos?.length || 0, watch: data.wls ? data.wls.g.reduce((s, g) => s + g.ids.length, 0) : 0, alarms: data.al?.length || 0 };
 }

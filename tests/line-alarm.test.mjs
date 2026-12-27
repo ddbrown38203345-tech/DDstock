@@ -189,6 +189,204 @@ test('有分割紀錄卻缺 K 棒時，重選不拋錯，也不能寫掉原提�
   }
 });
 
+test('選好趨勢線之後另一頁更改、新增或刪除同一筆提醒，舊按鈕不能覆蓋', async t => {
+  await import('./dom.mjs');
+  const { alarms, store } = await import('../web/util.js');
+  const key = 'ink.' + id, [a] = make(), [changed] = make({ ...trend, b: { d: d2, p: 102 } });
+  t.after(() => { store.del('al'); store.del(key); });
+  store.raw(key, [trend]);
+  for (const [before, after] of [[[a], [changed]], [[], [changed]], [[a], []], [[a], [{ ...a, s: d5 }]]]) {
+    store.raw('al', after);
+    assert.match(alarms.add(a, series(), { shape: trend, alerts: before }), /已有變動/);
+    assert.deepEqual(alarms.all(), after);
+  }
+});
+
+test('另一頁移動或刪除畫線要重新確認，變更樣式、其他檔或通道另一側仍可繼續', async t => {
+  await import('./dom.mjs');
+  const { alarms, store } = await import('../web/util.js');
+  const key = 'ink.US_DDFK', shape = { ...trend, t: 'c', e: { d: d3, p: 106 } };
+  const [lower, upper] = make(shape).map(a => ({ ...a, id: 'DDFK' })), other = { ...lower, id };
+  const shown = { shape, alerts: [] };
+  t.after(() => { store.del('al'); store.del(key); });
+  store.raw('al', [upper, other]);
+  for (const lines of [[], [{ ...shape, a: { ...shape.a, p: 85 } }], [{ ...shape, e: { d: d3, p: 110 } }]]) {
+    store.raw(key, lines);
+    assert.match(alarms.add(lower, series(), shown), /畫線已有變動/);
+    assert.deepEqual(alarms.all(), [upper, other]);
+  }
+  store.raw(key, [{ ...shape, k: 'b', w: 3 }]);
+  assert.equal(alarms.add(lower, series(), shown), '');
+  assert.deepEqual(alarms.all().map(x => x.id + x.p), [upper, other, lower].map(x => x.id + x.p));
+});
+
+test('分割前只畫線沒設提醒，隔天一拆四才設定，518 應為 129.5，重開不重複換算', () => {
+  const s = { ...trend, a: { d: d1, p: 500, at: d3 }, b: { d: d2, p: 506, at: d3 } };
+  const original = structuredClone(s), K = series([d1, d2, d3, d4], undefined, [[d4, .25], [d5, 2]]);
+  for (const adj of [true, false]) {
+    const [a] = make(s, K, { close: 130, adj });
+    assert.equal(A.linePrice(a, quote(130, K)), 129.5);
+    assert.equal(a.op, 'lineDn');
+    assert.equal(A.hit(a, quote(129.5, K)), true);
+    assert.equal(A.hit(a, quote(129.51, K)), false);
+    const later = series([d1, d2, d3, d4, d5], undefined, K.sp);
+    assert.equal(A.linePrice(a, quote(265, later)), 262);
+    const [again] = make(s, later, { close: 265, adj });
+    assert.equal(A.linePrice(again, quote(265, later)), 262);
+    assert.deepEqual(s, original);
+  }
+});
+
+test('通道三點可以分別在分割前後拖曳，後來補畫舊日期不多乘，除息與價格倍數各算一次', () => {
+  const K = series([d1, d2, d3, d4], [.9, .9, .9, 1], [[d4, .5]]);
+  const s = { ...trend, t: 'c', a: { d: d1, p: 90, at: d3 }, b: { d: d2, p: 47, at: d4 }, e: { d: d3, p: 54, at: d4 } };
+  const prices = adj => make(s, K, { close: 50, adj }).map(a => A.linePrice(a, quote(50, K))).sort((x, y) => x - y);
+  assert.deepEqual(prices(false), [51, 56]);
+  assert.deepEqual(prices(true), [45.9, 50.4]);
+  assert.deepEqual(make({ ...s, a: { ...s.a, at: d5 } }, K), [], '較新的圖不能拿舊行情推算');
+  assert.deepEqual(make(s, { ...K, sp: [[d4, 0]] }), [], '無效的分割倍率不能當成沒分割');
+});
+
+test('端點價格基準日可備份、換裝置和合併。舊線不補猜測的日期，無效日期阻止還原', () => {
+  const key = 'ink.' + id, shape = { ...trend, t: 'c', a: { ...trend.a, at: d3 }, b: { ...trend.b, at: d3 }, e: { d: d3, p: 105, at: d4 } };
+  const old = { ...trend, id: 'old' }, state = lines => ({ data: { [key]: lines }, t: { [key]: 1 } });
+  const current = state([shape, old]), raw = encode(current);
+  assert.deepEqual(readBackup(raw).data, current.data);
+  assert.deepEqual(decode(raw, { strict: true }).data, current.data);
+  assert.deepEqual(merge(state([old]), state([shape])).out.data[key].find(x => x.id === shape.id), shape);
+  for (const at of ['2026-02-30', true, 1, 'not-a-date', ['2026-12-24']]) {
+    const bad = encode(state([{ ...shape, b: { ...shape.b, at } }]));
+    assert.equal(readBackup(bad).incomplete, true);
+    assert.throws(() => decode(bad, { strict: true }));
+  }
+});
+
+test('舊線沒有基準日，分割後不能猜舊價，重畫的新線用當時資料日期而非端點日期', async t => {
+  await import('./dom.mjs');
+  const { alarms, store } = await import('../web/util.js');
+  const key = 'ink.' + id, K = series([d1, d2, d3, d4], undefined, [[d4, .5]]);
+  t.after(() => { store.del('al'); store.del(key); });
+  store.raw('al', []);
+  store.raw(key, [trend]);
+  assert.match(alarms.lineWarning(id, trend.id, K, trend), /重畫/);
+  assert.match(alarms.add(make(trend, K)[0], K, { shape: trend, alerts: [] }), /重畫/);
+  assert.deepEqual(alarms.all(), []);
+  const shape = { ...trend, a: { ...trend.a, at: d4 }, b: { ...trend.b, at: d4 } };
+  const [a] = make(shape, K, { close: 103 });
+  assert.equal(A.linePrice(a, quote(103, K)), 102);
+  assert.equal(alarms.lineWarning(id, shape.id, K, shape), '');
+  store.raw(key, [{ ...shape, b: { ...shape.b, at: d3 } }]);
+  assert.match(alarms.add(a, K, { shape, alerts: [] }), /畫線已有變動/);
+  store.raw(key, [shape]);
+  assert.equal(alarms.add(a, K, { shape, alerts: [] }), '');
+});
+
+test('通道下緣提醒已按分割換算，原提醒不改，仍能首次設定上緣', async t => {
+  await import('./dom.mjs');
+  const { alarms, store } = await import('../web/util.js');
+  const key = 'ink.' + id, shape = { ...trend, t: 'c', a: { d: d1, p: 100, at: d3 }, b: { d: d2, p: 100, at: d3 }, e: { d: d3, p: 110, at: d3 } };
+  const [original] = make(shape, series(), { close: 105 }), shown = { shape, alerts: [original] };
+  const K = series([d1, d2, d3, d4], undefined, [[d4, .5]]);
+  const [lower, upper] = make(shape, K, { close: 52.5 });
+  t.after(() => { store.del('al'); store.del(key); });
+  store.raw(key, [shape]); store.raw('al', [original]);
+  assert.equal(alarms.lineWarning(id, shape.id, K, shape), '');
+  assert.match(alarms.lineWarning(id, shape.id, K, shape, lower), /原提醒已保留/);
+  assert.match(alarms.add(lower, K, shown), /原提醒已保留/);
+  assert.equal(alarms.lineWarning(id, shape.id, K, shape, upper), '');
+  assert.equal(alarms.add(upper, K, shown), '');
+  assert.deepEqual(alarms.all()[0], original);
+  assert.deepEqual(alarms.all().map(a => A.linePrice(a, quote(52.5, K))), [50, 55]);
+});
+
+test('舊行情頁在新頁設好之後才重選通道，不能把突破改回分割前的跌破', async t => {
+  await import('./dom.mjs');
+  const { alarms, store } = await import('../web/util.js');
+  const key = 'ink.' + id, days = ['2025-12-12', '2026-01-08', '2026-01-22'], at = days[2];
+  const shape = { id: 'chan', t: 'c', a: { d: days[0], p: 102, at }, b: { d: days[1], p: 102, at }, e: { d: at, p: 110, at } };
+  const old = series(days), current = series([...days, d3], undefined, [[d3, .25]]);
+  const alerts = ['W', 'M'].map(unit => make(shape, current, { close: 25, unit })[0]);
+  t.after(() => { store.del('al'); store.del(key); });
+  store.raw(key, [shape]);
+  for (const [i, unit] of ['W', 'M'].entries()) {
+    store.raw('al', alerts);
+    const [lower, upper] = make(shape, old, { close: 105, unit });
+    assert.equal(A.linePrice(alerts[i], quote(25, current)), 25.5);
+    assert.equal(alerts[i].op, 'lineUp');
+    assert.equal(lower.op, 'lineDn');
+    // 此時才重選，畫面和儲存中的提醒相同，但行情已經落後。
+    assert.match(alarms.lineWarning(id, shape.id, old, shape, lower), /行情.*重新整理/);
+    assert.match(alarms.add(lower, old, { shape, alerts }), /行情.*重新整理/);
+    assert.deepEqual(alarms.all(), alerts);
+    assert.equal(alarms.lineWarning(id, shape.id, current, shape, alerts[i]), '');
+    for (const other of [upper, make(shape, old, { unit: 'D' })[0], { ...lower, id: '9999' }]) {
+      assert.equal(alarms.lineWarning(other.id, shape.id, old, shape, other), '');
+    }
+  }
+});
+
+test('畫線備份的端點不是有效日曆日期，不可悄悄遺失畫線', () => {
+  for (const d of ['2025-02-30', '2026-13-01', [d1]]) {
+    const raw = encode({ data: { ['ink.' + id]: [{ ...trend, a: { ...trend.a, d } }] } });
+    assert.equal(readBackup(raw).incomplete, true);
+    assert.throws(() => decode(raw, { strict: true }));
+  }
+});
+
+test('同檔畫線編號重複或清理後相同，必須先停下，避免同步時兩條變成一條', () => {
+  for (const other of [trend.id, 'ris-ing']) {
+    const raw = encode({ data: { ['ink.' + id]: [trend, { ...trend, id: other, b: { d: d2, p: 110 } }] } });
+    assert.equal(readBackup(raw).incomplete, true);
+    assert.throws(() => decode(raw, { strict: true }));
+  }
+  const across = { ['ink.' + id]: [trend], 'ink.9999': [trend] };
+  assert.deepEqual(decode(encode({ data: across }), { strict: true }).data, across);
+});
+
+test('舊頁面改色、清空或復原不能蓋掉剛同步的端點與價格基準', async t => {
+  await import('./dom.mjs');
+  const { saveInk, store } = await import('../web/util.js');
+  const { history } = await import('../web/core/ink.js');
+  const key = 'ink.' + id, start = [trend], past = history(start);
+  t.after(() => store.del(key));
+  store.raw(key, start);
+  const blue = [{ ...trend, k: 'b' }];
+  assert.equal(saveInk(id, past, blue), '');
+  const remote = [{ ...trend, b: { ...trend.b, p: 52, at: d4 } }];
+  store.raw(key, remote);
+  for (const edit of [[], [{ ...trend, k: 'g' }], 'undo']) {
+    assert.match(saveInk(id, past, edit), /畫線已有變動/);
+    assert.deepEqual(store.get(key), remote);
+    assert.deepEqual(past.now, blue);
+    assert.equal(past.canRedo, false);
+  }
+});
+
+test('畫線寫入失敗，復原和重做的位置不前進，之後還能再試', async t => {
+  await import('./dom.mjs');
+  const { saveInk, store } = await import('../web/util.js');
+  const { history } = await import('../web/core/ink.js');
+  const key = 'ink.' + id, past = history([]), raw = store.raw;
+  t.after(() => { store.raw = raw; store.del(key); });
+  const fail = (edit, before) => {
+    store.raw = () => false;
+    assert.match(saveInk(id, past, edit), /不允許儲存/);
+    store.raw = raw;
+    assert.deepEqual(store.get(key, []), before);
+    assert.deepEqual(past.now, before);
+  };
+  fail([trend], []);
+  assert.equal(past.canUndo, false);
+  assert.equal(saveInk(id, past, [trend]), '');
+  fail('undo', [trend]);
+  assert.ok(past.canUndo && !past.canRedo);
+  assert.equal(saveInk(id, past, 'undo'), '');
+  fail('redo', []);
+  assert.ok(!past.canUndo && past.canRedo);
+  assert.equal(saveInk(id, past, 'redo'), '');
+  assert.deepEqual(store.get(key), [trend]);
+});
+
 test('對數圖比例斜率，顯示的線價與線性圖分開', () => {
   const [a] = make({ ...trend, a: { d: d1, p: 100 }, b: { d: d2, p: 110 } }, series(), { log: true });
   assert.equal(A.linePrice(a, quote(100)), 133.1);
