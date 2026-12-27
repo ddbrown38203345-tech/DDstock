@@ -350,6 +350,8 @@ pre.code{background:var(--card2);border-radius:8px;padding:12px;overflow-x:auto;
   #view .kc-ink button{min-height:46px}
   /* 彈出的工具表、點選後的設定列：手指也要點得到 */
   #view :is(.kc-fly,.kc-ctx,.kc-float,.kp,.kf-e) button{min-height:44px;min-width:44px}#view .kc-float{gap:2px}#view .ks button,#view .kd{min-height:44px;min-width:44px;padding:0 6px;flex:none}.ks{flex:none}
+  /* 只剩圖示的「去某天」：蓋在上面的日期欄本來就看不見，裡面的字在 iPhone 會比欄位寬 */
+  .kd input{padding:0;border:0}.kd input::-webkit-datetime-edit,.kd input::-webkit-date-and-time-value,.kd input::-webkit-calendar-picker-indicator{display:none}
 }
 @media(max-width:699px){
   /* 從個股帶入價格才先顯示股數。沒有帶入價格時先填表單。 */

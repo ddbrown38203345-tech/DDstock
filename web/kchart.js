@@ -602,6 +602,8 @@ export function kchart(host, opt) {
     else if (d.do === 'norule') { st.rule = ''; keep(); build(view()); menus(); }
     else if (d.do === 'less') { st.panels = S.D.panels.slice(0, -1); keep(); build(view()); menus(); }
   });
+  const pickDay = () => { const i = $('[data-go]', root); i.focus(); try { i.showPicker(); } catch { /* 有些瀏覽器不給程式打開日期 */ } };
+  $('[data-go]', root)?.addEventListener('click', () => { if (matchMedia('(hover:hover)').matches) pickDay(); }); // 手機點了自己會開，滑鼠點到字也要能開
   root.addEventListener('change', e => { const d = e.target.dataset; if (d.go != null) return goDay(e.target.value); if (d.over) st.over = e.target.checked ? [...st.over, d.over].slice(-6) : st.over.filter(x => x !== d.over); else if (d.auto) { st.auto = { ...st.auto, [d.auto]: e.target.checked }; keep(); verdict(); S.redraw?.(); return; } else if (d.type) st.type = d.type; else if (d.ma) { const v = +d.ma; st.ma = e.target.checked ? [...st.ma, v].sort((a, b) => a - b) : st.ma.filter(x => x !== v); } else if (d.rule != null) { st.rule = d.rule; e.target.closest('details').open = false; } else if (d.opt) { st[d.opt] = e.target.checked; if (d.opt === 'log' && st.log) st.pct = false; } else return; keep(); build(view()); menus(); });
   // 去某一天：放在畫面中間
   function goDay(d) { if (!d) return; const r = view(), w = r.to - r.from, i = Math.max(0, slotOf(S.D.b, d)); aim = null; chart.timeScale().setVisibleLogicalRange({ from: i - w / 2, to: i + w / 2 }); lit(null); requestAnimationFrame(() => { if (!chart) return; chart.setCrosshairPosition(S.D.b[i][4], S.D.b[i][0], S.k); show(i); }); }
@@ -626,7 +628,7 @@ export function kchart(host, opt) {
   // 整頁都能用的快捷鍵：正在打字、或開著別的視窗時不搶
   function hot(e) {
     if (e.defaultPrevented || e.isComposing || easy() || !root.isConnected || !root.offsetParent || document.querySelector('dialog[open]') || e.target.closest?.('input,textarea,select,[contenteditable]')) return; const mod = e.ctrlKey || e.metaKey, k = e.code.replace('Key', ''); let f = null;
-    if (e.altKey && !mod) { const t = Object.keys(TOOLS).find(t => TOOLS[t].key === k); f = t ? () => { if (!barOn()) { st.bar = true; } setTool(t); } : { R: () => span(), I: () => $('[data-do=inv]', root).click(), L: () => $('[data-do=log]', root).click(), P: () => $('[data-do=pct]', root).click(), G: () => { const i = $('[data-go]', root); i.focus(); try { i.showPicker(); } catch { /* 有些瀏覽器不給程式打開日期 */ } }, S: shot }[k]; }
+    if (e.altKey && !mod) { const t = Object.keys(TOOLS).find(t => TOOLS[t].key === k); f = t ? () => { if (!barOn()) { st.bar = true; } setTool(t); } : { R: () => span(), I: () => $('[data-do=inv]', root).click(), L: () => $('[data-do=log]', root).click(), P: () => $('[data-do=pct]', root).click(), G: pickDay, S: shot }[k]; }
     else if (mod) f = { Z: () => wayBack(e.shiftKey ? 'redo' : 'undo'), Y: () => wayBack('redo'), C: sel && !String(getSelection()) ? () => { clip = ink.find(s => s.id === sel); say('複製好了，按 Ctrl+V 貼上，換一檔股票也可以'); } : null, V: clip ? paste : null }[k];
     else if (sel && (e.key === 'Delete' || e.key === 'Backspace')) f = () => remove(sel); else if (e.key === 'Enter' && tool && TOOLS[tool].many && draft?.L?.length > 1) f = () => done(draft.L);
     if (f) { e.preventDefault(); f(); }
