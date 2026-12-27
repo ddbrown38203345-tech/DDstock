@@ -33,6 +33,25 @@ async function drawing(mode) {
   assert.equal(items.length, before + 1); assert.equal(items.at(-1).p.split(':')[0], line.id);
   await p.reload(); await p.waitForSelector('.kc-plot canvas');
   assert.deepEqual(await last(), line); assert.deepEqual(await get(p, 'al'), items);
+  // 選著同一條線切換週期、還原和對數，提示與存入的提醒都要跟著新圖。
+  await tool('l'); await plot.evaluate(e => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(300);
+  await tap(X(.12), 205); await tap(X(.63), 155);
+  const selected = await last();
+  const checkTip = async (adj, log) => {
+    const expected = await p.evaluate(async ({ selected, adj, log }) => {
+      const { loadK, n } = await import('/util.js'), { lineAlarms, linePrice } = await import('/core/alarm.js');
+      const K = await loadK('2330'), close = K.bars.at(-1)[4];
+      const [a] = lineAlarms('2330', selected, K, { unit: 'W', adj, log, close });
+      return { label: (a.op === 'lineDn' ? '跌破' : '突破') + '時提醒我 ' + n(linePrice(a, { line: K, asOf: a.at }), 2), p: a.p };
+    }, { selected, adj, log });
+    assert.equal(await button.innerText(), expected.label, '提示應按目前的週期、還原和對數設定重算');
+    return expected.p;
+  };
+  await p.click('[data-unit=W]'); await checkTip(true, false);
+  await press('adj'); await checkTip(false, false);
+  await p.locator('summary', { hasText: '指標' }).click(); await p.check('[data-opt=log]'); await p.keyboard.press('Escape');
+  const weekly = await checkTip(false, true);
+  await button.click(); assert.equal((await get(p, 'al')).at(-1).p, weekly, '不必重選就能存下切換後的週線提醒');
   await visit(p, 'watch/al'); await p.waitForSelector('#al [data-ad]');
   assert.match(await p.locator('#al').innerText(), /日線趨勢線.*線價/);
   console.log(`✓ ${mode} 畫線、設提醒、重新整理還在`);

@@ -112,6 +112,8 @@ export function kchart(host, opt) {
     });
     chart.panes().forEach((p, i) => p.setStretchFactor(!i ? 5 : D.panels[i - 1] === 'sum' ? 1.9 : 1.25));
     k.attachPrimitive(layer(D)); S = { D, k, last };
+    // 重畫時沿用選取的線，提醒的方向、價格和按下去存的兩點都要跟著新圖。
+    if (sel && opt.trend && ink.some(s => s.id === sel && ['l', 'c'].includes(s.t))) select(sel);
 
     // 每個副圖左上角：可以換指標的選單＋目前數值
     const byGroup = D.ok.reduce((m, p) => ((m[p.group] ??= []).push(p), m), {});
