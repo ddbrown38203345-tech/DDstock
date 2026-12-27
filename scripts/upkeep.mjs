@@ -5,6 +5,7 @@ import { join, dirname, resolve, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { THEMES, US } from '../lib/universe.mjs';
+import { realDay } from '../lib/open-cache.mjs';
 import { activeMember, basics, profiles, topics, members, secNames, trading, LAW, lawPath, allowLaw, lawSource, laws, lifecycle, stories } from '../lib/upkeep.mjs';
 
 const WEEK = 7 * 86400000, majorNow = +process.versions.node.split('.')[0];
@@ -50,10 +51,41 @@ function trialOnRunner(major, deadline) {
   }
 }
 
+// 快取即使還能讀成 JSON，某個欄位也可能已壞。只捨棄無法核對的部分，保留本週嘗試時間。
+const record = v => v && typeof v === 'object' && !Array.isArray(v);
+const text = v => typeof v === 'string' && !!v.trim();
+const company = v => record(v) && Number.isSafeInteger(v.cik) && v.cik > 0 && text(v.name) && text(v.exchange);
+const validEntries = (obj, ok) => Object.fromEntries(Object.entries(record(obj) ? obj : {}).filter(([, v]) => ok(v)));
+function savedLaws(rows) {
+  if (!Array.isArray(rows) || rows.length !== LAW.length) return null;
+  return LAW.map(({ name, articles }, i) => {
+    const v = rows[i];
+    return v?.name === name && realDay(v.date) && record(v.content) && articles.every(k => text(v.content[k])) ? v : null;
+  });
+}
+function savedWeek(previous) {
+  const w = { ...previous, laws: savedLaws(previous.laws) };
+  if (!record(w.sec) || Object.keys(w.sec).length < US.length / 2 || !Object.values(w.sec).every(company)) w.sec = null;
+  if (!record(w.calendar)) w.calendar = null;
+  if (w.denied !== true) delete w.denied;
+  if (!Number.isSafeInteger(w.trial?.major) || !(typeof w.trial.ok === 'boolean' || text(w.trial.why))) delete w.trial;
+  return w;
+}
+function savedState(file) {
+  const raw = read(file), state = record(raw) ? raw : {};
+  state.reference = savedLaws(state.reference);
+  state.latest = savedLaws(state.latest);
+  state.sec = validEntries(state.sec, company);
+  state.seen = validEntries(state.seen, v => record(v) && typeof v.full === 'string' && typeof v.industry === 'string');
+  state.pending = validEntries(state.pending, text);
+  state.aliases = validEntries(state.aliases, text);
+  return state;
+}
+
 // 請求前先寫嘗試時間，失敗同樣等一週。舊資料只能當比較基準，不冒充本週的新結果。
 export async function weekly({ previous, now, major, offline = false, save, request = get, wait = pause, trial = trialOnRunner, deadline = Date.now() + 26000 }) {
-  const fresh = previous?.at > 0 && now >= previous.at && now - previous.at < WEEK;
-  const current = fresh ? { ...previous } : { at: now, calendar: null, laws: null, sec: null };
+  const fresh = Number.isSafeInteger(previous?.at) && previous.at > 0 && now >= previous.at && now - previous.at < WEEK;
+  const current = fresh ? savedWeek(previous) : { at: now, calendar: null, laws: null, sec: null };
   if (offline) return current;
   if (!fresh) {
     await save(current);
@@ -118,7 +150,7 @@ function tables(dir, cache, m) {
 // 首次只存基準。正式更新與示意資料用不同的檔案；同一週不能把同一份條文拿來跟自己比較。
 export async function run({ dir = process.env.OUT_DIR || 'web/data', cache = process.env.CACHE_DIR || 'cache', offline = false, now = Date.now(), request, wait, trial } = {}) {
   const start = Date.now(), m = read(join(dir, 'market')) || {}, day = m.asOf;
-  const base = join(cache, m.demo ? 'upkeep-demo' : 'upkeep'), state = read(base) || {};
+  const base = join(cache, m.demo ? 'upkeep-demo' : 'upkeep'), state = savedState(base);
   const one = read('web/know/one')?.rows, tags = read('web/know/tags')?.rows, crash = read('web/know/crash')?.rows;
   const reviewed = Object.fromEntries(read('web/know/todo').rows.map(r => [r.k, r]));
   const { listed, reports, prices, observed, co, traps } = tables(dir, cache, m);

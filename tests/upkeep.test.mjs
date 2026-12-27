@@ -316,3 +316,55 @@ test('既有流程只加一次維護，排在算好資料與驗證之間，有�
   assert.match(step, /timeout\b.*\b2[0-8]s npm run upkeep/);
   assert.doesNotMatch(step, /secrets\.|permissions:|git push/);
 });
+
+test('同週法規快取格式壞了仍輸出八項，不把空清單當成完成核對，也不重抓', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dd-upkeep-bad-week-')), cache = join(root, 'cache');
+  const valid = LAW.map(r => lawSource(lawPage(r.name, r.articles), r));
+  const file = join(cache, 'upkeep.json');
+  let calls = 0;
+  try {
+    mkdirSync(cache);
+    writeFileSync(join(root, 'market.json'), JSON.stringify({ asOf: day }));
+    const node = { ['v' + process.versions.node.split('.')[0]]: { end: '2028-04-30' } };
+    for (const malformed of [{}, '改欄名', [], [true], valid.map(r => ({ ...r, content: {} })), valid.map(r => ({ ...r, date: '2026-02-30' }))]) {
+      writeFileSync(file, JSON.stringify({ week: { at: start, calendar: node, laws: malformed, sec: [] }, latest: valid }));
+      for (const offline of [true, false]) {
+        const answer = await run({ dir: root, cache, now: start + 1, offline, request: async () => { calls++; throw Error('同週不能重試'); } });
+        assert.equal(answer.rows.length, 8);
+        assert.equal(answer.rows.find(x => x.k === 'laws').state, MISS);
+        assert.equal(answer.rows.find(x => x.k === 'node').state, OK);
+        assert.deepEqual(answer.sources.laws.map(r => r.date), [null, null, null]);
+        assert.equal(JSON.parse(readFileSync(file)).week.at, start);
+      }
+    }
+    assert.equal(calls, 0);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('舊比對資料或週快取個別欄位損壞，不讓其他來源整批消失或誤報變動', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dd-upkeep-bad-ref-')), cache = join(root, 'cache');
+  const put = (k, v) => writeFileSync(join(root, k + '.json'), JSON.stringify(v));
+  const now = Date.parse(day), rules = LAW.map(r => lawSource(lawPage(r.name, r.articles), r));
+  try {
+    mkdirSync(cache);
+    put('market', { asOf: day });
+    put('stocks', { asOf: day, cols: ['id', 'name', 'ind', 'c', 'pv', 'amt', 'cap'], rows: [['1101', '示意公司', '食品', 60, 60, 10, 220]] });
+    put('cache/listed', { data: [{ id: '1101', name: '示意公司', full: '示意公司全名', industry: '食品' }] });
+    put('us', { rows: [] });
+    const corrupt = rules.map(r => ({ name: r.name, content: {} }));
+    put('cache/upkeep', { week: { at: now, calendar: [], laws: rules, sec: {}, trial: '未核對' }, latest: corrupt, seen: null, sec: null, aliases: null });
+    const answer = await run({ dir: root, cache, now, offline: true });
+    assert.equal(answer.rows.length, 8);
+    assert.equal(answer.rows.find(x => x.k === 'node').state, MISS);
+    assert.equal(answer.rows.find(x => x.k === 'laws').state, MISS);
+    assert.equal(answer.rows.find(x => x.k === 'basics').state, OK);
+    assert.match(answer.rows.find(x => x.k === 'members').why, /這次查不到美國官方名單/);
+    assert.deepEqual(answer.sources.laws.map(r => r.date), rules.map(r => r.date));
+    put('cache/upkeep', { week: { at: now, laws: [rules[0], {}, rules[2]] }, latest: rules, seen: { 1101: { full: {}, industry: '食品' } } });
+    const partial = await run({ dir: root, cache, now, offline: true });
+    assert.equal(partial.rows.length, 8);
+    assert.equal(partial.rows.find(x => x.k === 'profiles').state, MISS);
+    assert.equal(partial.rows.find(x => x.k === 'laws').state, MISS);
+    assert.deepEqual(partial.sources.laws.map(r => r.date), [rules[0].date, null, rules[2].date]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
