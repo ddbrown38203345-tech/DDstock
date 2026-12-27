@@ -1,7 +1,8 @@
 // G32 畫線。位置用日曆分組，通道用行列式算點到直線距離，股數逐股試算。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fibLevels, goal, hit, odds, shift } from '../web/core/ink.js';
+import { fibLevels, goal, odds, shift } from '../web/core/ink.js';
+import { hit } from '../web/core/draw.js';
 import { resample, slotOf } from '../web/core/kbars.js';
 import { positionSize } from '../web/core/risk.js';
 

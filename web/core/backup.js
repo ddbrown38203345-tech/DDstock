@@ -33,7 +33,7 @@ export function listLimit(data, old) {
     if (Array.isArray(data[k]) && data[k].length > max) return `${name}最多 ${max} 筆`;
   }
   if (isObj(memo) && Object.keys(memo).length > 1000) return '持股計畫最多 1000 檔';
-  if (Object.entries(data).some(([k, v]) => /^ink\.[\w.^=-]{1,14}$/.test(k) && Array.isArray(v) && v.length > 40)) return '每檔最多 40 條畫線';
+  if (Object.entries(data).some(([k, v]) => /^ink\.[\w.^=-]{1,14}$/.test(k) && Array.isArray(v) && v.length > MOST)) return `每檔最多 ${MOST} 條畫線`;
   if (Array.isArray(al) && al.length > MAX_ALARMS) return `提醒最多 ${MAX_ALARMS} 個`;
   const groups = Array.isArray(wls?.g) && wls.g.length ? wls.g : [{ ids: wl }];
   if (groups.length > MAX_GROUPS && (!old || groups.length > old.g.length)) return `自選最多 ${MAX_GROUPS} 個群組`;
@@ -73,6 +73,8 @@ const RULES = {
   al: v => arr(v, MAX_ALARMS, a => stockCode(a?.id) && typeof a.op === 'string' && (isLine(a) || amount(a.p)) ? cleanAlarm({ ...a, id: String(a.id) }, ID, day) : null), cal: v => isObj(v) ? { scope: ['mine', 'all', 'mk'].includes(v.scope) ? v.scope : 'all', off: Array.isArray(v.off) ? v.off.map(String).filter(x => /^[a-z]{2,8}$/.test(x)).slice(0, 10) : [] } : null,
   // 模擬帳戶：下過的單和一開始的假錢
   sim: v => arr(v, caps.sim[0], o => uid.test(o?.i || '') && ['buy', 'sell', 'stop'].includes(o.t) && /^\d\w{3,5}$/.test(o.id || '') && day(o.d) && (num(o.q) || o.t === 'stop' && num(o.s)) ? { i: o.i, t: o.t, id: o.id, q: num(o.q) ? Math.floor(+o.q) : 0, d: o.d, p: num(o.p) ? +o.p : 0, s: num(o.s) ? +o.s : 0, u: stamp(o.u), ...dead(o) } : null), simc: v => num(v) && +v <= 1e11 ? +v : null,
+  // K 線圖自己存的版面
+  kt: v => arr(v, 12, x => isObj(x?.s) && text(x.n, 12) ? { n: text(x.n, 12), s: flat(x.s) } : null),
   // 觀念測驗：答對和答錯的題號
   exam: v => { const f = a => Array.isArray(a) ? [...new Set(a.filter(x => Number.isInteger(x) && x >= 0 && x < 2000))] : []; return isObj(v) ? { ok: f(v.ok), miss: f(v.miss) } : null; },
   quiz: v => isObj(v) ? Object.fromEntries(['n', 'all', 'buy', 'sum', 'win', 'up', 'down', 'skip', 'dodge'].map(k => [k, Number.isFinite(+v[k]) ? +v[k] : 0])) : null, cap: v => num(v) ? +v : 0, hi: v => v ? 1 : 0, push: v => v ? 1 : 0, calc: v => isObj(v) ? { id: ID.test(v.id || '') ? v.id : '', name: str(v.name, 20), entry: +v.entry || '', stop: +v.stop || '', risk: +v.risk || 1, max: +v.max || 20 } : null,

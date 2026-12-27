@@ -185,7 +185,7 @@ async function compare() {
     assert.equal(await mark(), dates.at(-1)); await noOverflow();
   }
   // 拖動期間、放開以後都實際讀取畫面上的線。不能只改到儲存資料，畫面卻沒跟著動。
-  await p.locator('[data-do=snap]').click(); await p.locator('[data-tool=h]').click();
+  await p.locator('[data-do=snap]').click(); await p.locator('.kc-fav [data-tool=h]').click();
   const rect = await left.boundingBox(), x = Math.round(rect.x + 160), y = Math.round(rect.y + 100);
   const painted = top => left.locator('.kc-sheet').evaluate((sheet, top) => {
     const { width } = sheet;

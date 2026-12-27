@@ -1,6 +1,7 @@
 // 大盤與國際指數：K 線、燈號怎麼來的、接下來的機率
 import { $, esc, load, loadK, n, delta, pc, cls, md } from '../util.js';
 import { kchart } from '../kchart.js';
+import { lineOf } from '../lookup.js';
 import { INDEX, INDEX_BY } from '../core/indices.js';
 import { MARKETS, USES, STAYS, ZONES, HOLD, SOON, LEAST } from '../core/vix.js';
 import { probs, oneMonth, checks, rowsTable, say, sigCard, tabBar, panel, tabs, how, easyNote, subnav } from './parts.js';
@@ -22,7 +23,7 @@ export default async function (box, k, sub) {
   <div class="grid">${side('risk', '大跌徵兆', '目前沒有任何下跌徵兆亮起。')}${side('bull', '轉強徵兆', '目前沒有任何轉強徵兆亮起。')}</div>${easyNote('每一項的分數，和沒有亮的徵兆')}`) : ''}
   ${s.fc ? P('p', `<div class="card">${probs(tw ? m.fc : s.fc)}</div>`) : ''}${vt ? P('ok', vixCheck(vt)) : ''}`;
   const nav = d => location.replace('#i-' + order[(order.indexOf(k) + d + order.length) % order.length]); let chart = null;
-  const draw = () => { chart = kchart($('#k', box), { key: 'IX_' + k, kind: tw ? 'twii' : 'index', title: X.name, bars: K.bars, chip: K.chip, dp: X.dp, volName: '成交量', volUnit: tw || k === 'TPEX' ? ' 億元' : ' 百萬股', units: tw ? { vol: ' 億', flow: ' 億', m: ' 億', fut: ' 口', ad: ' 家', hl: ' 家' } : k === 'TPEX' ? { vol: ' 億' } : {}, nav, defaults: tw ? ['vol', 'f', 'temp'] : ['kd', 'macd'] }); };
+  const draw = () => { chart = kchart($('#k', box), { key: 'IX_' + k, kind: tw ? 'twii' : 'index', title: X.name, bars: K.bars, chip: K.chip, dp: X.dp, other: lineOf, volName: '成交量', volUnit: tw || k === 'TPEX' ? ' 億元' : ' 百萬股', units: tw ? { vol: ' 億', flow: ' 億', m: ' 億', fut: ' 口', ad: ' 家', hl: ' 家' } : k === 'TPEX' ? { vol: ' 億' } : {}, nav, defaults: tw ? ['vol', 'f', 'temp'] : ['kd', 'macd'] }); };
   if (items.length > 1) tabs(box, start, (t, first) => { if (t === 'k' && first) draw(); history.replaceState(history.state, '', `#i-${k}${t === 'k' ? '' : '/' + t}`); }); else draw();
   $('#ixs [aria-current]', box)?.scrollIntoView({ inline: 'center', block: 'nearest' }); return () => chart?.destroy();
 }

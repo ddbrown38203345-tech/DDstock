@@ -1,6 +1,7 @@
 // 族群詳細頁：族群 K 線與資金、什麼時候漲跌、體質、風險、成分股比較
 import { $, esc, load, loadK, n, md, px, pc, delta, money, act, go, cls, trail, toast, lists, store, chipWord, RANK } from '../util.js';
 import { kchart } from '../kchart.js';
+import { lineOf } from '../lookup.js';
 import { QUAD, todo } from '../core/themes.js';
 import { probs, rowsTable, sortRows, listTable, wideBtn, turn, say, how, easyNote, EASY } from './parts.js';
 import { quad } from './flow.js';
@@ -37,7 +38,7 @@ export default async function (box, id) {
   $('#pk', box).onclick = () => store.set('pick3', { ...store.get('pick3', {}), th: id });
   $('#wl', box).onclick = () => toast(...lists.group(s.name, mem.map(r => r.id)));
   const M = ix ? new Map(ix.bars.map(b => [b[0], b[4]])) : null; let carry = null; const ref = M ? K.bars.map(b => carry = M.get(b[0]) ?? carry) : null, nav = d => location.replace('#t-' + order[(order.indexOf(id) + d + order.length) % order.length]);
-  const chart = kchart($('#k', box), { key: 'T_' + id, kind: 'theme', title: `${s.name}（族群平均）`, bars: K.bars, chip: K.chip, ref, dp: 2, volName: '成交金額', volUnit: ' 億元', units: { vol: ' 億', flow: ' 億' }, nav, defaults: ['wt', 'f', 't'] });
+  const chart = kchart($('#k', box), { key: 'T_' + id, kind: 'theme', title: `${s.name}（族群平均）`, bars: K.bars, chip: K.chip, ref, dp: 2, other: lineOf, volName: '成交金額', volUnit: ' 億元', units: { vol: ' 億', flow: ' 億' }, nav, defaults: ['wt', 'f', 't'] });
   askBox($('#ai', box), { title: '請 Claude 查這個族群最近的消息', note: '最近一個月的產業新聞、報價和政策，為什麼漲跌，接下來要盯什麼。', label: `整理${s.name}`, web: true, make: () => `請說明台股「${s.name}」族群（${s.note}）最近的狀況：先用三句話說明這個族群靠什麼賺錢、主要公司怎麼分工，再查最近一個月的重大新聞、產品報價、法說會與政策，解釋近期漲跌的原因，最後列出接下來要盯的三件事，以及什麼情況代表看錯了。
 
 以下是我手上的資料（${s.asOf}），請以此為準並指出和你查到的不一致之處：

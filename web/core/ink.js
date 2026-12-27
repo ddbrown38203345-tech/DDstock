@@ -1,28 +1,85 @@
-// 畫線工具的計算：把「日期＋價格」換成畫面座標、判斷點到哪條線、黃金分割與量尺。只有計算，方便測試。
-// 圖形：{ id, t: 'h' 水平線 | 'l' 趨勢線 | 'c' 平行通道 | 'b' 方框 | 'f' 黃金分割 | 'p' 風險框 | 'm' 文字 | 'r' 量尺, a: { d 日期, p 價格 }, b?: { d, p }, e?: 通道另一邊的點、風險框的目標,
-//          k?: 顏色, w?: 粗細 1～3, s?: 線型 0～2, z?: 1 鎖住, x?: 文字 }。k、w、s、z 沒寫就是預設，舊的畫線照樣能用
+// 畫線工具的清單和存檔格式：有哪些工具、每種要點幾個位置、怎麼存、復原。每種長什麼樣子在 core/draw.js。只有計算，方便測試。
+// 圖形：{ id, t: 工具代號, a: { d 日期, p 價格 }, b?, e?, 點數超過三個或不固定的改用 q: [{ d, p, o? 半根以內的偏移 }],
+//          k?: 顏色, w?: 粗細, s?: 線型 0～2, z?: 1 鎖住, i?: 1 藏起來, o?: 1 這種工具自己的選項, x?: 文字 }。樣式沒寫就是預設，舊的畫線照樣能用
+export const GROUPS = [['line', '線和通道'], ['fib', '黃金分割'], ['pat', '型態和波浪'], ['pos', '部位和量測'], ['geo', '筆刷和形狀'], ['txt', '文字和標記']];
+const T = (g, name, points, hint, o = {}) => ({ g, name, sn: o.sn || name, points, hint, ...o });
+const two = '點兩個位置', tap = t => `在圖上點一下，${t}`;
+// key：Alt 加這個字母。many：點數不固定，點完按 Enter 或「完成」。free：按住拖著畫
 export const TOOLS = {
-  h: { name: '水平線', sn: '水平', points: 1, hint: '在圖上點一下，放一條水平線' },
-  l: { name: '趨勢線', sn: '趨勢', points: 2, hint: '點兩個低點或兩個高點，線會往右延伸' },
-  c: { name: '平行通道', sn: '通道', points: 3, hint: '先點兩個低點（或兩個高點），再點另一邊' },
-  b: { name: '方框', sn: '方框', points: 2, hint: '點兩個對角，框出整理的區間' },
-  f: { name: '黃金分割', sn: '黃金', points: 2, hint: '先點起漲點，再點最高點，看回檔可能停在哪' },
-  p: { name: '風險框', sn: '風險', points: 2, hint: '先點買進價，再點停損價，會算出賠多少、要漲多少才划算' },
-  m: { name: '文字', sn: '文字', points: 1, hint: '點一下要寫字的地方' },
-  r: { name: '量尺', sn: '量尺', points: 2, hint: '點兩個位置，量漲跌幅和經過幾根 K 棒' },
+  l: T('line', '趨勢線', 2, '點兩個低點或兩個高點，線會往右延伸', { sn: '趨勢', key: 'T' }),
+  sg: T('line', '線段', 2, two + '，只畫中間這一段'),
+  ar: T('line', '箭頭', 2, '先點尾巴，再點箭頭指的地方'),
+  in: T('line', '資訊線', 2, two + '，直接寫出漲跌幅、經過幾根和角度'),
+  xl: T('line', '兩邊延長的線', 2, two + '，往左右一直延伸'),
+  h: T('line', '水平線', 1, tap('放一條水平線'), { sn: '水平', key: 'H' }),
+  hr: T('line', '水平射線', 1, tap('從這裡往右畫水平線'), { key: 'J' }),
+  v: T('line', '垂直線', 1, tap('標出這一天'), { key: 'V' }),
+  cr: T('line', '十字線', 1, tap('同時標出日期和價位'), { key: 'C' }),
+  c: T('line', '平行通道', 3, '先點兩個低點（或兩個高點），再點另一邊', { sn: '通道' }),
+  rg: T('line', '回歸通道', 2, '點開始和結束，算出這一段的平均走向和正常範圍'),
+  ft: T('line', '一邊水平的通道', 3, '先點兩個點畫斜邊，再點水平那一邊的價位'),
+  pf: T('line', '安德魯音叉', 3, '先點起點，再點後面的一個高點和一個低點'),
+  f: T('fib', '黃金分割（回檔）', 2, '先點起漲點，再點最高點，看回檔可能停在哪', { sn: '黃金', key: 'F' }),
+  fx: T('fib', '黃金分割（延伸）', 3, '點起漲點、最高點，再點回檔的低點，看下一段可能走多遠'),
+  fz: T('fib', '費氏時間', 2, two + '當一個單位，往後標 1、2、3、5、8、13…'),
+  ff: T('fib', '費氏扇形', 2, '先點起漲點，再點最高點'),
+  gf: T('fib', '甘氏扇形', 2, '先點起點，再點一段標準斜率的終點'),
+  hs: T('pat', '頭肩', 7, '依序點：起點、左肩、低點、頭、低點、右肩、終點'),
+  tp: T('pat', '三角收斂', 4, '依序點四個轉折：高、低、高、低（或相反）'),
+  ab: T('pat', 'ABCD', 4, '依序點 A、B、C、D'),
+  xa: T('pat', 'XABCD', 5, '依序點 X、A、B、C、D'),
+  e5: T('pat', '五浪', 6, '依序點起點和第 1 到第 5 浪的轉折'),
+  e3: T('pat', '三浪修正', 4, '依序點起點、A、B、C'),
+  p: T('pos', '做多部位', 2, '先點買進價，再點停損價，會算出賠多少、要漲多少才划算', { sn: '做多' }),
+  ps: T('pos', '做空部位', 2, '先點放空價，再點停損價（要比較高）', { sn: '做空' }),
+  rp: T('pos', '價格區間', 2, two + '，量價差和漲跌幅'),
+  rd: T('pos', '日期區間', 2, two + '，量經過幾根、幾天、成交多少'),
+  rb: T('pos', '日期和價格', 2, '點兩個對角，一次量完'),
+  vp: T('pos', '區間分價量', 2, '點開始和結束，看這一段每個價位成交多少'),
+  aw: T('pos', '定錨均價（VWAP）', 1, '點一根重要的 K 棒，算出從那天起大家的平均成本'),
+  br: T('geo', '筆刷', 2, '按住拖著畫', { free: 1 }),
+  hl: T('geo', '螢光筆', 2, '按住拖著畫，半透明的粗線', { free: 1 }),
+  b: T('geo', '方框', 2, '點兩個對角，框出整理的區間', { key: 'B' }),
+  el: T('geo', '橢圓', 2, '點兩個對角，圈起來'),
+  tr: T('geo', '三角形', 3, '點三個角'),
+  ac: T('geo', '弧線', 3, '先點兩端，再點弧線要彎到哪裡'),
+  pl: T('geo', '折線', 20, '一路點下去，點兩下或按 Enter 結束', { many: 1 }),
+  pa: T('geo', '路徑箭頭', 20, '一路點下去，點兩下或按 Enter 結束，最後一段有箭頭', { many: 1 }),
+  m: T('txt', '文字', 1, '點一下要寫字的地方'),
+  co: T('txt', '註解框', 2, '先點要說明的地方，再點文字要放哪裡'),
+  pt: T('txt', '價格標籤', 1, tap('標出這個價格')),
+  mu: T('txt', '向上箭頭', 1, tap('放一個向上的箭頭')),
+  md: T('txt', '向下箭頭', 1, tap('放一個向下的箭頭')),
+  fl: T('txt', '旗子', 1, tap('插一支旗子')),
+  em: T('txt', '表情', 1, tap('貼一個表情')),
+  r: T('tool', '量尺', 2, '點兩個位置，量漲跌幅和經過幾根 K 棒'),
+  zm: T('tool', '放大這一段', 2, '點開始和結束，放大來看'),
 };
-export const NEXT = { l: '再點第二個位置', c: '再點第二個位置', c2: '最後點通道的另一邊', b: '再點對角', f: '再點第二個位置', p: '再點停損價', r: '再點第二個位置' };
-export const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+// 只量一下、不存檔的
+export const QUICK = ['r', 'zm'];
+export const EMOJI = ['🔥', '👀', '⭐', '✅', '❌', '⚠️', '📌', '🎯', '💰', '🚀', '🐂', '🐻', '😀', '😱', '🤔', '💡'];
+const STEP = { c: ['', '再點第二個位置', '最後點通道的另一邊'], ft: ['', '再點第二個位置', '最後點水平那一邊'], p: ['', '再點停損價'], ps: ['', '再點停損價（比放空價高）'], b: ['', '再點對角'], el: ['', '再點對角'], hs: ['', '左肩', '左肩後的低點', '頭', '頭後的低點', '右肩', '終點'].map((t, i) => i ? '再點' + t : ''), ab: ['', '再點 B', '再點 C', '再點 D'], xa: ['', '再點 A', '再點 B', '再點 C', '再點 D'], e5: ['', 1, 2, 3, 4, 5].map((t, i) => i ? `再點第 ${t} 浪` : ''), e3: ['', '再點 A', '再點 B', '再點 C'], co: ['', '再點文字要放的地方'] };
+export const next = (t, n) => STEP[t]?.[n] || (TOOLS[t].many ? '繼續點，按 Enter 或「完成」結束' : TOOLS[t].points === 2 ? '再點第二個位置' : `再點第 ${n + 1} 個位置`);
+export const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1], FIB_MORE = [1.272, 1.618, 2.618];
 // 可以選的顏色（styles.css 的變數，深色、淺色、色弱各有一套）、粗細和線型
-export const INKS = { y: ['--mark', '黃'], b: ['--c1', '藍'], o: ['--c2', '橘'], g: ['--c3', '綠'], p: ['--c5', '粉紅'] }, WIDTHS = ['細', '中', '粗'], DASHES = ['實線', '虛線', '點線'], TEXT = 40, MOST = 40;
+export const INKS = { y: ['--mark', '黃'], b: ['--c1', '藍'], o: ['--c2', '橘'], g: ['--c3', '綠'], p: ['--c5', '粉紅'], r: ['--crit', '紅'], u: ['--m120', '紫'], w: ['--ink', '黑白'], n: ['--c0', '灰'] }, WIDTHS = ['細', '中', '粗', '特粗'], DASHES = ['實線', '虛線', '點線'], TEXT = 40, MOST = 60;
 // 存檔裡的樣式：認不得的一律當沒寫，用預設
-export const style = s => ({ ...(Object.hasOwn(INKS, s?.k) && s.k !== 'y' ? { k: s.k } : {}), ...([1, 3].includes(s?.w) ? { w: s.w } : {}), ...([1, 2].includes(s?.s) ? { s: s.s } : {}), ...(s?.z === 1 ? { z: 1 } : {}) });
+export const style = s => ({ ...(Object.hasOwn(INKS, s?.k) && s.k !== 'y' ? { k: s.k } : {}), ...([1, 3, 4].includes(s?.w) ? { w: s.w } : {}), ...([1, 2].includes(s?.s) ? { s: s.s } : {}), ...(s?.z === 1 ? { z: 1 } : {}), ...(s?.i === 1 ? { i: 1 } : {}), ...(s?.o === 1 ? { o: 1 } : {}) });
 
+// 每一種存幾個點：[最少, 最多]。三個以內存在 a、b、e，其他存在 q
+export const KEYS = ['a', 'b', 'e'], STROKE = 60;
+const NEED = Object.fromEntries(Object.entries(TOOLS).filter(([k]) => !QUICK.includes(k)).map(([k, t]) => [k, t.free ? [2, STROKE] : t.many ? [2, t.points] : k === 'p' || k === 'ps' ? [3, 3] : [t.points, t.points]]));
+export const listed = t => (NEED[t]?.[1] ?? 0) > 3;
+export const pointsOf = s => s.q || KEYS.map(k => s[k]).filter(Boolean);
+export const withPoints = (s, L) => { const { a, b, e, q, ...o } = s; void a; void b; void e; void q; return listed(s.t) ? { ...o, q: L } : { ...o, ...Object.fromEntries(L.slice(0, 3).map((p, i) => [KEYS[i], p])) }; };
 // 存檔的格式只有這一種：存檔、備份還原和雲端同步都先經過這裡。point：檢查一個點，不對就回 null。看不懂的整個不要
-const NEED = { h: 1, m: 1, l: 2, f: 2, b: 2, c: 3, p: 3 };
 export function tidy(s, point = q => q, id = s?.id) {
-  const n = Object.hasOwn(NEED, s?.t) ? NEED[s.t] : 0, q = ['a', 'b', 'e'].slice(0, n).map(k => point(s[k])), x = String(s?.x ?? '').replace(/\s+/g, ' ').trim().slice(0, TEXT);
-  return !n || q.some(v => !v) || s.t === 'm' && !x ? null : { id, t: s.t, a: q[0], ...(q[1] ? { b: q[1] } : {}), ...(q[2] ? { e: q[2] } : {}), ...(s.t === 'm' ? { x } : {}), ...style(s) };
+  if (!Object.hasOwn(NEED, s?.t)) return null;
+  const [least, most] = NEED[s.t], many = listed(s.t), raw = many ? Array.isArray(s.q) ? s.q.slice(0, most) : [] : KEYS.slice(0, most).map(k => s[k]), free = TOOLS[s.t].free;
+  const q = raw.map(v => { const p = v && point(v); return p && many ? { d: p.d, p: p.p, ...(free && Number.isFinite(v.o) && v.o && Math.abs(v.o) <= 0.5 ? { o: Math.round(v.o * 100) / 100 } : {}) } : p; });
+  if (q.length < least || q.some(v => !v)) return null;
+  const x = s.t === 'em' ? EMOJI.includes(s.x) ? s.x : EMOJI[0] : ['m', 'co'].includes(s.t) ? String(s.x ?? '').replace(/\s+/g, ' ').trim().slice(0, TEXT) : ''; if (['m', 'co'].includes(s.t) && !x) return null;
+  return { id, t: s.t, ...(many ? { q } : Object.fromEntries(q.map((v, i) => [KEYS[i], v]))), ...(x ? { x } : {}), ...style(s) };
 }
 // 風險框：買進、停損、目標。目標沒填時，先抓停損距離的兩倍
 export const goal = (entry, stop, times = 2) => entry + (entry - stop) * times;
@@ -47,33 +104,21 @@ export const shift = (a, b, e) => {
 // 按著 Shift：把第二點轉到最近的 15 度，距離不變
 export function turn(a, b, step = 15) { const r = Math.hypot(b.x - a.x, b.y - a.y), k = Math.round(Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI / step) * step * Math.PI / 180; return { x: a.x + r * Math.cos(k), y: a.y + r * Math.sin(k) }; }
 // 黃金分割：從終點往起點回檔的各個價位
-export const fibLevels = (a, b) => FIB.map(r => ({ r, p: b + (a - b) * r }));
+export const fibLevels = (a, b, more = false) => [...FIB, ...(more ? FIB_MORE : [])].map(r => ({ r, p: b + (a - b) * r }));
 // 量尺：漲跌幅、價差、根數
 export const measure = (pa, pb, ia, ib) => ({ pct: pa ? (pb / pa - 1) * 100 : 0, diff: pb - pa, bars: Math.abs(ib - ia) });
 
+// 做空：停損在上面，目標在下面
+export const goalShort = (entry, stop, times = 2) => Math.max(entry * 0.01, entry - (stop - entry) * times);
+export const oddsShort = (entry, stop, target) => ({ risk: (1 - stop / entry) * 100, gain: (1 - target / entry) * 100, rr: stop > entry ? (entry - target) / (stop - entry) : 0 });
 // 點擊時吸附到最近的開高低收（px 以內），比較容易畫準
 export function snap(bar, y, toY, px = 10) { let best = null, d = px; for (const p of [bar[2], bar[3], bar[4], bar[1]]) { const q = toY(p); if (q == null) continue; const e = Math.abs(q - y); if (e < d) { d = e; best = p; } } return best; }
 
-// 風險框至少畫多寬
-export const MIN = 90;
-// shapes 已換成座標：{ id, t, a: {x,y}, b: {x,y}, e: {x,y}, box: 文字框 }；回傳點到的圖形 id
-export function hit(shapes, p, width, tol = 9) {
-  let id = null, best = tol; const ray = (a, b) => { [a, b] = ordered(a, b); return distance(p, a, extend(a, b, width), false); };
-  for (const s of shapes) {
-    let d = Infinity;
-    if (s.t === 'h') d = Math.abs(p.y - s.a.y);
-    else if (s.t === 'l') d = ray(s.a, s.b);
-    else if (s.t === 'c') d = Math.min(ray(s.a, s.b), ray(...shift(s.a, s.b, s.e)));
-    else if (s.t === 'p') { const l = Math.min(s.a.x, s.b.x, s.e.x), r = Math.max(s.a.x, s.b.x, s.e.x, l + MIN); if (p.x >= l - tol && p.x <= r + tol) d = Math.min(...['a', 'b', 'e'].map(k => Math.abs(p.y - s[k].y))); }
-    else if (s.t === 'b') { const [l, r] = [Math.min(s.a.x, s.b.x), Math.max(s.a.x, s.b.x)], [t, z] = [Math.min(s.a.y, s.b.y), Math.max(s.a.y, s.b.y)], c = [{ x: l, y: t }, { x: r, y: t }, { x: r, y: z }, { x: l, y: z }]; d = Math.min(...c.map((q, i) => distance(p, q, c[(i + 1) % 4]))); }
-    else if (s.t === 'm') { const q = s.box || { l: s.a.x, r: s.a.x, t: s.a.y, b: s.a.y }; d = Math.hypot(Math.max(q.l - p.x, 0, p.x - q.r), Math.max(q.t - p.y, 0, p.y - q.b)); }
-    else if (s.t === 'f') { const l = Math.min(s.a.x, s.b.x); if (p.x >= l - tol) d = Math.min(...FIB.map(r => Math.abs(p.y - (s.b.y + (s.a.y - s.b.y) * r)))); }
-    if (d < best) { best = d; id = s.id; }
-  }
-  return id;
+// 手畫的筆跡：點太多，把幾乎在同一直線上的拿掉（Douglas–Peucker），再不夠少就放寬
+export function thin(L, tol = 1.5, most = STROKE) {
+  const cut = (i, j, out) => { let far = 0, at = -1; for (let k = i + 1; k < j; k++) { const d = distance(L[k], L[i], L[j]); if (d > far) { far = d; at = k; } } if (far > tol) { cut(i, at, out); out.push(at); cut(at, j, out); } };
+  if (L.length < 3) return L; const out = [0]; cut(0, L.length - 1, out); out.push(L.length - 1); return out.length > most ? thin(L, tol * 1.5, most) : out.map(i => L[i]);
 }
-// 已選取的圖形上，手指按在哪個端點：'a'、'b'、'e'；不在端點上回傳空字串
-export function grip(s, p, tol = 12) { let best = tol, at = ''; if (s.t !== 'h' && s.t !== 'm') for (const k of ['a', 'b', 'e']) if (s[k]) { const d = Math.hypot(p.x - s[k].x, p.y - s[k].y); if (d < best) { best = d; at = k; } } return at; }
 
 // 復原與重做：只記這次打開之後的動作。list 每次都是新的陣列，舊的留著就能回去
 export function history(first, most = 50) {

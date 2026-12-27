@@ -129,13 +129,13 @@ test('跨裝置合併交易在去重後才看上限，超限時不改任何一�
   await assert.rejects(h.run('all'), /5000/); assert.equal(h.P.writes, 0); assert.deepEqual(h.data, here);
 });
 test('備份的筆記、模擬單、舊持股及其他清單不會悄悄截短', () => {
-  for (const [k, max] of [['pos', 200], ['sim', 2000], ['notes', 1000], ['scr', 60], ['skip', 300], ['ink.2330', 40]]) {
+  for (const [k, max] of [['pos', 200], ['sim', 2000], ['notes', 1000], ['scr', 60], ['skip', 300], ['ink.2330', 60]]) {
     const r = backup({ [k]: Array(max + 1).fill({}), cap: 5000 });
     assert.equal(r.ok, false, k); assert.ok(r.limit.includes(String(max))); assert.equal(r.data, undefined);
   }
   assert.equal(backup({ memo: Object.fromEntries(ids(1001).map(id => [id, {}])) }).ok, false);
   const labels = n => Array.from({ length: n }, (_, i) => ({ id: 'x' + i }));
-  assert.throws(() => merge(state({ 'ink.2330': labels(40) }), state({ 'ink.2330': [{ id: 'y' }] })), /40/);
+  assert.throws(() => merge(state({ 'ink.2330': labels(60) }), state({ 'ink.2330': [{ id: 'y' }] })), /60/);
   // 略過的股利沒有畫面可以整理，超過時留最新的，不能讓整個同步停掉
   const skips = (y, n) => Array.from({ length: n }, (_, i) => `2330|${y}-${String(1 + i % 12).padStart(2, '0')}-${String(1 + Math.floor(i / 12)).padStart(2, '0')}`), both = merge(state({ skip: skips(2025, 200) }), state({ skip: skips(2026, 200) })).out.data.skip;
   assert.equal(both.length, 300); assert.ok(skips(2026, 200).every(x => both.includes(x)), '新的一筆都不能少');

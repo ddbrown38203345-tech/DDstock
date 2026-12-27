@@ -1,7 +1,7 @@
 // 個股頁：分成幾個分頁，一次只看一件事。總覽只回答「現在能不能買、跌到哪裡要走」
 import { $, $$, esc, load, loadK, know, all, n, px, pc, delta, store, settings, act, copy, toast, cls, md, go, lists, alarms, trail, chipLive, finLive, press, refit, twDay, onDay, ACT, PACK, amt } from '../util.js';
 import { lineAlarms, linePrice, readLine } from '../core/alarm.js';
-import { bars, mini } from '../charts.js';
+import { bars, dayline, mini } from '../charts.js';
 import { probs, oneMonth, warnBox, rowsTable, easyNote, tabBar, panel, tabs, tm, say, how } from './parts.js';
 import { BROAD, CHIP, ETF_NAME, chipTable, isCyclic, riskParts } from '../core/stock.js';
 import { GROUPS, AVOID } from '../core/etf.js';
@@ -13,12 +13,13 @@ import { adjust, epsNow, moves } from '../core/kbars.js';
 import { alive, when } from '../core/dates.js';
 import { mine } from '../book.js';
 import { record, planForm, noteForm, bellForm, modal } from './forms.js';
-import { stockField, bindStock, seen } from '../lookup.js';
+import { stockField, bindStock, seen, lineOf } from '../lookup.js';
 import { askBox, stockText } from '../ai.js';
 import { stockNews } from './news.js';
 import { tradingDetail } from './cal.js';
 import { profile, basic, card, kinTable } from './co.js';
 import { usWord, usTodo, vixWord } from './us.js';
+import { ticks } from '../board.js';
 import { revenueGrowth, marginSnapshot } from '../core/open.js';
 import { companyNotes, directorNotes, revenueAmount, ratioLabel, marginPair } from './company-open.js';
 import { chipsNotes, holderRows, marginUsage } from './chips-open.js';
@@ -98,7 +99,7 @@ export default async function (box, id, sub) {
   <div class="row acts"><button id="wl"></button><button id="rec">記一筆</button><button id="bell">提醒</button>${nav ? `<span class="seg"><button data-n="-1" aria-label="上一檔">‹</button><button data-n="1" aria-label="下一檔">›</button></span>` : ''}</div>
   ${tabBar(items, start, `${esc(s.name)}的分頁`)}
   ${P('top', `${usd ? '' : '<section id="lv" class="card" style="margin-bottom:12px" hidden></section>'}${warnBox(hard)}${trading}<div class="grid ov"><div class="stack"><div id="vd"></div><div id="kn0"></div>${facets.length ? `<div class="fcs">${facets.join('')}</div>` : ''}<div id="pv"></div>${etf ? '<section id="ef" class="card" hidden></section>' + etfNotes(s.monthly) : usd ? statementNotes(s) : ''}</div>
-    <div class="stack"><section class="card"><div class="row between"><h3>近四個月</h3><button type="button" class="text" data-to="k">看大張 K 線</button></div><button type="button" class="mk" data-to="k" id="mk"></button><p class="legend"><span><i style="background:var(--m20)"></i>月線</span><span><i style="background:var(--m60)"></i>季線</span>${L ? '<span><i style="background:var(--crit)"></i>停損</span>' : ''}</p></section>
+    <div class="stack"><section class="card" id="dc" hidden><div class="row between"><h3 id="dd"></h3><span id="dn"></span></div><button type="button" class="mk" data-to="k" id="dl"></button><p class="mute">虛線是前一天收盤：在上面是漲，在下面是跌。</p></section><section class="card"><div class="row between"><h3>近四個月</h3><button type="button" class="text" data-to="k">看大張 K 線</button></div><button type="button" class="mk" data-to="k" id="mk"></button><p class="legend"><span><i style="background:var(--m20)"></i>月線</span><span><i style="background:var(--m60)"></i>季線</span>${L ? '<span><i style="background:var(--crit)"></i>停損</span>' : ''}</p></section>
     ${one ? `<section class="card"><p>${one.c === 'serious' ? '<b class="serious">' : '<b>'}${one.text}。</b></p><p><button type="button" class="text" style="margin-left:-8px" data-to="risk">看 1 天到 1 年的機率</button></p></section>` : ''}
     ${U?.mk ? `<section class="card"><h3>美股大盤</h3><p>${usWord(U.mk)}。${usTodo(U.mk)}</p>${U.mk.vix?.fall != null ? `<p class="mute" style="margin-top:6px">${vixWord(U.mk.vix)}</p>` : ''}</section>` : ''}
     ${evs ? `<section class="card"><h3>接下來的日子</h3><ul class="evs">${evs}</ul></section>` : ''}${soft.length ? `<section class="card"><h3>要留意</h3>${warnBox(soft)}</section>` : ''}</div></div>
@@ -201,7 +202,7 @@ export default async function (box, id, sub) {
   const note = (t = '') => { $('#kn', box).innerHTML = `K 線從 ${K.bars[0][0].slice(0, 7).replace('-', '/')} 開始${usd ? '' : '，預設還原權息<span class="pro">，可以用圖上方的「還原權息」關掉</span>'}。${usd ? '' : s.off ? '股價和成交量都是官方逐日成交。' : '這檔的歷史還沒換成官方資料：近一年很接近，三年前的價格可能有誤差。'}${K.sp.length ? `${K.sp.at(-1)[0].replaceAll('-', '/')} ${K.sp.at(-1)[1] < 1 ? '分割' : '減資'}過，之前的價格已換算成現在的股數。` : ''}${esc(t)}`; };
   async function openK() {
     const [{ kchart }, { signals }] = await Promise.all([import('../kchart.js'), import('./lab.js')]); if (gone) return; const el = $('#k', box); el.replaceChildren();
-    chart = kchart(el, { key: id, kind, title: `${s.name} ${code}`, bars: usd ? K.bars : K.bars.map(b => [...b.slice(0, 5), b[5] / 1000]), factor: K.factor, sp: K.sp, chip, big: K.big, ref, dp: 2, volName: '成交量', volUnit: usd ? ' 股' : ' 張', units: usd ? { vol: ' 股' } : { vol: ' 張', flow: ' 張', m: ' 張', sh: ' 張' }, lines: marks(), nav, onAlert: addAlarm, trend, onPlan: planOn, on: s.on, grades: full && LAB ? Object.fromEntries(LAB.rules.map(r => [r.id, r.grade])) : null, defaults: chipOK ? ['vol', 'f', 't'] : ['vol', 'kd', 'macd'] });
+    chart = kchart(el, { key: id, kind, title: `${s.name} ${code}`, bars: usd ? K.bars : K.bars.map(b => [...b.slice(0, 5), b[5] / 1000]), factor: K.factor, sp: K.sp, chip, big: K.big, ref, dp: 2, volName: '成交量', volUnit: usd ? ' 股' : ' 張', units: usd ? { vol: ' 股' } : { vol: ' 張', flow: ' 張', m: ' 張', sh: ' 張' }, lines: marks(), nav, onAlert: addAlarm, trend, other: lineOf, onPlan: planOn, on: s.on, grades: full && LAB ? Object.fromEntries(LAB.rules.map(r => [r.id, r.grade])) : null, defaults: chipOK ? ['vol', 'f', 't'] : ['vol', 'kd', 'macd'] });
     signals($('#sg', box), { bars: K.bars, factor: K.factor, kind, on: s.on, lab: full ? LAB : null, light: usd ? null : m.light, play: o => { chart.update(o); el.scrollIntoView({ block: 'start' }); } });
   }
 
@@ -273,6 +274,9 @@ export default async function (box, id, sub) {
   }
   const open = { k: () => { note(chipOK ? lag(s.instDate) : ''); openK(); needChip(); }, chip: () => { drawChip(); needChip(); openShort(); }, fund: openFund, news: () => { off = stockNews($('#nw', box), { code, co: s.news, hl: s.hl || [] }); }, my: drawMy }; let off = null;
   drawTop(); const told = drawCo().catch(() => { /* 讀不到就留著原本的一句話 */ }); if (etf) drawEtf(); mini($('#mk', box), adjust(K.bars, K.factor), { h: 190, count: 80, label: `${s.name}近四個月的 K 線，點一下看大張`, lines: L ? [{ p: mine.memo(code).stop || L.stop, text: `${mine.memo(code).stop ? '停損' : '建議停損'} ${dp(mine.memo(code).stop || L.stop)}` }] : [] });
+  // 當天從開盤到收盤的走勢；官方資料還沒到之前，登入的人看得到今天的（慢約 20 分鐘）
+  const today = (day, when) => { if (!day || gone) return; const c = day.p.findLast(v => v != null); $('#dc', box).hidden = false; $('#dd', box).textContent = when ? `今天走勢（到 ${when}）` : `${md(day.d)} 當天走勢`; $('#dn', box).innerHTML = delta((c / day.pv - 1) * 100); dayline($('#dl', box), day, { h: 150, label: `${s.name}當天走勢` }); };
+  today(K.day); if (!usd) ticks(m.asOf).then(T => T?.of(code) && today(T.of(code), T.when));
   const show = tabs(box, start, (k, first) => { tab = k; if (first) open[k]?.(); history.replaceState(history.state, '', go(code) + (k === 'top' ? '' : '/' + k)); });
   box.addEventListener('click', e => {
     const b = e.target.closest('[data-to],[data-m],[data-ad],[data-k],#calc'); if (!b) return; const d = b.dataset;
