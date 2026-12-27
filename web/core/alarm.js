@@ -50,14 +50,30 @@ function positions(bars, unit) {
 const project = (x, y, t, log) => log ? x * (y / x) ** t : x + (y - x) * t;
 const tidyPrice = x => +x.toPrecision(12);
 
+// d 是端點對準的那一天。at 是落筆時最後一根日 K，兩者可以相隔好幾年。
+// 分割只調整落筆後發生的部分，既有提醒另以提醒設定日計算。原圖不回寫。
+export function pointPrice(q, last, sp) {
+  if (!positive(q?.p)) return null;
+  if (q.at == null) return q.p;
+  if (!validDay(q.at) || !validDay(last) || q.at > last) return null;
+  let price = q.p;
+  for (const [d, f] of sp || []) {
+    if (d <= q.at || d > last) continue;
+    if (!validDay(d) || !positive(f)) return null;
+    price *= f;
+  }
+  return positive(price) ? price : null;
+}
+
 export function lineAlarms(id, shape, K, { unit, adj, close, log = false }) {
   if (!['l', 'c'].includes(shape?.t) || !Object.hasOwn(unitNames, unit) || !positive(close) || !K?.bars?.length) return [];
   const at = K.bars.at(-1)[0], pos = positions(K.bars, unit);
   const point = q => {
     if (!q || !validDay(q.d)) return null;
     const i = indexOf(K.bars, q.d);
-    if (i < 0 || K.bars[i][0] !== q.d || !positive(q.p) || adj && !positive(K.factor?.[i])) return null;
-    return { d: q.d, i: pos[i], p: q.p * (adj ? K.factor[i] : 1) };
+    const raw = pointPrice(q, at, K.sp);
+    if (i < 0 || K.bars[i][0] !== q.d || raw == null || adj && !positive(K.factor?.[i])) return null;
+    return { d: q.d, i: pos[i], p: raw * (adj ? K.factor[i] : 1) };
   };
   let a = point(shape.a), b = point(shape.b);
   if (!a || !b || a.i === b.i) return [];
