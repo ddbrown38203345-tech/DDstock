@@ -17,7 +17,8 @@ import { stockField, bindStock, seen, lineOf } from '../lookup.js';
 import { askBox, stockText } from '../ai.js';
 import { stockNews } from './news.js';
 import { tradingDetail } from './cal.js';
-import { profile, basic, card, kinTable } from './co.js';
+import { profile, basic, brief } from './co.js';
+import { place } from '../core/company.js';
 import { usWord, usTodo, vixWord } from './us.js';
 import { ticks } from '../board.js';
 import { crowdCard } from './crowd.js';
@@ -74,7 +75,7 @@ export default async function (box, id, sub) {
   if (!s || !K) return none(box, code, m, usd); seen.add(code);
   const a = s.a, f = s.fund, etf = s.etf, kind = usd ? 'us' : etf ? 'etf' : 'stock', full = kind === 'stock', L = a?.levels, q = a?.qualify, dp = v => usd || v < 1000 ? n(v, 2) : n(v), last = K.bars.at(-1), prev = K.bars.at(-2), close = a?.close ?? last[4], chg = a?.chg ?? (prev ? (last[4] / prev[4] - 1) * 100 : null), T = twDay(); refit({ [code]: { name: s.name, sp: K.sp, c: close } });
   const EV = C ? C.events.filter(e => e[2] === code && alive(e, T)) : [], list = trail.get(), at = list.indexOf(code), publicChip = usd ? '' : chipsNotes(s), chipOK = !usd && !!(full || K.chip.f || publicChip || K.big?.length), cap = s.cap == null ? '—' : s.cap >= 1e4 ? n(s.cap / 1e4, 2) + ' 兆' : n(s.cap) + ' 億';
-  const items = [['top', '總覽'], ['k', 'K 線'], ...(chipOK ? [['chip', '籌碼']] : []), ...(full ? [['fund', '基本面']] : s.div?.length ? [['fund', '配息']] : []), ...(usd ? [] : [['news', '新聞']]), ['risk', '風險'], ['my', '我的']], start = items.some(x => x[0] === sub) ? sub : 'top', P = (k, h) => panel(k, start, h); let tab = start, gone = false;
+  const items = [['top', '總覽'], ['k', 'K 線'], ...(chipOK ? [['chip', '籌碼']] : []), ...(full ? [['fund', '基本面']] : s.div?.length ? [['fund', '配息']] : []), ['co', etf || usd && s.industry === 'ETF' ? '介紹' : '公司'], ...(usd ? [] : [['news', '新聞']]), ['risk', '風險'], ['my', '我的']], start = items.some(x => x[0] === sub) ? sub : 'top', P = (k, h) => panel(k, start, h); let tab = start, gone = false;
   const nav = at >= 0 && list.length > 1 ? d => { location.replace(go(list[(at + d + list.length) % list.length]) + (tab === 'top' ? '' : '/' + tab)); } : null, own = () => mine.own(code, K, s.asOf).h, w = s.warn.some(x => x[0] === 'critical' && /停止交易|變更交易|處置/.test(x[1])) ? 'punish' : '';
   let chip = K.chip, big = a?.big || null;
   const quote = [['開盤', dp(last[1])], ['最高', dp(last[2])], ['最低', dp(last[3])], ['昨收', prev ? dp(prev[4]) : '—'], ['成交量', usd ? last[5] >= 1e8 ? n(last[5] / 1e8, 2) + ' 億股' : n(last[5] / 1e4) + ' 萬股' : n(last[5] / 1000) + ' 張'], ...(full ? [['本益比', f.pe == null ? '虧損／無' : n(f.pe, 1)], ['殖利率', f.yield == null ? '—' : n(f.yield, 2) + '%'], ['市值', cap]] : [])];
@@ -111,6 +112,7 @@ export default async function (box, id, sub) {
   ${P('k', '<div class="card kcard" id="k"><p class="loading">載入 K 線中…</p></div><p class="mute" id="kn" style="margin-top:6px"></p><h2>K 線策略訊號</h2><div class="card" id="sg"></div>' + easyNote('其他副圖、5 日線、畫線工具，和每種策略在這檔的成績'))}
   ${chipOK ? P('chip', `<div id="cp0"></div>${publicChip}${publicChip ? '<details class="fold" id="short-history"><summary>看放空、當沖和外資持股歷史</summary><div class="card" id="sh"></div></details>' : '<h2>放空、當沖和外資持股</h2><div class="card" id="sh"></div>'}`) : ''}
   ${full ? P('fund', fund()) : items.some(x => x[0] === 'fund') ? P('fund', '<div class="card" id="dv"></div>') : ''}
+  ${P('co', '<div id="ab"><p class="loading">整理中…</p></div>')}
   ${usd ? '' : P('news', `<div class="card" id="nw"></div><p class="row" style="margin-top:12px;gap:8px">${[['Yahoo 股市新聞', `https://tw.stock.yahoo.com/quote/${code}/news`], ...(full ? [['財報（Goodinfo）', `https://goodinfo.tw/tw/StockDetail.asp?STOCK_ID=${code}`]] : []), ['公開資訊觀測站', 'https://mops.twse.com.tw/']].map(([t, h]) => `<a class="btn" href="${esc(h)}" target="_blank" rel="noopener">${t}</a>`).join('')}</p>`)}
   ${P('risk', `${warnBox(s.warn)}${trading}${a ? riskCard() : ''}
     <h2>接下來大跌的機率</h2><div class="card">${probs(s.fc, '用這檔自己的歷史走勢估算，並扣掉它過去的暴漲或暴跌，換成大盤的長期漲幅，避免過度樂觀。突發消息估不到。')}</div>
@@ -138,8 +140,12 @@ export default async function (box, id, sub) {
   // ── 公司簡介：不會每天變的靜態檔，讀到了才換上去 ──
   let tags = null;
   async function drawCo() {
-    const [o, T, by] = await Promise.all([profile(code, usd), know('tags').catch(() => null), all().catch(() => ({}))]); if (gone) return; tags = T; drawKin(by); const el = $('#co', box), th = $('.links', el)?.outerHTML || ''; if (!o && el && s.who) { el.innerHTML = `<h2>這家公司在做什麼</h2>${s.desc ? `<p>${esc(s.desc)}</p>` : ''}${basic(s.who, s.industry, s.cap)}${th ? `<h2>屬於哪些族群</h2>${th}` : ''}`; return; } if (!o || !el) return; const like = (o.like || []).filter(x => by[x]); if (like.length) $('#cmp', box)?.remove(); // 下面有同行的表格和比較按鈕，不重複
-    el.innerHTML = `<h2>這家公司在做什麼</h2>${card(o, T)}${th ? `<h2>屬於哪些族群</h2>${th}` : ''}${kinTable(like, by, code)}`; const cy = $('#cy', box); if (cy && o.cyc === '循環') { cy.hidden = false; if (o.why) cy.textContent = `留意景氣循環：${o.why.replace(/。$/, '')}。這類股票獲利到頂時本益比反而最低，看起來便宜常是陷阱。`; }
+    const [o, T, by] = await Promise.all([profile(code, usd), know('tags').catch(() => null), all().catch(() => ({}))]); if (gone) return; tags = T; drawKin(by); const el = $('#co', box), th = $('.links', el)?.outerHTML || ''; if (!o && el && s.who) { el.innerHTML = `<h2>這家公司在做什麼</h2>${s.desc ? `<p>${esc(s.desc)}</p>` : ''}${basic(s.who, s.industry, s.cap)}${th ? `<h2>屬於哪些族群</h2>${th}` : ''}`; return; } if (!o || !el) return;
+    el.innerHTML = `<h2>這家公司在做什麼</h2>${brief(o, usd ? null : place(by[code], Object.values(by)))}${th ? `<h2>屬於哪些族群</h2>${th}` : ''}`; const cy = $('#cy', box); if (cy && o.cyc === '循環') { cy.hidden = false; if (o.why) cy.textContent = `留意景氣循環：${o.why.replace(/。$/, '')}。這類股票獲利到頂時本益比反而最低，看起來便宜常是陷阱。`; }
+  }
+  // 完整的公司介紹：打開分頁才讀
+  async function openCo() {
+    const [o, T, by] = await Promise.all([profile(code, usd), know('tags').catch(() => null), all().catch(() => ({}))]), { fillAbout } = await import('./company.js'); if (!gone) await fillAbout($('#ab', box), { code, usd, s, by, o, T, index: m.index?.close, today: s.asOf });
   }
   // 還沒買這一檔，但手上已經有做同一種生意的：先說清楚，買了等於同一個賭注加大
   async function drawKin(by) {
@@ -280,7 +286,7 @@ export default async function (box, id, sub) {
     });
     observer.observe(fold, { attributes: true, attributeFilter: ['open'] });
   }
-  const open = { k: () => { note(chipOK ? lag(s.instDate) : ''); openK(); needChip(); }, chip: () => { drawChip(); all().then(a => { row = a[code]; if (row && !gone) drawChip(); }, () => {}); needChip(); openShort(); }, fund: openFund, news: () => { off = stockNews($('#nw', box), { code, co: s.news, hl: s.hl || [] }); }, my: drawMy }; let off = null;
+  const open = { k: () => { note(chipOK ? lag(s.instDate) : ''); openK(); needChip(); }, chip: () => { drawChip(); all().then(a => { row = a[code]; if (row && !gone) drawChip(); }, () => {}); needChip(); openShort(); }, fund: openFund, co: () => openCo().catch(e => { if (!gone) $('#ab', box).innerHTML = `<p class="card">這次讀不到公司介紹：${esc(e.message)}。重新整理再試一次。</p>`; }), news: () => { off = stockNews($('#nw', box), { code, co: s.news, hl: s.hl || [] }); }, my: drawMy }; let off = null;
   drawTop(); const told = drawCo().catch(() => { /* 讀不到就留著原本的一句話 */ }); if (etf) drawEtf(); mini($('#mk', box), adjust(K.bars, K.factor), { h: 190, count: 80, label: `${s.name}近四個月的 K 線，點一下看大張`, lines: L ? [{ p: mine.memo(code).stop || L.stop, text: `${mine.memo(code).stop ? '停損' : '建議停損'} ${dp(mine.memo(code).stop || L.stop)}` }] : [] });
   // 當天從開盤到收盤的走勢；官方資料還沒到之前，登入的人看得到今天的（慢約 20 分鐘）
   const today = (day, when) => { if (!day || gone) return; const c = day.p.findLast(v => v != null); $('#dc', box).hidden = false; $('#dd', box).textContent = when ? `今天走勢（到 ${when}）` : `${md(day.d)} 當天走勢`; $('#dn', box).innerHTML = delta((c / day.pv - 1) * 100); dayline($('#dl', box), day, { h: 150, label: `${s.name}當天走勢` }); };
