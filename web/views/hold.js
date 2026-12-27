@@ -16,6 +16,19 @@ const LV = { critical: '立刻處理', serious: '要處理', warning: '留意' }
 export const stanceTag = s => `<span class="tag ${s.k}" title="${esc(s.why)}">${s.name}</span>`;
 const COLS = [['price', '現價', r => r.do.k === 'unknown' ? '缺報價' : px(r.price), null, 'a'], ['pnlPct', '報酬率', r => r.do.k === 'unknown' ? '—' : `<b class="num ${cls(r.pnl)}">${pc(r.pnlPct)}</b>`, null, 'b'], ['todo', '該做的', r => stanceTag(r.do), r => ({ out: 3, cut: 2, keep: 1, unknown: 0 })[r.do.k], 'c'], ['pnl', '損益', r => r.do.k === 'unknown' ? '—' : sign(r.pnl), null, 'c'], ['room', '離停損', r => r.do.k === 'unknown' ? '—' : r.stop ? (r.room > 0 ? `${n(r.room, 1)}%` : '已跌破') : '沒設', null, 'c'], ['chg', '漲跌', r => r.chg == null ? '—' : delta(r.chg), null, ''], ['shares', '股數', r => amt(n(r.shares)), null, 'pro m'], ['cost', '成本', r => amt(px(r.cost)), null, 'pro m'], ['value', '市值', r => amt(n(r.value)), null, 'm'], ['share', '占比', r => `${n(r.share, 1)}%`, null, '']];
 
+// 同一份 8-K 可能同時列出多個項次，健檢只放一個原文連結。
+export function secLinks(check, by = {}) {
+  if (check?.k !== 'sec' || !Array.isArray(check.links)) return '';
+  const links = new Map();
+  for (const { id, date, url } of check.links) {
+    if (!/^https:\/\/www\.sec\.gov\/Archives\/edgar\/data\/[1-9]\d{0,9}\/\d{18}\/\d{10}-\d{2}-\d{6}-index\.html$/.test(url)) continue;
+    const sec = by[id]?.sec;
+    const old = sec?.unavailable ? `<small>${sec.asOf ? '上次查到 ' + esc(sec.asOf) : '沿用上次資料'}</small>` : '';
+    links.set(url, `<a class="btn" style="flex-wrap:wrap;gap:0 8px;padding:4px 12px" href="${esc(url)}" target="_blank" rel="noopener" referrerpolicy="no-referrer"><span>${esc(id)} · ${esc(date)}</span><span>SEC 原文</span>${old}</a>`);
+  }
+  return links.size ? `<div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap">${[...links.values()].join('')}</div>` : '';
+}
+
 export default async function (box) {
   const [m, by, tt] = await Promise.all([load('market'), all(), load('themes')]), st = { sort: '', dir: -1, view: '', ...store.get('hv', {}) }; let dead = false, shown = 'group';
   box.innerHTML = `${subnav('hold', 'hold')}<div class="row between"><h1>我的持股</h1><div class="row" style="gap:8px"><button id="eye" type="button"></button><button class="main" id="add">記一筆</button><button id="many">一次貼上多檔</button></div></div><p class="mute" style="margin-top:6px">這裡只做紀錄，不會下單，也不會碰你的券商帳戶。</p><div id="out"><p class="loading">讀取資料中…</p></div>`;
@@ -57,6 +70,7 @@ export default async function (box) {
     <p class="row" style="gap:8px;margin-top:12px"><button type="button" id="jump">直接看每一檔（${R.length} 檔）</button></p>
     ${cap ? `<p class="mute" id="cg" style="margin-top:8px">${cap < total ? `<span class="serious">你的持股現在值 ${amt(n(total))} 元，比總資金 ${amt(n(cap))} 元還多。總資金是股票加現金，請更新。</span>` : `水位和占比用總資金 ${amt(n(cap))} 元計算。`}<button class="text">修改</button></p>` : ''}<form class="card row" id="cf" style="margin-top:12px" ${cap ? 'hidden' : ''}><label for="cv" style="flex:1 1 220px">你總共拿多少錢投資（元，含現金）<input id="cv" type="number" inputmode="numeric" min="1" step="1" value="${cap || ''}"></label><button class="main">存起來</button><small style="flex-basis:100%">先填這個數字，才算得出水位、每檔占多少，和健檢裡的 ${unknown.length || 5} 項。</small></form>
     <h2>${wrong.length ? `有 ${wrong.length} 件事要處理` : unknown.length ? cap ? `風控健檢：有 ${unknown.length} 項還不能判斷` : '風控健檢：先填總資金' : '風控健檢：都通過'}</h2>${other.length !== wrong.length ? '<small>急件已列在頁首。</small>' : ''}${other.slice(0, 4).map(warn).join('')}${other.length > 4 ? `<details class="more"><summary>再看另外 ${other.length - 4} 項</summary>${other.slice(4).map(warn).join('')}</details>` : ''}${!cap && unknown.length ? `<div class="alert"><b class="warning">還差一步</b><span><b>填了總資金，才知道有沒有買太多</b><br>只看股票的話，${esc(top1.name)}占 ${n(top1.share)}%${top1.etf ? '' : `，你的上限是總資金的 ${rules.one}%`}；現在是${esc(L.name)}，股票最多放總資金的 ${L.max}%。<small>在上面填好，${unknown.length} 項會自動算出來。</small></span></div>` : wrong.length ? '' : '<div class="alert"><b class="good">很好</b><span>目前沒有違反任何一條規則。繼續照計畫走，不用每天操作。</span></div>'}
+    ${secLinks(C.list.find(x => x.k === 'sec'), by)}
     <details class="pro"><summary>已通過的 ${fine.length} 項${unknown.length ? `、還算不出來的 ${unknown.length} 項` : ''}</summary><ul class="checks card">${[...fine, ...unknown].map(x => `<li>${x.ok ? '<span class="good" aria-label="通過">✓</span>' : '<span class="mute" aria-label="算不出來">?</span>'}<span>${esc(x.name)}<br><small>${veil(esc(x.why))}</small></span><span></span></li>`).join('')}</ul></details>
     <div class="head" id="each"><h2>每一檔的狀況</h2><span class="row" style="gap:8px;flex-wrap:nowrap" id="hvs"></span></div><div id="hl"></div>
     ${gone.length ? `<div class="head"><h2>可能漏記的股利</h2>${gone.length > 1 && !H.cuts.length ? `<button type="button" id="allin">全部記進來（${gone.length} 筆）</button>` : ''}</div><div class="card">${(L => `<ul class="als" style="padding:0">${L.slice(0, 3).join('')}</ul>${L.length > 3 ? `<details><summary>再看 ${L.length - 3} 筆</summary><ul class="als" style="padding:0">${L.slice(3).join('')}</ul></details>` : ''}`)(miss.map((x, i) => x.t === 'split' ? '' : `<li><span><b>${nm(x.id)}</b>　<b class="num" style="white-space:nowrap">${x.t === 'div' ? `${amt(n(x.p * x.q))} 元` : `配股 ${amt(n(x.q))} 股`}</b><br><small>${esc(x.d.replaceAll('-', '/'))} 除權息${x.t === 'div' ? `，每股約 ${+x.p.toFixed(3)} 元 × ${amt(n(x.q))} 股` : ''}</small></span><button data-ms="${i}">記進來</button><button data-mn="${i}">不用</button></li>`).filter(Boolean))}</div><small>用你的持有日期和除權息紀錄推算，金額請以入帳通知為準。</small>` : ''}
