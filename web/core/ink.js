@@ -38,7 +38,12 @@ export const ordered = (a, b) => a.x <= b.x ? [a, b] : [b, a];
 // 趨勢線延伸到畫面右緣的位置
 export const extend = (a, b, w) => b.x <= a.x ? b : { x: w, y: a.y + (b.y - a.y) * (w - a.x) / (b.x - a.x) };
 // 通道另一邊：第三點離第一條線的垂直距離，整條線平移過去
-export const shift = (a, b, e) => { const dy = e.y - (b.x === a.x ? a.y : a.y + (b.y - a.y) * (e.x - a.x) / (b.x - a.x)); return [{ x: a.x, y: a.y + dy }, { x: b.x, y: b.y + dy }]; };
+export const shift = (a, b, e) => {
+  // 日線切到週、月線，兩端點可能落在同一根。直線要沿橫向移到第三點，否則兩邊會疊在一起。
+  if (a.x === b.x) return [{ x: e.x, y: e.y }, { x: e.x, y: e.y + b.y - a.y }];
+  const dy = e.y - (a.y + (b.y - a.y) * (e.x - a.x) / (b.x - a.x));
+  return [{ x: a.x, y: a.y + dy }, { x: b.x, y: b.y + dy }];
+};
 // 按著 Shift：把第二點轉到最近的 15 度，距離不變
 export function turn(a, b, step = 15) { const r = Math.hypot(b.x - a.x, b.y - a.y), k = Math.round(Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI / step) * step * Math.PI / 180; return { x: a.x + r * Math.cos(k), y: a.y + r * Math.sin(k) }; }
 // 黃金分割：從終點往起點回檔的各個價位

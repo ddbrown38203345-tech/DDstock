@@ -218,6 +218,16 @@ svg text{fill:var(--mute);font-size:.75rem}svg.mk text{paint-order:stroke;stroke
 .kc-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;align-items:flex-start}.kc-foot small{padding-top:12px;font-size:.75rem;text-align:right}.kc-how{flex:1 1 240px}.kc-how dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;font-size:.875rem;padding-bottom:10px}.kc-how dt{font-weight:700;white-space:nowrap}.kc-how dd{color:var(--soft)}
 .kc.full{position:fixed;inset:0;z-index:60;background:var(--bg);padding:max(8px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(8px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}.kc.full .kc-head{display:flex}.kc.full .kc-wrap{flex:1}.kc.full .kc-plot{height:100%}.kc.full .kc-foot,.kc.full [data-do=full]{display:none}.kc-lock,.kc-lock body{overflow:hidden}
 
+.kc-sheet,.kc-rest{position:absolute;left:0;top:0;pointer-events:none;z-index:2;will-change:transform}
+/* 兩張圖同高。左邊保留原本的畫線區，右邊可切換另一個週期。 */
+.kc.paired .kc-wrap,.kc-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.kc-other{position:relative;min-width:0;height:620px;border-left:1px solid var(--edge);padding-left:12px}
+.kc.paired .kc-plot{min-width:0}.kc.paired.full .kc-wrap{grid-template-rows:minmax(0,1fr)}.kc.paired.full .kc-other{height:100%}
+.kc-pair{border-top:1px solid var(--line);padding:6px 0;font-size:.875rem}
+.kc-pair>div{display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px}.kc-pair small{font-size:inherit}
+.kc-pair time{font-weight:700;font-variant-numeric:tabular-nums}.kc-pair .seg button{min-height:44px}
+.kc-bar .kc-more button[data-do=pair][aria-pressed]{min-height:44px}
+
 /* ── 寬螢幕：選單移到上方 ── */
 @media(min-width:1000px){
   :root{--head:53px}#tabs svg{display:none}#menu{order:-1;margin-left:-8px}

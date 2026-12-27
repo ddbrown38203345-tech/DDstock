@@ -22,7 +22,11 @@ const level = (c, k) => c.chip[k] ? roll(padLeft(c.chip[k], c.days), c.end, 'las
 const flowPanel = (id, k, name, how) => ({ id, name, group: '籌碼', unit: 'flow', how, has: c => !!c.chip[k], calc: c => [signed(name, flow(c, k))] });
 
 // 指標總覽的一列：每一天偏多（1）、偏空（−1）或沒資料（null）
-const band = (name, v) => ({ name, type: 'band', v }), above = (a, b) => a.map((v, i) => v == null || b[i] == null ? null : v > b[i] ? 1 : -1);
+const band = (name, v) => ({ name, type: 'band', v });
+// 最長均線加總 60 筆。只排除與原數值同量級的浮點尾差，沿用相等時的顏色。
+// MACD 的柱狀體可能接近 0，要用原股價估計尾差，不能用柱高本身。
+const direction = (diff, scale) => diff > 64 * Number.EPSILON * Math.abs(scale) ? 1 : -1;
+const above = (a, b) => a.map((v, i) => v == null || b[i] == null ? null : direction(v - b[i], v));
 export const BIG_WEEKS = 8;
 export const PANELS = [
   { id: 'vol', name: '成交量', group: '量價', unit: 'vol', how: '量是推動股價的燃料。上漲有量比較可靠；下跌爆大量代表很多人搶著賣。灰線是 20 期平均量。', has: c => c.bars.some(b => b[5] > 0), calc: c => { const v = col(c.bars, 5); return [{ name: c.volName || '成交量', type: 'bar', v, tone: 'candle' }, line('20 期均量', sma(v, 20), '--c0', '均量')]; } },
@@ -50,7 +54,7 @@ export const PANELS = [
   { id: 'wr', name: '威廉指標', group: '技術', unit: 'num', range: [-100, 0], marks: [-80, -20], how: '收盤落在近 14 期高低區間的哪裡。−20 以上偏熱、−80 以下偏冷，反應比 KD 快、假訊號也多。', has: c => c.bars.length > 14, calc: c => [line('威廉 %R', williams(col(c.bars, 2), col(c.bars, 3), col(c.bars, 4)))] },
   { id: 'sum', name: '指標總覽', group: '技術', unit: 'band', how: '每一列是一個指標：漲色代表那天偏多，跌色代表偏空。多列同時變色，代表短線和中期方向一致。這幾列大多是從股價算出來的，常常一起變，不能當成五個人都同意；要不要買賣，還是看燈號和停損。', has: c => c.bars.length > 60, calc: c => {
     const close = col(c.bars, 4), x = kd(col(c.bars, 2), col(c.bars, 3), close), m = macd(close), f = c.chip.f && c.chip.t ? add(flow(c, 'f'), flow(c, 't')) : null;
-    return [band(maName(20, c.unit), above(close, sma(close, 20))), band(maName(60, c.unit), above(close, sma(close, 60))), band('MACD', m.hist.map(v => v == null ? null : v > 0 ? 1 : -1)), band('KD', above(x.k, x.d)), ...(f ? [band('法人 5 期', f.map((_, i) => { const w = f.slice(Math.max(0, i - 4), i + 1); return i < 4 || w.some(v => v == null) ? null : Math.sign(w.reduce((s, v) => s + v, 0)) || null; }))] : [])];
+    return [band(maName(20, c.unit), above(close, sma(close, 20))), band(maName(60, c.unit), above(close, sma(close, 60))), band('MACD', m.hist.map((v, i) => v == null ? null : direction(v, close[i]))), band('KD', above(x.k, x.d)), ...(f ? [band('法人 5 期', f.map((_, i) => { const w = f.slice(Math.max(0, i - 4), i + 1); return i < 4 || w.some(v => v == null) ? null : Math.sign(w.reduce((s, v) => s + v, 0)) || null; }))] : [])];
   } },
   { id: 'dd', name: '離一年高點跌幅', group: '風控', unit: 'pct', how: '從近一年最高收盤跌了多少。跌 20% 以上叫空頭；跌越深，回本需要的漲幅越大。', has: c => c.bars.length > 5, calc: c => [line('離高點 %', drawdown(col(c.bars, 4), c.unit === 'D' ? 240 : c.unit === 'W' ? 52 : 12), '--crit')] },
   { id: 'rs', name: '比大盤強弱', group: '風控', unit: 'num', how: '股價除以加權指數，畫面起點設為 100。線往上代表贏大盤。大盤跌、它卻走平或往上的，通常是下一波領頭的股票。', has: c => !!c.ref, calc: c => { const v = c.bars.map((b, i) => c.ref[i] ? b[4] / c.ref[i] : null), f = v.find(x => x != null); return [line('相對強弱', v.map(x => x == null || !f ? null : x / f * 100))]; } },
