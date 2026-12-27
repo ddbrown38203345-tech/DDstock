@@ -68,6 +68,17 @@ async function finger() {
   await p.click('[data-tool=p]'); await p.touchscreen.tap(q.x + 200, q.y + 150); await p.waitForTimeout(80); await p.touchscreen.tap(q.x + 200, q.y + 210); await p.waitForTimeout(150); const a = await last(), y = await p.evaluate(() => scrollY); await t('touchStart', 200, 210); for (const v of [215, 225, 240, 250]) await t('touchMove', 202, v); await t('touchEnd'); await p.waitForTimeout(200); assert.ok((await last()).b.p < a.b.p, '手指拖得動停損'); assert.equal(await p.evaluate(() => scrollY), y, '拖的時候頁面不能跟著捲');
   await p.click('[data-ink=plan]'); await p.waitForSelector('dialog #ps'); const b = await last(); assert.ok(Math.abs(+await p.inputValue('#ps') / b.b.p - 1) < 0.2 && +await p.inputValue('#pgo') > +await p.inputValue('#ps'), '停損和目標帶進計畫'); assert.deepEqual(err, []); await c.close(); return '手指拖曳、帶進計畫';
 }
+// 同一檔開兩個分頁：舊頁手上是舊的整張圖，存回去會蓋掉新頁剛畫的線
+async function twoTabs() {
+  const c = await open(layout('1280'), { h: 900 }), a = await c.newPage(), b = await c.newPage(), err = watch(a), err2 = watch(b), ids = async p => (await get(p, 'ink.2330')).map(s => s.id);
+  const ready = async p => { await p.waitForSelector('.kc-plot canvas'); await p.locator('.kc-plot').evaluate(e => e.scrollIntoView({ block: 'center' })); await p.waitForTimeout(300); };
+  const line = async (p, y) => { await p.bringToFront(); await p.click('[data-tool=h]'); const q = await p.locator('.kc-plot').boundingBox(); await p.mouse.click(q.x + 200, q.y + y); await p.waitForTimeout(150); };
+  for (const p of [a, b]) { p.setDefaultTimeout(8000); await visit(p, 's-2330/k'); await ready(p); }
+  await line(a, 90); const one = await ids(a); assert.equal(one.length, 1);
+  await line(b, 150); assert.deepEqual(await ids(b), one, '舊頁不能蓋掉新頁畫的線'); assert.match(await b.locator('.kc-tip').innerText(), /請重新整理/);
+  await b.reload(); await ready(b); await line(b, 150); const two = await ids(b); assert.deepEqual([two.length, two[0]], [2, one[0]], '重新整理後兩條都在');
+  assert.deepEqual([...err, ...err2], []); await c.close(); return '兩個分頁輪流畫';
+}
 async function dialogs() {
   const c = await open(layout('390'), { h: 844 }), p = await c.newPage(), err = watch(p); p.setDefaultTimeout(8000); await p.route('**/data/k/2330.json', async r => { await new Promise(f => setTimeout(f, 700)); await r.continue(); }); await visit(p, 'hold'); await p.waitForSelector('#many');
   const n0 = (await get(p, 'tx')).length; await p.click('#add'); await p.waitForSelector('dialog #ti'); await p.fill('#ti', '2330'); await p.fill('#tq', '1000'); await p.fill('#tp', '2290'); const save = p.locator('dialog button.main').last(); await save.click(); await save.click({ force: true }).catch(() => {}); await p.waitForTimeout(1600); for (let i = 0; i < 3 && (await get(p, 'tx')).length === n0; i++) { await save.click(); await p.waitForTimeout(900); }
@@ -79,4 +90,4 @@ async function typing() {
   const c = await open(layout('390'), { h: 844 }), p = await c.newPage(), err = watch(p); p.setDefaultTimeout(8000); await visit(p, 'news'); await p.click('[data-t=co]'); await p.click('#nq'); const cd = await c.newCDPSession(p);
   for (const text of ['ㄊ', 'ㄊㄞ', '台']) await cd.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length }); await cd.send('Input.insertText', { text: '台' }); await p.waitForTimeout(200); assert.equal(await p.inputValue('#nq'), '台', '注音組字不能亂掉'); assert.deepEqual(err, []); await c.close(); return '注音輸入';
 }
-try { const r = await Promise.allSettled([drawing('1280'), drawing('390'), finger(), dialogs(), typing()]); for (const x of r) console.log(x.status === 'fulfilled' ? `✓ ${x.value}` : `✗ ${x.reason?.message?.split('\n').slice(0, 6).join('\n  ')}`); if (r.some(x => x.status === 'rejected')) process.exitCode = 1; } finally { await stop(); }
+try { const r = await Promise.allSettled([drawing('1280'), drawing('390'), finger(), twoTabs(), dialogs(), typing()]); for (const x of r) console.log(x.status === 'fulfilled' ? `✓ ${x.value}` : `✗ ${x.reason?.message?.split('\n').slice(0, 6).join('\n  ')}`); if (r.some(x => x.status === 'rejected')) process.exitCode = 1; } finally { await stop(); }
