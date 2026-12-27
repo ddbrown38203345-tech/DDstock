@@ -1,7 +1,9 @@
 // G33 以獨立的暫存目錄重現。這個測試不啟動工作流程，也不碰開發中的資料。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { weekdaysBack } from '../lib/demo.mjs';
@@ -78,6 +80,99 @@ test('兩次更新不能共用同一個暫存目錄，中斷後可以從完整�
   assert.throws(() => stage(dir, emit => { emit('market', 4); throw new Error('模擬中斷'); }), /模擬中斷/);
   assert.ok(existsSync(dir)); assert.equal(get(), 1);
   stage(dir, emit => emit('market', 5)); assert.equal(get(), 5);
+});
+
+const offline = out => spawnSync(process.execPath, [
+  '--import=data:text/javascript,' + encodeURIComponent('globalThis.fetch = async () => process.exit(73);'),
+  fileURLToPath(new URL('../scripts/build-data.mjs', import.meta.url)), '--no-fetch',
+], { cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH, OUT_DIR: out, CACHE_DIR: join(root, 'empty') } });
+
+test('舊版剛改名就中斷，下一次即使快取全失也要先放回去，重算失敗不留鎖', () => {
+  const out = join(root, 'early');
+  stage(out, emit => { emit('market', 1); emit('s/example', 2); });
+  renameSync(out, out + '.old');
+  const run = offline(out);
+  assert.equal(run.status, 1); assert.match(run.stderr, /大盤歷史資料不足/);
+  assert.ok(existsSync(join(out, 'market.json')));
+  assert.equal(readFileSync(join(out, 's/example.json'), 'utf8'), '2');
+  assert.ok(!existsSync(out + '.lock'));
+});
+
+test('中斷後只產生維護報告，不能把它當成完成版而刪除舊行情', () => {
+  const out = join(root, 'summary');
+  stage(out, emit => { emit('market', 1); emit('s/example', 2); });
+  renameSync(out, out + '.old'); mkdirSync(out);
+  writeFileSync(join(out, 'upkeep.json'), '{}');
+  assert.throws(() => stage(out, emit => { emit('market', 3); throw Error('中斷'); }), /中斷/);
+  assert.ok(existsSync(join(out, 'market.json')));
+  assert.equal(readFileSync(join(out, 's/example.json'), 'utf8'), '2');
+  assert.ok(!existsSync(join(out, 'upkeep.json')));
+  stage(out, emit => emit('market', 4));
+  assert.equal(readFileSync(join(out, 'market.json'), 'utf8'), '4');
+});
+
+test('維護只寫到 upkeep.tmp 就被中斷，下一輪重算失敗仍能看見上一版行情', () => {
+  const out = join(root, 'half-report');
+  stage(out, emit => emit('market', 1));
+  renameSync(out, out + '.old'); mkdirSync(out); writeFileSync(join(out, 'upkeep.tmp'), '{');
+  assert.throws(() => stage(out, () => { throw Error('中斷'); }), /中斷/);
+  assert.equal(readFileSync(join(out, 'market.json'), 'utf8'), '1');
+});
+
+test('兩人同時看見前一次的過期鎖，後接手者不能把正在寫入的新鎖移除', t => {
+  const out = join(root, 'race'), lock = out + '.lock';
+  stage(out, emit => emit('market', 1));
+  const dead = spawnSync(process.execPath, ['-e', '']).pid, kill = process.kill;
+  writeFileSync(lock, String(dead));
+  // A 讀完舊鎖、查程序生死的時候，B 已接手，且寫好第一份資料。
+  t.mock.method(process, 'kill', (pid, signal) => {
+    if (pid === dead && !existsSync(out + '.new')) {
+      writeFileSync(lock + '.b', String(process.pid)); renameSync(lock + '.b', lock);
+      mkdirSync(out + '.new'); writeFileSync(join(out + '.new', 'market.json'), '2');
+    }
+    return kill(pid, signal);
+  });
+  assert.throws(() => stage(out, emit => emit('market', 3)), /更新中/);
+  assert.equal(readFileSync(lock, 'utf8'), String(process.pid));
+  assert.equal(readFileSync(join(out + '.new', 'market.json'), 'utf8'), '2');
+  assert.equal(readFileSync(join(out, 'market.json'), 'utf8'), '1');
+});
+
+test('接手過期鎖時再次中斷，下一次仍能重建，不讓另一個接手者同時動手', () => {
+  const out = join(root, 'interrupted-rescue'), lock = out + '.lock', guard = lock + '.take';
+  const dead = spawnSync(process.execPath, ['-e', '']).pid;
+  writeFileSync(lock, String(dead)); writeFileSync(guard, String(process.pid));
+  assert.throws(() => stage(out, emit => emit('market', 1)), /更新中/);
+  assert.equal(readFileSync(lock, 'utf8'), String(dead));
+  writeFileSync(guard, String(dead));
+  stage(out, emit => emit('market', 2));
+  assert.equal(readFileSync(join(out, 'market.json'), 'utf8'), '2');
+  for (const file of [lock, guard, guard + '.take']) assert.ok(!existsSync(file));
+});
+
+test('另一輪更新不能邊抓資料邊搶走上輪的鎖或碰到上輪的暫存目錄', () => {
+  const out = join(root, 'active');
+  stage(out, emit => {
+    emit('market', 1);
+    const run = offline(out);
+    assert.equal(run.status, 1); assert.match(run.stderr, /資料正在更新中/);
+    assert.doesNotMatch(run.stdout, /大盤與國際指數/);
+    assert.ok(existsSync(out + '.lock')); assert.ok(existsSync(join(out + '.new', 'market.json')));
+  });
+  assert.equal(readFileSync(join(out, 'market.json'), 'utf8'), '1');
+});
+
+test('只復原能確認的舊行情，不刪來路不明的檔案，也不猜無效的程序編號', () => {
+  const out = join(root, 'manual');
+  stage(out, emit => emit('market', 1)); renameSync(out, out + '.old');
+  mkdirSync(out); writeFileSync(join(out, 'unrelated.txt'), 'preserved');
+  assert.throws(() => stage(out, emit => emit('market', 2)), /核對新舊目錄/);
+  assert.equal(readFileSync(join(out + '.old', 'market.json'), 'utf8'), '1');
+  assert.equal(readFileSync(join(out, 'unrelated.txt'), 'utf8'), 'preserved');
+  assert.ok(!existsSync(out + '.lock'));
+  writeFileSync(out + '.lock', '');
+  assert.throws(() => stage(out, emit => emit('market', 2)), /核對寫入程序/);
+  assert.ok(existsSync(join(out + '.old', 'market.json')));
 });
 
 test('同名快取同時寫，不能捨棄另一個正在寫的檔案', async () => {

@@ -3,7 +3,8 @@
 //           --news 只更新新聞和公司公告，其他沿用快取（很快，盤中用）
 //           --fill 只補歷史、不計算（npm run fill）；--fill=3 連續補 3 小時，免費次數用完就等下一輪
 // 環境變數：FIRST_FILE 想優先補的股票（自己的自選和持股，由 notify.mjs --pull 寫好）；YAHOO_MIN 個股歷史最多抓幾分鐘；FINMIND_BUDGET 每小時最多用幾次 FinMind；FINMIND_TOKEN 免費金鑰
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import * as P from '../lib/providers.mjs';
@@ -207,38 +208,71 @@ export function indexTape(raw, idx) {
   return { twii, cal, last, nextOpen };
 }
 
-export function stage(OUT, build) {
-  // 同一目錄只准一個寫入者。GitHub 另有 data 佇列，這裡也保護手動執行的兩次更新。
-  const TMP = OUT + '.new', OLD = OUT + '.old', lock = OUT + '.lock', made = new Set();
-  const acquire = () => writeFileSync(lock, String(process.pid), { flag: 'wx' });
-  mkdirSync(dirname(OUT), { recursive: true });
-  try { acquire(); } catch (err) {
-    if (err.code !== 'EEXIST') throw err;
-    const pid = Number(readFileSync(lock, 'utf8'));
+// 先復原再抓資料。重算會用到的快取不一定還在，不能等計算成功才救回上一版。
+function reserve(OUT) {
+  const OLD = OUT + '.old', lock = OUT + '.lock', release = () => rmSync(lock, { force: true });
+  // 完整寫好程序編號再取得唯一的鎖，避免建立空檔後中斷，留下無法辨識的鎖。
+  const tmp = lock + '.' + randomUUID();
+  function acquire(file) {
+    try { linkSync(tmp, file); return; }
+    catch (err) { if (err.code !== 'EEXIST') throw err; }
+    const owner = readFileSync(file, 'utf8'), pid = Number(owner);
     if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('資料正在更新中，請核對寫入程序');
     try { process.kill(pid, 0); throw new Error('資料正在更新中'); }
     catch (e) { if (e.code !== 'ESRCH') throw e; }
-    rmSync(lock); acquire();
+    // 兩個程序可能都看過同一把舊鎖。一次只讓一方接手，再確認原主未變。
+    // 若連接手時也被中止，下一次用相同方式處理留下的接手鎖。
+    const guard = file + '.take';
+    acquire(guard);
+    try {
+      if (!existsSync(file) || readFileSync(file, 'utf8') !== owner) throw new Error('資料正在更新中');
+      rmSync(file); linkSync(tmp, file);
+    } finally { rmSync(guard, { force: true }); }
   }
+  mkdirSync(dirname(OUT), { recursive: true });
+  try { writeFileSync(tmp, String(process.pid), { flag: 'wx' }); acquire(lock); }
+  finally { rmSync(tmp, { force: true }); }
   try {
-    // 上次剛把舊版移走就被中止時，先還原，不能先把唯一的完成版刪掉。
+    if (existsSync(join(OLD, 'market.json')) && existsSync(OUT) && !existsSync(join(OUT, 'market.json'))) {
+      // 中斷後單跑維護可能只留下報告。只有能重新產生的檔案才移除，遇到其他內容兩邊都保留。
+      const names = readdirSync(OUT);
+      if (names.some(n => n !== 'upkeep.json' && n !== 'upkeep.tmp')) throw new Error('行情目錄不完整，請先核對新舊目錄');
+      for (const name of names) rmSync(join(OUT, name));
+      rmdirSync(OUT);
+    }
     if (!existsSync(OUT) && existsSync(OLD)) renameSync(OLD, OUT);
-    for (const d of [TMP, OLD]) rmSync(d, { recursive: true, force: true });
-    let bytes = 0, files = 0;
-    const emit = (name, data) => { const f = join(TMP, name + '.json'), d = dirname(f), t = JSON.stringify(data); if (!made.has(d)) { mkdirSync(d, { recursive: true }); made.add(d); } writeFileSync(f, t); bytes += Buffer.byteLength(t); files++; };
-    const out = build(emit, TMP);
-    if (existsSync(OUT)) renameSync(OUT, OLD);
-    try { renameSync(TMP, OUT); }
-    catch (e) { if (existsSync(OLD)) renameSync(OLD, OUT); throw e; }
-    rmSync(OLD, { recursive: true, force: true });
-    return { out, files, bytes };
-  } finally { rmSync(lock, { force: true }); }
+    return release;
+  } catch (e) { release(); throw e; }
+}
+
+export function stage(OUT, build) {
+  const release = reserve(OUT);
+  try { return commitOutput(OUT, build); } finally { release(); }
+}
+
+function commitOutput(OUT, build) {
+  const TMP = OUT + '.new', OLD = OUT + '.old', made = new Set();
+  for (const d of [TMP, OLD]) rmSync(d, { recursive: true, force: true });
+  let bytes = 0, files = 0;
+  const emit = (name, data) => { const f = join(TMP, name + '.json'), d = dirname(f), t = JSON.stringify(data); if (!made.has(d)) { mkdirSync(d, { recursive: true }); made.add(d); } writeFileSync(f, t); bytes += Buffer.byteLength(t); files++; };
+  const out = build(emit, TMP);
+  if (existsSync(OUT)) renameSync(OUT, OLD);
+  try { renameSync(TMP, OUT); }
+  catch (e) { if (existsSync(OLD)) renameSync(OLD, OUT); throw e; }
+  rmSync(OLD, { recursive: true, force: true });
+  return { out, files, bytes };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const raw = has('--demo') ? (await import('../lib/demo.mjs')).demo() : await real();
-  if (!raw || has('--fetch-only')) { log('只更新快取，不計算'); process.exit(0); }
-  log('計算指標、機率與回測'); const { out, files, bytes } = stage(OUT, emit => compose(raw, emit));
-  log(`完成：${files} 個檔案，${(bytes / 1e6).toFixed(1)} MB，資料日期 ${out.market.asOf}`);
-  if (failures.length) { log(`有 ${failures.length} 項沒有取得最新資料：`); for (const f of failures.slice(0, 20)) console.log('  -', f.name, f.error, f.stale ? `（沿用 ${f.stale}）` : ''); }
+  const cacheOnly = has('--fetch-only') || !!FILL && !has('--demo');
+  const release = cacheOnly ? null : reserve(OUT);
+  try {
+    const raw = has('--demo') ? (await import('../lib/demo.mjs')).demo() : await real();
+    if (!raw || cacheOnly) log('只更新快取，不計算');
+    else {
+      log('計算指標、機率與回測'); const { out, files, bytes } = commitOutput(OUT, emit => compose(raw, emit));
+      log(`完成：${files} 個檔案，${(bytes / 1e6).toFixed(1)} MB，資料日期 ${out.market.asOf}`);
+      if (failures.length) { log(`有 ${failures.length} 項沒有取得最新資料：`); for (const f of failures.slice(0, 20)) console.log('  -', f.name, f.error, f.stale ? `（沿用 ${f.stale}）` : ''); }
+    }
+  } finally { release?.(); }
 }
