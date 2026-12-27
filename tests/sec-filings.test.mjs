@@ -246,3 +246,37 @@ test('美股總覽先列要核對的申報，不由較新的會計師異動蓋�
   assert.doesNotMatch(card(sec, []), /有 1 檔待核對/);
   assert.doesNotMatch(card(outcome(row('8-K', '4.01')), ['FAKE']), /待核對/);
 });
+
+test('昨天仍在一年內的申報今天消失或換了項次，不能報沒有，恢復、滿一年後再依新清單', async () => {
+  const filing = row('8-K', '4.02', '2026-01-04', 2), simple = row('10-Q'), newest = row('10-Q', '', '2026-12-28', 3);
+  for (const missing of [[simple], [newest, simple], [row('8-K', '9.01', '2026-01-04', 2), simple]]) {
+    const c = make();
+    const read = async (today, rows) => (await c.run({ today, json: async url => url.endsWith('company_tickers.json') ? tickers : report(...rows) })).FAKE;
+    const first = await read(day, [filing, simple]);
+    const partial = await read('2026-12-28', missing);
+    assert.equal(partial.unavailable, true); assert.equal(partial.asOf, day);
+    assert.deepEqual(partial.rows, first.rows);
+    assert.match(portfolio(partial).why, /這次查不到/); assert.doesNotMatch(portfolio(partial).why, /沒有這幾種申報/);
+    assert.deepEqual((await c.run({ today: '2026-12-28', offline: true })).FAKE, partial);
+    const back = await read('2026-12-29', [newest, simple, filing]);
+    assert.equal(back.unavailable, undefined); assert.equal(back.asOf, '2026-12-29');
+    const edge = await read('2027-01-04', [newest, simple]);
+    assert.equal(edge.unavailable, true); assert.equal(edge.rows.length, 1);
+    const past = await read('2027-01-05', [newest, simple]);
+    assert.equal(past.unavailable, undefined); assert.equal(past.rows.length, 0);
+  }
+});
+
+test('8-K 第 3.01 項也可能只是換交易所，不能從項次推斷收到警告或已下市', () => {
+  const n = outcome(row('8-K', '3.01'));
+  for (const s of [filingText(n.rows[0]), portfolio(n).why]) {
+    assert.match(s, /轉換交易所|更換交易所/);
+    assert.match(s, /上市資格|下市/);
+    assert.doesNotMatch(s, /收到.*通知|已經下市|即將下市|一定下市/);
+  }
+});
+
+test('8-K 第 4.02 項可能只限單一期間，也可能已更正，不指稱歷年報表全部失效', () => {
+  const s = filingText(outcome(row('8-K', '4.02')).rows[0]);
+  assert.match(s, /部分|特定/); assert.match(s, /期間/); assert.match(s, /更正/);
+});

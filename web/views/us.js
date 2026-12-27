@@ -17,7 +17,7 @@ export function special(u, demo, mineIds) {
   if (demo) {
     const examples = Object.values(u.examples || {}).filter(s => s.demo && s.rows?.length);
     if (!examples.length) return '';
-    return `<details class="fold" id="usExamples"><summary>美股重要申報怎麼看（示意）</summary>
+    return `<details class="fold" id="usExamples"><summary>美股重要申報示例</summary>
       <div class="card"><p>以下五家都是虛構公司，只示範申報的意思。</p>
       ${examples.map(s => `<p style="margin-top:8px"><b>${esc(s.name)}</b>　${esc(filingText(s.rows[0]))}<br><small>${esc(s.rows[0].date)} · ${esc(s.rows[0].form)} ${esc(s.rows[0].item)}</small></p>`).join('')}</div></details>`;
   }
@@ -28,7 +28,7 @@ export function special(u, demo, mineIds) {
     return { r, first: event || r.sec.rows[0], own: !!event && mineIds.has(r.id) };
   }).sort((a, b) => +b.own - +a.own || b.first.date.localeCompare(a.first.date));
   const count = matches.filter(m => m.own).length;
-  return `<details class="fold"><summary>美股重要申報（近一年）${count ? ' · 自選或持有的有 ' + count + ' 檔待核對' : ''}</summary><div class="card">
+  return `<details class="fold"><summary>美股重要申報（近一年）${count ? ' · 自選與持股中有 ' + count + ' 檔待核對' : ''}</summary><div class="card">
     <p>本次查到 ${seen.length} 檔，${mapped.length - seen.length} 檔這次查不到。沒有對應到美國證管會公司編號的股票不列入。</p>
     ${matches.map(({ r, first }) => {
       const url = filingLink(r.sec, first), d = esc(first.date);
