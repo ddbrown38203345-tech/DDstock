@@ -32,7 +32,12 @@ export const stockField = (id, label, v = '', more = '') => `<div class="sf"><la
 export const stockOf = input => input.stock?.() ?? null;
 // onPick(r)：選定或打對了；onPick(null)：內容改成認不得的；onTake(r)：在清單上點了某一檔，或打對了按 Enter
 export async function bindStock(input, { kinds = ['tw', 'us'], onPick = null, onTake = null } = {}) {
-  const f = await finderOf(), ul = document.getElementById(input.id + '-l'), show = id => { const r = f.by[id]; return r ? `${r.name} ${r.id}` : ''; }; let cur = null, on = -1;
+  const f = await finderOf();
+  // 等待清單時使用者可能已經切頁。只綁目前這個欄位旁的清單，避免同名欄位被重複綁定。
+  if (!input?.isConnected) return null;
+  const ul = input.closest('.sf')?.querySelector('ul');
+  if (!ul || ul.id !== input.id + '-l') return null;
+  const show = id => { const r = f.by[id]; return r ? `${r.name} ${r.id}` : ''; }; let cur = null, on = -1;
   const ok = x => x && kinds.includes(x.kind) ? f.by[x.id] : null, set = r => { const was = cur?.id; cur = r; if (was !== r?.id) onPick?.(r); }, close = () => { ul.hidden = true; on = -1; input.setAttribute('aria-expanded', 'false'); };
   // 帶入的初始值可能只有代號，換成看得懂的「名稱 代號」
   const start = ok(f.pick(input.value)); if (start) { cur = start; input.value = show(start.id); }

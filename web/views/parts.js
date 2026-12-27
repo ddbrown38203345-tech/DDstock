@@ -26,6 +26,16 @@ export function probs(fc, note = '') {
 export const sigCard = g => `<article><h3><span class="dot" style="background:var(--${g.on ? (g.side === 'risk' ? 'crit' : 'good') : 'axis'})"></span>${esc(g.name)}${g.val ? `<span class="tag">${esc(g.val)}</span>` : ''}${g.on && g.since > 1 ? `<span class="tag">已 ${g.since} 天</span>` : ''}</h3><p>${esc(g.why)}</p>${g.st?.ok ? `<small>歷史上出現後 20 天內，${g.side === 'risk' ? '最深跌超過 5%' : '上漲且中途沒跌超過 5%'} 的機率 ${(g.st.p * 100).toFixed(0)}%，平常 ${(g.st.base * 100).toFixed(0)}%：${esc(g.st.grade)}（${g.st.ep} 段）</small>` : '<small>歷史樣本太少，無法檢驗</small>'}</article>`;
 export const ALERT = { critical: '避開', serious: '注意', warning: '提醒', info: '知道一下' };
 export const warnBox = (list, names = ALERT) => list.map(([k, t, d]) => `<div class="alert ${k}"><b class="${k}">${names[k]}</b><span><b>${esc(t)}</b>　${esc(d)}</span></div>`).join('');
+// 直接用健檢回傳的每檔原因，按整列即能查看計畫或交易限制。多檔時保留第一屏的燈號。
+export function priority(list, full = false) {
+  const urgent = list.filter(x => x.ok === false && x.lv === 'critical' && x.items?.length);
+  const rows = urgent.flatMap(x => x.items.map(item => {
+    const hit = x.k === 'hit';
+    return `<a href="${go(item.id)}/${hit ? 'my' : 'risk'}"><span><b>${esc(item.name)}</b>　${esc(item.reason)}</span><u>${hit ? '看計畫' : '看限制'} ›</u></a>`;
+  }));
+  if (!rows.length) return '';
+  return `<aside class="priority" aria-label="持股急件"><div class="row between"><b>立刻處理</b>${full ? '' : '<a href="#hold">持股健檢</a>'}</div>${rows.slice(0, 2).join('')}${rows.length > 2 ? `<details><summary>還有 ${rows.length - 2} 則急件</summary>${rows.slice(2).join('')}</details>` : ''}${full ? urgent.map(x => `<small>${esc(x.todo)}</small>`).join('') : ''}</aside>`;
+}
 export const checks = r => `<ul class="checks">${r.map(([ok, t]) => `<li><span class="${ok ? 'good' : 'serious'}" aria-hidden="true">${ok ? '✓' : '✕'}</span><span>${esc(t)}</span><span></span></li>`).join('')}</ul>`;
 export const rowsTable = rows => `<table class="rows"><tbody>${rows.map(([k, v]) => `<tr><td>${tm(k)}</td><td class="num">${v}</td></tr>`).join('')}</tbody></table>`;
 export { act };
