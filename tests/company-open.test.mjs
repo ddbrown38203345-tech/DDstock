@@ -351,3 +351,17 @@ test('新下載的比率表只收有年度和季別的列，不拿同表的其�
   assert.equal(mergeFin([], eps, { gm: 18.87, market: '上市' })[0][2], null);
   assert.equal(mergeFin([], eps, { gm: 18.87, market: '上市', period: '2026-Q1' })[0][2], 188700);
 });
+
+test('損益表的基本每股盈餘與稅後淨利各照公告，正負不同或每股為零才加說明', () => {
+  const show = (netIncome, eps, epsQ = 3) => text(companyNotes({ fund: { epsYear: 115, epsQ, netIncome, eps } }));
+  for (const pair of [[-5927399000, 5.05], [150749000, -0.44]]) {
+    const line = show(...pair);
+    assert.match(line, /正負不同/);
+    assert.match(line, /歸屬母公司業主/);
+    assert.ok(line.includes(pair[1].toFixed(2) + ' 元'));
+  }
+  assert.match(show(-440000, 0), /每股盈餘為 0.00 元，稅後淨利仍有金額/);
+  for (const pair of [[0, 0], [10000, null], [-440000, -0.1], [1000000, 2], [null, 0], [-440000, 1, null]]) {
+    assert.doesNotMatch(show(...pair), /正負不同|稅後淨利仍有金額/);
+  }
+});

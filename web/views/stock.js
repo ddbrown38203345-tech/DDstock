@@ -214,8 +214,14 @@ export default async function (box, id, sub) {
     const e = $('#sh', box), fold = $('#short-history', box);
     if (!e) return;
     const draw = () => drawShort(e, { id: code, asOf: s.asOf, bars: K.bars, sp: K.sp, cap: s.cap }, () => !gone);
-    if (!fold || fold.open) draw();
-    else fold.ontoggle = () => { if (!gone && fold.open) { fold.ontoggle = null; draw(); } };
+    if (!fold || fold.open) { draw(); return; }
+    // 原生 toggle 可能等到下一次畫面更新才送出。第一次展開就先顯示設定提示或讀取狀態。
+    const observer = new MutationObserver(() => {
+      if (!gone && !fold.open) return;
+      observer.disconnect();
+      if (!gone) draw();
+    });
+    observer.observe(fold, { attributes: true, attributeFilter: ['open'] });
   }
   const open = { k: () => { note(chipOK ? lag(s.instDate) : ''); openK(); needChip(); }, chip: () => { drawChip(); needChip(); openShort(); }, fund: openFund, news: () => { off = stockNews($('#nw', box), { code, co: s.news, hl: s.hl || [] }); }, my: drawMy }; let off = null;
   drawTop(); const told = drawCo().catch(() => { /* 讀不到就留著原本的一句話 */ }); if (etf) drawEtf(); mini($('#mk', box), adjust(K.bars, K.factor), { h: 190, count: 80, label: `${s.name}近四個月的 K 線，點一下看大張`, lines: L ? [{ p: mine.memo(code).stop || L.stop, text: `${mine.memo(code).stop ? '停損' : '建議停損'} ${dp(mine.memo(code).stop || L.stop)}` }] : [] });

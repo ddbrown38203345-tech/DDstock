@@ -34,9 +34,10 @@ function brokers({ asOf, rank, buy, sell }) {
 function restrictions({ asOf, items }, halt) {
   const list = [...items].sort((a, b) => b.start.localeCompare(a.start)).map(x => {
     const end = halt ? x.end : x.resume;
-    return `<li>${halt ? '停券起日（最後回補日）' : '降成日'} ${esc(x.start)}，${halt ? '停券迄日' : '恢復日'} ${end ? esc(end) : '原表未填'}${x.why ? '。' + esc(x.why) : ''}</li>`;
+    const past = halt && x.start < asOf ? '。表列最後回補日早於資料日，請向券商確認。' : '';
+    return `<li>${halt ? '停券起日（最後回補日）' : '降成日'} ${esc(x.start)}，${halt ? '停券迄日' : '恢復日'} ${end ? esc(end) : '原表未填'}${x.why ? '。' + esc(x.why) : ''}${past}</li>`;
   });
-  return `<p><b>${halt ? '暫停融券賣出預告' : '融資融券降成紀錄'}</b>（${esc(asOf)} 公告表）</p><ul>${list.join('')}</ul>`;
+  return `<p><b>${halt ? '暫停融券賣出' : '融資融券降成紀錄'}</b>（${esc(asOf)} 公告表）</p><ul>${list.join('')}</ul>`;
 }
 
 export function chipsNotes(s) {

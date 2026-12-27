@@ -61,11 +61,16 @@ export function companyNotes(s) {
     if (number(r.cum)) rows.push(['年初至當月營收', revenueAmount(r.cum) + note(growth(r.cum, r.priorCum, f.revCumYoY, '累計年增'))]);
   }
   const period = y && /^[1-4]$/.test(String(q)) ? `${y}-Q${q}` : null;
+  let caution = '';
   if (period) {
     const end = `${y} 年前 ${q} 季`;
     if (!financial && number(f.opIncome)) rows.push([end + '營業利益', money(f.opIncome)]);
     if (number(f.netIncome)) rows.push([end + '稅後淨利', money(f.netIncome)]);
     if (number(f.eps)) rows.push([end + '每股盈餘', `${n(f.eps, 2)} 元`]);
+    if (number(f.eps) && number(f.netIncome)) {
+      if (f.eps * f.netIncome < 0) caution = '稅後淨利與每股盈餘的正負不同。請核對財報中歸屬母公司業主的損益和每股盈餘附註。';
+      else if (f.eps === 0 && f.netIncome !== 0) caution = '公告每股盈餘為 0.00 元，稅後淨利仍有金額。';
+    }
   }
   const debt = [], when = quarter(b.period);
   if (!financial && ratio(f.debt)) debt.push(['負債比', `${n(f.debt, 2)}%`]);
@@ -74,6 +79,7 @@ export function companyNotes(s) {
   const details = [['流動資產', b.currentAssets], ['流動負債', b.currentLiabilities], ['資產總計', b.assets], ['負債總計', b.liabilities]].filter(([, v]) => ratio(v));
   const sums = when && details.length ? details.map(([k, v]) => k + ' ' + money(v)).join('、') + '。' : '';
   return `<h2>${rows.length ? '營收與獲利' : '償債能力'}</h2><section class="card">${rows.length ? rowsTable(rows) : ''}
+    ${caution ? '<small>' + caution + '</small>' : ''}
     ${peerNotes(s, number(f.rev) ? ym : null, number(f.netIncome) ? period : null)}
     ${financial ? '<small>金融業的月營收可能含投資損益。一般業的負債比和流動比不適用。</small>' : ''}
     ${debt.length ? `<h3>${rows.length ? '償債能力' : '資產負債表'}${when ? '（' + when + '）' : '（季別未提供）'}</h3>${rowsTable(debt)}${how(sums + '負債比是負債占資產的百分比。流動比是流動資產除以流動負債再乘 100%。流動資產也含應收款和存貨，不能視為手上現金。', sums ? '查看資產與負債金額' : '怎麼算的')}` : ''}</section>`;

@@ -294,3 +294,14 @@ test('清單或行情只要有一方列為上市，就不套上櫃停券預告�
   }
   for (const result of [ends([]), ends(['上櫃'])]) assert.deepEqual(result, [legacy[2], period[2]]);
 });
+
+test('停券表同時有已過和未來回補日，逐筆按公告表日期提示', () => {
+  const show = start => chipsNotes({ market: '上櫃', extraChip: { halt: { asOf: '2026-12-26', items: [{ start, end: '2026-12-31' }] } } });
+  const old = show('2026-12-22');
+  assert.match(old, /最後回補日早於資料日/);
+  assert.doesNotMatch(old, /賣出預告/);
+  for (const d of ['2026-12-26', '2026-12-28']) {
+    assert.doesNotMatch(show(d), /最後回補日早於資料日/);
+    assert.ok(show(d).includes(d));
+  }
+});
