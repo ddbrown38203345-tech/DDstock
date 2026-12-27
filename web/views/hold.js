@@ -10,7 +10,7 @@ import { donut } from '../charts.js';
 import { finderOf } from '../lookup.js';
 import { priority, subnav, listTable, nameCell, sortRows, turn, wideBtn, easyNote } from './parts.js';
 import { record, planForm, noteForm, addDivs, modal } from './forms.js';
-import { askBox } from '../ai.js';
+import { askBox, holdText } from '../ai.js';
 
 const LV = { critical: '立刻處理', serious: '要處理', warning: '留意' }, sign = v => v == null ? '—' : `<span class="num amt ${cls(v)}">${v > 0 ? '+' : ''}${n(v)}</span>`;
 export const stanceTag = s => `<span class="tag ${s.k}" title="${esc(s.why)}">${s.name}</span>`;
@@ -19,7 +19,10 @@ const COLS = [['price', '現價', r => r.do.k === 'unknown' ? '缺報價' : px(r
 export default async function (box) {
   const [m, by, tt] = await Promise.all([load('market'), all(), load('themes')]), st = { sort: '', dir: -1, view: '', ...store.get('hv', {}) }; let dead = false, shown = 'group';
   box.innerHTML = `${subnav('hold', 'hold')}<div class="row between"><h1>我的持股</h1><div class="row" style="gap:8px"><button id="eye" type="button"></button><button class="main" id="add">記一筆</button><button id="many">一次貼上多檔</button></div></div><p class="mute" style="margin-top:6px">這裡只做紀錄，不會下單，也不會碰你的券商帳戶。</p><div id="out"><p class="loading">讀取資料中…</p></div>`;
-  const eye = () => { const on = settings().veil === '1'; $('#eye', box).textContent = on ? '顯示金額' : '遮金額'; $('#eye', box).setAttribute('aria-pressed', on); }; eye(); $('#eye', box).onclick = () => { setLook('veil', settings().veil === '1' ? '' : '1'); eye(); }; addEventListener('dd:look', eye);
+  let updateAsk, clear;
+  const changed = () => updateAsk?.();
+  const endAsk = () => { clear?.(); updateAsk = clear = null; };
+  const eye = () => { const on = settings().veil === '1'; updateAsk?.(); $('#eye', box).textContent = on ? '顯示金額' : '遮金額'; $('#eye', box).setAttribute('aria-pressed', on); }; eye(); $('#eye', box).onclick = () => { setLook('veil', settings().veil === '1' ? '' : '1'); eye(); }; addEventListener('dd:look', eye); addEventListener('storage', changed);
   $('#add', box).onclick = () => record({}, draw); $('#many', box).onclick = many;
 
   async function many() {
@@ -39,6 +42,7 @@ export default async function (box) {
 
   async function draw() {
     const { H, C, B, avg, hurt } = await checkup(by, { themes: tt.themes, light: m.light }); if (dead) return; const out = $('#out', box), R = H.rows, rules = mine.rules(), cap = mine.cap(), L = m.light, year = twDay().slice(0, 4), fx = id => /^\d/.test(id) ? 1 : H.fx, real = H.closed.filter(c => c.d.startsWith(year)).reduce((s, c) => s + c.pnl * fx(c.id), 0), div = H.divs.filter(c => c.d.startsWith(year)).reduce((s, c) => s + c.a * fx(c.id), 0);
+    endAsk();
     const issue = mine.addIssue(0, H.tx);
     if (issue) { out.innerHTML = '<p class="alert" role="alert">' + esc(issue) + '</p>'; return; }
     if (!R.length) { out.innerHTML = `<div class="card" style="margin-top:14px"><h3>把你現在的持股記進來，三件事會自動幫你看</h3><ol class="steps"><li><b>有沒有違反風控。</b>跌破停損、獲利吐回太多、同一族群買太多，都會提醒你。</li><li><b>大盤再跌時會賠多少。</b>先知道最壞的情況，才決定要不要減碼。</li><li><b>每一檔的計畫。</b>停損價、目標價、為什麼買，寫下來才不會臨時改變主意。</li></ol><p class="row"><button class="main" id="first">記下第一檔</button><a class="btn" href="#plan">先設定我的風控規則</a><a class="btn" href="#paper">先用假錢練習</a></p></div>${H.closed.length ? `<p style="margin-top:12px">今年已實現損益 ${sign(real)} 元。<a href="#log">看交易紀錄</a></p>` : ''}`; $('#first', out).onclick = () => record({}, draw); trail.set([]); return; }
@@ -58,7 +62,8 @@ export default async function (box) {
     ${gone.length ? `<div class="head"><h2>可能漏記的股利</h2>${gone.length > 1 && !H.cuts.length ? `<button type="button" id="allin">全部記進來（${gone.length} 筆）</button>` : ''}</div><div class="card">${(L => `<ul class="als" style="padding:0">${L.slice(0, 3).join('')}</ul>${L.length > 3 ? `<details><summary>再看 ${L.length - 3} 筆</summary><ul class="als" style="padding:0">${L.slice(3).join('')}</ul></details>` : ''}`)(miss.map((x, i) => x.t === 'split' ? '' : `<li><span><b>${nm(x.id)}</b>　<b class="num" style="white-space:nowrap">${x.t === 'div' ? `${amt(n(x.p * x.q))} 元` : `配股 ${amt(n(x.q))} 股`}</b><br><small>${esc(x.d.replaceAll('-', '/'))} 除權息${x.t === 'div' ? `，每股約 ${+x.p.toFixed(3)} 元 × ${amt(n(x.q))} 股` : ''}</small></span><button data-ms="${i}">記進來</button><button data-mn="${i}">不用</button></li>`).filter(Boolean))}</div><small>用你的持有日期和除權息紀錄推算，金額請以入帳通知為準。</small>` : ''}
     <div class="pro"><h2>錢放在哪裡</h2><div class="card"><span class="seg" id="dk" role="group" aria-label="配置圖分類">${[['group', '依族群'], ['name', '依個股']].map(([k, t]) => `<button data-k="${k}" aria-pressed="${k === shown}">${t}</button>`).join('')}</span><div class="alloc"><div id="dn"></div><div id="dl"></div></div></div></div>
     ${B ? `<h2>如果大盤再跌，你大約會賠多少</h2><div class="card">${avg < 0.1 ? `<p><b>你的持股${avg < -0.1 ? '和大盤走反方向' : '幾乎不跟著大盤動'}</b>（大盤動 1%，平均動 ${n(avg, 2)}%），用大盤的跌幅估不出會賠多少。真的大跌時常常還是會一起跌，請看每一檔自己的停損價。</p><small>用近 250 個交易日的連動程度估算。</small></div>` : `<div class="kpis in k3">${[-0.05, -0.1, -0.2].map(d => `<div><small>大盤跌 ${Math.abs(d * 100)}%</small><b class="num dn amt">${short(hurt(d))}</b><small>占${cap ? '資金' : '持股'} ${n(Math.abs(hurt(d)) / C.base * 100, 1)}%</small></div>`).join('')}</div><p style="margin-top:10px">大盤動 1%，你的持股平均動 ${n(avg, 2)}%。影響最大的是${esc(i250[0].name)}（${n(i250[1], 2)} 倍）。</p><small>用近 250 個交易日的連動程度估算。真的大跌時股票會跌得更整齊，實際損失常比估計大。</small></div>`}` : ''}
-    <p class="row" style="gap:8px;margin-top:20px"><a class="btn" href="#plan">改我的風控規則</a><button id="ask" class="pro">複製給 AI 再檢查一次</button></p><section id="ai" class="pro"></section>${easyNote('水位、已實現損益、配置圖和已通過的檢查')}`;
+    <p class="row" style="gap:8px;margin-top:20px"><a class="btn" href="#plan">改我的風控規則</a></p>
+    <div class="pro card" style="margin-top:12px"><p id="askScope"></p><details id="askPreview"><summary>先看看內容</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit"></pre></details><button id="ask"></button></div><section id="ai" class="pro"></section>${easyNote('水位、已實現損益、配置圖和已通過的檢查')}`;
     $('#jump', out).onclick = () => $('#each', out).scrollIntoView({ behavior: 'smooth', block: 'start' });
     alloc(R, C, rules); $$('#dk button', out).forEach(b => b.onclick = () => { shown = b.dataset.k; $$('#dk button', out).forEach(x => x.setAttribute('aria-pressed', x === b)); alloc(R, C, rules); });
     // 檔數多時預設用清單，一眼看完；想看計畫和進度就切成卡片
@@ -69,15 +74,29 @@ export default async function (box) {
     if ($('#allin', out)) $('#allin', out).onclick = () => addDivs(gone, pending, refresh);
     $$('[data-ms]', out).forEach(b => b.onclick = () => addDivs([miss[+b.dataset.ms]], pending, refresh, true));
     $$('[data-mn]', out).forEach(b => b.onclick = () => { const x = miss[+b.dataset.mn], old = store.get('skip', []); store.set('skip', [...new Set([...old, `${x.id}|${x.d}`])].slice(-300)); draw(); toast('不再提醒這一筆', ['復原', () => { store.set('skip', old); if (!dead) draw(); }]); });
-    const say = () => `請用風險控管的角度檢查我的投資組合，用白話、條列回答，不要叫我加碼。\n\n大盤燈號：${L.name}（${L.title}），建議股票最多 ${L.max}%。我的總資金${cap ? `約 ${n(cap)} 元，目前水位 ${n(C.expo)}%` : '沒有提供'}。\n\n持股（${m.asOf} 收盤）：\n${R.map(r => `- ${r.name}（${r.id}）${n(r.shares)} 股，成本 ${px(r.cost)}，現價 ${px(r.price)}，損益 ${pc(r.pnlPct)}，占${cap ? '資金' : '持股'} ${n(r.share)}%，族群 ${r.group}，停損 ${r.stop ? px(r.stop) : '沒設'}，程式建議 ${r.do.name}`).join('\n')}\n\n程式已經找到的問題：\n${wrong.map(x => `- ${x.name}：${x.why}`).join('\n') || '- 沒有'}\n\n請回答：1. 最大的三個風險盲點。2. 如果明天大盤跌 5%，我應該先處理哪一檔、為什麼。3. 哪些部位彼此重複。4. 有沒有我沒想到的事件風險（財報、除權息、產業政策）。請分開寫「事實」和「推論」。`; $('#ask', out).onclick = () => copy(say(), '已複製，貼到任何 AI 聊天視窗。內容包含你的持股，請自行判斷要不要貼');
-    askBox($('#ai', out), { title: '請 Claude 找風險盲點', note: '把你的持股、成本和上面的健檢結果交給 Claude，看有沒有重複押注或沒想到的風險。', label: '檢查我的持股', make: say, save: async b => noteForm('note', { t: `Claude 持股健檢 ${m.asOf}`, b: b.slice(0, 5000) }, by, () => {}) });
+    const preview = $('#askPreview', out), pre = $('pre', preview), scope = $('#askScope', out);
+    // 另一個分頁可能剛開啟遮金額。畫面或設定只要有一邊仍遮住，就先不帶個人資料。
+    const hidden = () => settings().veil === '1' || document.documentElement.hasAttribute('data-veil');
+    let last;
+    const say = () => holdText({ m, rows: R, cap, summary: C }, hidden());
+    updateAsk = () => {
+      const on = hidden();
+      if (on === last) return;
+      last = on; clear?.(); preview.open = false; pre.textContent = '';
+      $('#ask', out).textContent = on ? '複製一般風險問題' : '複製給 AI 再檢查一次';
+      scope.textContent = on ? '已遮金額。只提供大盤燈號和一般風險問題，不含個人持股。' : '內容包含持股明細、股數、成本、報酬率、停損、總資金與健檢結果，不含筆記。只想問一般問題，請先遮金額。';
+    };
+    updateAsk();
+    preview.ontoggle = () => { pre.textContent = preview.open ? say() : ''; };
+    $('#ask', out).onclick = () => copy(say(), '已複製，請先確認內容再送出');
+    askBox($('#ai', out), { title: '請 Claude 說明風險', note: '送出上方可預覽的內容。', label: '請 Claude 檢查', make: say, prepared: true, shown: reset => { clear = reset; }, save: b => noteForm('note', { t: `Claude 持股健檢 ${m.asOf}`, b }, by, () => {}) });
   }
   function alloc(R, C, rules) {
     const items = shown === 'group' ? C.groups.map(g => ({ name: g.name, v: g.value, lim: g.name === 'ETF' ? null : rules.group })) : R.map(r => ({ name: r.name, v: r.value, lim: r.etf ? null : rules.one })), cash = Math.max(0, C.base - C.total); if (cash > 0) items.push({ name: '現金', v: cash, cash: true });
     const old = $('#dn', box), e = old.cloneNode(false); old.replaceWith(e); const color = donut(e, items.map(x => ({ name: x.name, v: x.v, mute: x.cash })), { mid: cash > 0 ? [`${n(C.expo)}%`, '股票水位'] : [`${R.length} 檔`, '持股'], label: '資產配置圓環圖' });
     $('#dl', box).innerHTML = `<table class="al"><tbody>${items.map((x, i) => { const p = x.v / C.base * 100, over = x.lim && mine.cap() && p > x.lim; return `<tr><td><i class="sw" style="background:${color(i)}"></i>${esc(x.name)}</td><td class="w"><span class="track"><i style="width:${Math.min(100, p)}%"></i>${x.lim && mine.cap() ? `<u style="left:${x.lim}%"></u>` : ''}</span></td><td class="num ${over ? 'serious' : ''}">${n(p, 1)}%${over ? ' 超過' : ''}</td></tr>`; }).join('')}</tbody></table><small>${mine.cap() ? '占總資金的比例，直線是你設定的上限。' : '占持股市值的比例。填了總資金，才會標出有沒有超過你設定的上限。'}</small>`;
   }
-  await draw(); return () => { dead = true; removeEventListener('dd:look', eye); };
+  await draw(); return () => { dead = true; endAsk(); removeEventListener('dd:look', eye); removeEventListener('storage', changed); };
 }
 
 // 健檢沒通過的一項
