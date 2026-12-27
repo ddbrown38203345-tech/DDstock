@@ -64,9 +64,9 @@ export function tabs(box, now, onShow = null) {
 }
 
 // ── 同一個分頁底下的子頁：每頁有自己的網址，按上一頁才回得去 ──
-export const SUBS = { home: [['home', '今日速報'], ['news', '新聞'], ['cal', '行事曆']], watch: [['watch', '自選股'], ['live', '盤中看盤']], market: [['index', '大盤'], ['flow', '族群輪動'], ['map', '資金地圖'], ['tag', '題材'], ['inst', '法人'], ['us', '美股'], ['macro', '總經']], pick: [['pick', '選股'], ['rank', '排行'], ['etf', 'ETF'], ['vs', '比較'], ['trap', '避雷']], hold: [['hold', '持股'], ['perf', '績效'], ['log', '交易紀錄'], ['plan', '筆記'], ['risk', '風控工具']], learn: [['learn', '策略教室'], ['draw', '學畫圖'], ['shape', 'K 線型態'], ['myth', '說法查證'], ['quiz', '看圖練習'], ['exam', '觀念測驗'], ['paper', '模擬帳戶'], ['crash', '歷史大跌'], ['gloss', '名詞解釋']] };
+export const SUBS = { home: [['home', '今日速報'], ['news', '新聞'], ['cal', '行事曆']], watch: [['watch', '自選股'], ['live', '盤中看盤']], market: [['index', '大盤'], ['flow', '族群輪動'], ['map', '資金地圖'], ['tag', '題材'], ['inst', '三大法人'], ['crowd', '大戶與散戶'], ['us', '美股'], ['macro', '總經']], pick: [['pick', '選股'], ['rank', '排行'], ['etf', 'ETF'], ['vs', '比較'], ['trap', '避雷']], hold: [['hold', '持股'], ['perf', '績效'], ['log', '交易紀錄'], ['plan', '筆記'], ['risk', '風控工具']], learn: [['learn', '策略教室'], ['draw', '學畫圖'], ['shape', 'K 線型態'], ['myth', '說法查證'], ['quiz', '看圖練習'], ['exam', '觀念測驗'], ['paper', '模擬帳戶'], ['crash', '歷史大跌'], ['gloss', '名詞解釋']] };
 // 性質相近的幾頁收成一個分頁，點進去再用小按鈕切換，第一排就不會塞太多字。鍵是這一組的第一頁
-export const NEST = { flow: ['族群', ['flow', 'map', 'tag']], learn: ['策略', ['learn', 'draw', 'shape', 'myth']], quiz: ['練習', ['quiz', 'exam', 'paper']] };
+export const NEST = { flow: ['族群', ['flow', 'map', 'tag']], inst: ['法人大戶', ['inst', 'crowd']], learn: ['策略', ['learn', 'draw', 'shape', 'myth']], quiz: ['練習', ['quiz', 'exam', 'paper']] };
 export const GROUPS = { home: '速報', watch: '自選', market: '市場', pick: '選股', hold: '持股', learn: '學習' };
 const nestOf = k => Object.keys(NEST).find(x => NEST[x][1].includes(k));
 // 速報裡可以自己收起來、換順序的區塊。燈號、提醒和風控警告固定放最上面，不能關

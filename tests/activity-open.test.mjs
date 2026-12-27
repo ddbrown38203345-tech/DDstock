@@ -191,12 +191,13 @@ test('分市場統計尚未回來，仍能看個股排行，離頁後不寫入�
   });
   globalThis.document = { createElement: () => ({}) };
   t.after(() => { delete globalThis.document; });
-  const rank = { addEventListener() {} };
-  const box = { querySelector: k => k === '#rank' ? rank : k === '#inst' ? { replaceWith() {} } : target, querySelectorAll: () => [] };
+  const rank = { addEventListener() {} }, flow = {};
+  const box = { querySelector: k => k === '#rank' ? rank : k === '#flow' ? flow : k === '#inst' ? { replaceWith() {} } : target, querySelectorAll: () => [] };
   const first = render(box);
   await nextTurn();
   assert.match(box.innerHTML, /收盤價.*估/);
   assert.match(rank.innerHTML, /測試甲/);
+  assert.match(flow.innerHTML, /測試甲/);
   target.isConnected = false;
   request.resolve(Response.json({ ownership: parseActivity('ownership', [fund], collected) }));
   await first;

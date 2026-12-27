@@ -20,6 +20,8 @@ import { tradingDetail } from './cal.js';
 import { profile, basic, card, kinTable } from './co.js';
 import { usWord, usTodo, vixWord } from './us.js';
 import { ticks } from '../board.js';
+import { crowdCard } from './crowd.js';
+import { costLine } from '../core/over.js';
 import { revenueGrowth, marginSnapshot } from '../core/open.js';
 import { companyNotes, directorNotes, revenueAmount, ratioLabel, marginPair } from './company-open.js';
 import { chipsNotes, holderRows, marginUsage } from './chips-open.js';
@@ -207,8 +209,13 @@ export default async function (box, id, sub) {
   }
 
   // ── 籌碼：追蹤名單內的已備好；其他股票由瀏覽器直接向 FinMind 查 ──
-  let asked = false, pick = 'f';
+  let asked = false, pick = 'f', row = null;
   function drawInst() { const e = $('#ib', box); if (!e) return; const N = K.bars.length, v = chip[pick], r = v ? v.map((x, i) => [K.bars[N - v.length + i]?.[0], x]).filter(x => x[0] && x[1] != null).slice(-40) : [], d = document.createElement('div'); d.id = 'ib'; e.replaceWith(d); if (r.length) bars(d, r, { unit: '張', label: '法人每日買賣超長條圖' }); else d.innerHTML = '<p class="mute">沒有資料。</p>'; }
+  // 法人推算成本：近 60 天買超那幾天的均價，照買超張數加權。是估算，不是法人真正的成本
+  function costNote() {
+    const N = K.bars.length, B = adjust(K.bars, K.factor), L = [['f', '外資'], ['t', '投信']].map(([k, t]) => { const v = chip[k]; if (!v) return null; const p = costLine(B, B.map((_, i) => v[v.length - N + i] ?? null)).at(-1); return p ? [t, p] : null; }).filter(Boolean); if (!L.length) return '';
+    return `<p style="margin-top:10px">${L.map(([t, p]) => `${t}近 60 天買超的均價約 <b class="num">${px(p)}</b>，現在${close >= p ? '高' : '低'} ${n(Math.abs(close / p - 1) * 100, 1)}%`).join('；')}。<small>用買超那幾天的均價推算，K 線圖的「指標」可以把這條線畫出來。</small></p>`;
+  }
   function drawChip(msg = '') {
     const el = $('#cp0', box), t = chipTable(chip, K.bars), B = K.big?.at(-1), B0 = K.big?.at(-2), g = s.margin, mg = marginSnapshot(chip.m, K.bars, g), c = t && LAB?.chips?.[t.lv]?.d20, S = v => `<span class="num ${cls(v)}">${v > 0 ? '+' : ''}${n(v)}</span>`;
     const usage = marginUsage(g);
@@ -216,6 +223,7 @@ export default async function (box, id, sub) {
     if (mg) rows.push(['融資餘額', `${n(mg.value)} 張${mg.date ? '<br><small>' + esc(mg.date) + '</small>' : '<br><small>沒有可核對的日期</small>'}${mg.change == null ? '' : `<br><small>近 20 日 ${mg.change >= 0 ? '+' : ''}${n(mg.change)} 張</small>`}`]);
     if (usage != null) rows.push(['融資使用率', `${usage}<br><small>按融資餘額與限額計算${g.asOf ? '，' + esc(g.asOf) : '，原表未附日期'}</small>`]);
     el.innerHTML = `<section class="card">${t ? `${say(`近 5 天外資加投信${t.net >= 0 ? '買超' : '賣超'} ${n(Math.abs(t.net))} 張${t.pct == null ? '' : `，占成交量 ${n(Math.abs(t.pct), 1)}%：<span class="${cls(t.lv)}">${CHIP[t.lv]}</span>`}`)}<table class="fit"><thead><tr><th>單位：張</th><th>最近一天</th><th>近 5 天</th><th>近 20 天</th></tr></thead><tbody>${t.rows.map(r => `<tr><td>${tm(r.name)}${Math.abs(r.run) > 1 ? `<br><small>連${r.run > 0 ? '買' : '賣'} ${Math.abs(r.run)} 天</small>` : ''}</td><td>${S(r.d1)}</td><td>${S(r.d5)}</td><td>${S(r.d20)}</td></tr>`).join('')}</tbody></table>${lag(t.d) ? `<p class="serious" style="margin-top:8px">${lag(t.d)}</p>` : ''}${how(`把近 5 天外資和投信的買賣超加起來，除以同一段時間的成交量：10% 以上是大買、3% 以上是小買，賣超也一樣分兩級。${c ? `全市場從 ${LAB.chips[t.lv].from.slice(0, 7).replace('-', '/')} 起回測，出現「${CHIP[t.lv]}」後抱一個月平均 ${pc(c[0])}，平常是 ${pc(c[1])}，${{ good: '略好一點', bad: '比較差', none: '看不出差別' }[c[5]]}。` : ''}法人買不代表會漲，只當參考。`)}` : `<p>${msg || (PACK ? '這份快照沒有收這檔的法人資料，完整版才看得到。' : '這檔沒有法人買賣資料。')}</p>`}</section>
+    ${!usd && !etf ? crowdCard(row || {}, costNote()) : ''}
     ${t ? `<div class="pro"><h2>每天買賣超</h2><div class="card"><div class="chips sm" id="iw" role="group" aria-label="哪一種法人">${t.rows.map(r => `<button type="button" data-k="${r.k}" aria-pressed="${r.k === pick}">${r.name}</button>`).join('')}</div><div id="ib" style="margin-top:10px"></div><small>近 40 天，單位：張。想和股價一起看，到「K 線」分頁的副圖。</small></div></div>` : ''}
     ${rows.length ? `<h2>大戶與融資</h2><div class="card">${rowsTable(rows)}${B ? `<small>大戶持股由集保每週公布，資料日 ${esc(B[0])}。超過 400 張的統計包含超過 1,000 張的股東。${K.big.length < 8 ? `本站從 ${md(K.big[0][0])} 開始累積，滿 8 週之後會在 K 線下面畫成走勢線。` : ''}</small>` : ''}</div>` : ''}${full ? directorNotes(s) : ''}${t ? easyNote('每天買賣超的圖') : ''}`; drawInst();
   }
@@ -272,7 +280,7 @@ export default async function (box, id, sub) {
     });
     observer.observe(fold, { attributes: true, attributeFilter: ['open'] });
   }
-  const open = { k: () => { note(chipOK ? lag(s.instDate) : ''); openK(); needChip(); }, chip: () => { drawChip(); needChip(); openShort(); }, fund: openFund, news: () => { off = stockNews($('#nw', box), { code, co: s.news, hl: s.hl || [] }); }, my: drawMy }; let off = null;
+  const open = { k: () => { note(chipOK ? lag(s.instDate) : ''); openK(); needChip(); }, chip: () => { drawChip(); all().then(a => { row = a[code]; if (row && !gone) drawChip(); }, () => {}); needChip(); openShort(); }, fund: openFund, news: () => { off = stockNews($('#nw', box), { code, co: s.news, hl: s.hl || [] }); }, my: drawMy }; let off = null;
   drawTop(); const told = drawCo().catch(() => { /* 讀不到就留著原本的一句話 */ }); if (etf) drawEtf(); mini($('#mk', box), adjust(K.bars, K.factor), { h: 190, count: 80, label: `${s.name}近四個月的 K 線，點一下看大張`, lines: L ? [{ p: mine.memo(code).stop || L.stop, text: `${mine.memo(code).stop ? '停損' : '建議停損'} ${dp(mine.memo(code).stop || L.stop)}` }] : [] });
   // 當天從開盤到收盤的走勢；官方資料還沒到之前，登入的人看得到今天的（慢約 20 分鐘）
   const today = (day, when) => { if (!day || gone) return; const c = day.p.findLast(v => v != null); $('#dc', box).hidden = false; $('#dd', box).textContent = when ? `今天走勢（到 ${when}）` : `${md(day.d)} 當天走勢`; $('#dn', box).innerHTML = delta((c / day.pv - 1) * 100); dayline($('#dl', box), day, { h: 150, label: `${s.name}當天走勢` }); };
