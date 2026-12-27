@@ -276,3 +276,21 @@ test('融資餘額一張除以六萬張，不顯示為零，也要分得出真�
   assert.equal(marginUsage({ bal: null, limit: 40000 }), null);
   assert.equal(marginUsage({ bal: 6, limit: 10555 }), '0.06%');
 });
+
+test('個股分析和選股保留很低的使用率，篩選時不先四捨五入，等於上限仍符合', async () => {
+  const { analyze, marginLabel } = await import('../web/core/stock.js');
+  const { hit } = await import('../web/core/screen.js');
+  const bars = Array.from({ length: 90 }, (_, i) => [new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10), 100, 101, 99, 100, 100000]);
+  const inst = bars.slice(-20).map(([d]) => [d, 100, -50]);
+  const reason = margin => analyze({ bars, inst, margin }).reasons.chip.map(r => r[1]).find(s => s.includes('融資使用率'));
+  const tiny = { bal: 1, limit: 60000 };
+  assert.equal(reason(tiny), '融資使用率 低於 0.01%');
+  assert.equal(reason({ bal: 0, limit: 60000 }), '融資使用率 0.00%');
+  assert.equal(reason({ bal: null, limit: 60000 }), undefined);
+  assert.equal(marginLabel(marginRate(tiny)), '低於 0.01%');
+  const check = (bal, limit, v) => hit({ mu: marginRate({ bal, limit }) }, { f: 'mu', op: '<=', v });
+  assert.equal(check(1, 60000, 0), false);
+  assert.equal(check(14, 100, 14), true);
+  assert.equal(check(201, 1000, 20), false);
+  assert.equal(check(null, 100, 0), false);
+});

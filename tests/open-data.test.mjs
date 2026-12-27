@@ -190,3 +190,18 @@ test('兩市估值和利潤率現況表獨立檢查缺市場和整欄消失，�
     assert.equal(guard(k, normal, legacy), normal);
   }
 });
+
+test('首次下載和舊表缺市場別時，各市場仍要有可用本益比和各項獲利率', () => {
+  const v = { pe: 15, pb: 1.6, yield: 3 }, g = { gm: 20, om: 10, nm: 8 };
+  for (const [key, r, cols] of [['valuation', v, ['pe', 'pb', 'yield']], ['ratios', g, ['gm', 'om', 'nm']]]) {
+    for (const col of cols) {
+      const partial = { ...r, [col]: null };
+      const rows = markets([r, r, r], [partial, partial, partial]);
+      const legacy = { 1001: r, 1002: r, 1003: r, 2001: r, 2002: partial, 2003: partial };
+      assert.throws(() => guard(key, rows));
+      assert.throws(() => guard(key, rows, legacy));
+      const good = markets([r, r, r], [partial, r, partial]);
+      assert.equal(guard(key, good, legacy), good);
+    }
+  }
+});
