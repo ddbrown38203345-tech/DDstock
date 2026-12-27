@@ -86,6 +86,18 @@ test('同名快取同時寫，不能捨棄另一個正在寫的檔案', async ()
   const got = await readCache('parallel'); assert.deepEqual(got, values[got.n]);
 });
 
+test('測試伺服器的埠號含 404 時，HTTP 403 仍是來源錯誤，真正 404 才視作沒報價', async t => {
+  const { quotes } = await import('../lib/quotes.mjs');
+  let status = 403;
+  t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status }));
+  const run = port => quotes(['9901'], { otc: { 9901: false }, day: '2027-01-05',
+    get: () => getJSON('http://127.0.0.1:' + port + '/source', { tries: 1 }) });
+  await assert.rejects(run(30401), /HTTP 403/);
+  await assert.rejects(run(40403), /HTTP 403/);
+  status = 404;
+  assert.deepEqual(await run(40404), {});
+});
+
 test('FinMind HTTP 429 或內容說額度用完，和 402 一樣停止，不繞過限額', async t => {
   let calls = 0, mode = 429, now = Date.parse('2026-05-01T06:00:00Z');
   t.mock.method(Date, 'now', () => now);
