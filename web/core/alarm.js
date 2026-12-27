@@ -69,10 +69,19 @@ export function lineAlarms(id, shape, K, { unit, adj, close, log = false }) {
     if (!e) return [];
     const base = y(e.i), move = v => log ? v * (e.p / base) : v + (e.p - base);
     lines = [[e.p > base ? 'd' : 'u', a.p, b.p]];
-    if (tidyPrice(base) !== tidyPrice(e.p)) lines.push([e.p > base ? 'u' : 'd', move(a.p), move(b.p)]);
+    if (tidyPrice(base) !== tidyPrice(e.p)) {
+      const edge = e.p > base ? 'u' : 'd', x = move(a.p), z = move(b.p);
+      if (positive(x) && positive(z)) lines.push([edge, x, z]);
+      else if (!log) {
+        // 下緣回推到原日期可能低於零。改用同一條線最近兩根 K 棒，仍須兩點都有效。
+        const last = pos.at(-1), i = pos.lastIndexOf(last - 1);
+        const prev = move(y(last - 1)), now = move(y(last));
+        if (i >= 0 && positive(prev) && positive(now)) lines.push([edge, prev, now, K.bars[i][0], at]);
+      }
+    }
   }
-  return lines.flatMap(([edge, x, z]) => {
-    const p = [shape.id, unit, edge, compact(dayNo(a.d)), compact(Math.round(x * SCALE)), compact(dayNo(b.d)), compact(Math.round(z * SCALE)), log ? 'log' : 'lin'].join(':');
+  return lines.flatMap(([edge, x, z, d1 = a.d, d2 = b.d]) => {
+    const p = [shape.id, unit, edge, compact(dayNo(d1)), compact(Math.round(x * SCALE)), compact(dayNo(d2)), compact(Math.round(z * SCALE)), log ? 'log' : 'lin'].join(':');
     const alarm = { id, op: 'lineUp', p, at }, target = linePrice(alarm, { line: K, asOf: at });
     if (target == null) return [];
     if (close > target) alarm.op = 'lineDn';

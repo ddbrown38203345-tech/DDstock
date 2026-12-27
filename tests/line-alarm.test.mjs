@@ -59,6 +59,18 @@ test('通道上下緣各存兩個點，價格在中間時分別向上和向下',
   assert.equal(make({ ...channel, e: { d: d3, p: 98 } }).length, 1);
 });
 
+test('通道下緣向前推會變負，仍能用最近兩根有正價的週線設提醒', () => {
+  const weeks = Array.from({ length: 15 }, (_, i) => new Date(Date.UTC(2026, 2, 6 + 7 * i)).toISOString().slice(0, 10));
+  const K = series(weeks.slice(0, 14)), channel = { t: 'c', id: 'shift', a: { d: weeks[0], p: 20 }, b: { d: weeks[1], p: 22 }, e: { d: weeks[13], p: 22 } };
+  const alerts = make(channel, K, { unit: 'W', close: 23 });
+  assert.deepEqual(alerts.map(a => [A.readLine(a).edge, a.op, A.linePrice(a, quote(23, K))]), [['u', 'lineUp', 46], ['d', 'lineDn', 22]]);
+  const lower = alerts[1];
+  assert.equal(A.linePrice(lower, quote(23, series(weeks))), 24);
+  assert.equal(A.hit(lower, quote(24, series(weeks))), true);
+  assert.deepEqual([A.readLine(lower).p1, A.readLine(lower).p2], [20, 22]);
+  assert.equal(make({ ...channel, e: { d: weeks[13], p: 1 } }, K, { unit: 'W', close: 23 }).length, 1, '只有一個正價點，不猜第二點');
+});
+
 test('中間除息先還原第一點，之後除息或分割兩點都調整，原設定不會重複換算', () => {
   const [a] = make({ ...trend, a: { d: d1, p: 100 } }, series([d1, d2, d3], [0.9, 1, 1]));
   const cash = quote(95, series([d1, d2, d3, d4], [0.81, 0.9, 0.9, 1]));
