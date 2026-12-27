@@ -42,7 +42,7 @@ export const LEAD = 10;
 export function settle(list) { const V = list.filter(Boolean).sort((a, b) => b.raw - a.raw), top = new Set(V.slice(0, LEAD)); V.forEach((x, i) => { x.score = V.length > 1 ? (1 - i / (V.length - 1)) * 100 : 100; }); for (const x of list) if (x?.quad === '領先' && !(top.has(x) && x.r20 > 0)) x.quad = '偏強'; return list; }
 // 五種狀態的意思，以及風控優先的做法
 export const QUAD = {
-  領先: { tip: '比大盤強又在加速，排在前 10 名', todo: '資金正在進來。想買就挑族群裡離月線近的，不要追離月線最遠的那一檔。' },
+  領先: { tip: '比大盤強又在加速，排在前 10 名', todo: '想買就挑族群裡離月線近的，不要追離月線最遠的那一檔。' },
   偏強: { tip: '比大盤強，但還不突出', todo: '有些只是跌得比大盤少。先看它能不能擠進前 10 名，不急著買。' },
   轉強: { tip: '之前落後，最近開始贏大盤', todo: '可能是新的一波，也可能只是跌深反彈。先觀察能不能連續贏大盤兩週，再小量試。' },
   降溫: { tip: '之前很強，最近開始輸大盤', todo: '已持有的把移動停利拉高，不要加碼；這是抱上去又抱下來最常發生的階段。' },

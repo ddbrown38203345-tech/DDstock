@@ -48,7 +48,7 @@ async function story(box, d, S, all) {
   ${O.length ? P('同一段時間，別的東西怎麼走', `<div class="kpis in">${O.map(([k, p]) => `<div><small>${esc(NAME[k] || k)}</small><b class="num">${pc(p, 1)}</b></div>`).join('')}</div><small>「美元換台幣」是漲，代表台幣貶值。期間同樣是 ${D(d.top[0])} 到 ${D(d.low[0])}。</small>`) : ''}
   ${s ? P('很多人做錯的事', `<p>${esc(s.mistake)}</p>`) + P('學到什麼', L(s.lesson)) + P(d.back || d.old ? '後來怎麼漲回來' : '後來呢', `<p>${esc(s.back)}</p>`) : ''}
   <p class="row between" style="margin-top:20px">${prev ? `<a class="btn" href="#crash/${prev.id}">← ${esc(prev.name)}</a>` : '<span></span>'}${next ? `<a class="btn" href="#crash/${next.id}">${esc(next.name)} →</a>` : ''}</p>
-  ${s ? `<p class="mute" style="margin-top:16px"><small>事件經過由 AI 在 2026 年 12 月上網查證後整理，可能有錯；跌幅、天數和燈號是本站用指數算的。參考來源：${links(s.src)}。</small></p>` : ''}`;
+  ${s ? `<p class="mute" style="margin-top:16px"><small>事件經過整理於 2026 年 12 月，請以原始資料為準。跌幅、天數和燈號由指數計算。參考來源　${links(s.src)}。</small></p>` : ''}`;
   if (d.old) return; const K = await loadK('IX_TWII').catch(() => null), el = $('#cc', box); if (!K || !el) return;
   const i = K.bars.findIndex(b => b[0] === d.top[0]), j = K.bars.findIndex(b => b[0] === d.low[0]); if (i < 0 || j < 0) return; const pad = Math.max(40, j - i), B = K.bars.slice(Math.max(0, i - 40), Math.min(K.bars.length, j + pad)), step = Math.max(1, Math.ceil(B.length / 260)), base = K.bars[i][4];
   line(el, B.filter((b, k) => k % step === 0 || k === B.length - 1 || b[0] === d.low[0] || b[0] === d.top[0]).map(b => [b[0], (b[4] / base - 1) * 100]), { h: 220, series: [{ k: 1, name: '離高點', color: 'var(--blue)' }], unit: '%', d: 1, zero: true, label: `${d.name}前後的加權指數走勢` });

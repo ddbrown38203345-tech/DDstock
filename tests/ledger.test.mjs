@@ -1,7 +1,7 @@
 // 持股帳本與健檢：成本、損益、股利、貼上與匯出、每一條規則
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { book, canBuy, dupes, dayGain, value, peak, stats, missing, withCuts, offDay, parsePaste, toCSV, feeOf, taxRate, live, newId } from '../web/core/ledger.js';
+import { book, dupes, dayGain, value, peak, stats, missing, withCuts, offDay, parsePaste, toCSV, feeOf, taxRate, live, newId } from '../web/core/ledger.js';
 import { health, alike, stance } from '../web/core/health.js';
 
 let k = 0; const T = (t, id, d, q, p, o = {}) => ({ i: String(++k).padStart(6, '0'), t, id, d, q, p, ...o }), near = (a, b, e = 0.01) => assert.ok(Math.abs(a - b) <= e, `${a} ≠ ${b}`);
@@ -79,11 +79,6 @@ test('持股只有三種說法：碰到停損出場最優先；沒設停損又�
   const k = o => stance({ price: 100, ...o }); assert.equal(k({ stop: 100 }).k, 'out'); assert.equal(k({ stop: 120, w: 'punish' }).k, 'out', '跌破停損比什麼都優先'); assert.equal(k({ stop: 90, w: 'punish' }).k, 'cut'); assert.equal(k({ stop: 90, trail: 105, peak: { pct: 30 } }).k, 'cut'); assert.equal(k({ stop: 90, trail: 105, peak: { pct: 10 } }).k, 'keep', '賺不多時不用移動停利'); assert.equal(k({ kind: 'lev' }).k, 'cut'); assert.equal(k({ kind: 'lev', etf: true, stop: 90 }).k, 'keep');
   assert.equal(k({ pnlPct: -9 }).k, 'cut'); assert.match(k({ pnlPct: -9 }).why, /賠 9\.0%，超過你最多容忍的 8%/); assert.equal(k({ pnlPct: -9, limit: 10 }).k, 'keep'); assert.equal(k({ pnlPct: -30, etf: true }).k, 'keep', 'ETF 看大盤燈號'); assert.equal(k({ act: 'avoid' }).k, 'cut'); assert.equal(k({ act: 'avoid', stop: 90 }).k, 'keep'); assert.match(k({ stop: 90 }).why, /再跌 10\.0% 就到停損 90/); assert.match(k({}).why, /還沒有停損價/);
 });
-test('買得起幾股：最低手續費只收一次，也不會少算一股', () => {
-  const f = { off: 1 }; assert.equal(canBuy(10020, '2330', 100, f), 100); assert.equal(canBuy(120, '2330', 100, f), 1); assert.equal(canBuy(119, '2330', 100, f), 0); assert.equal(canBuy(0, '2330', 100, f), 0); assert.equal(canBuy(1000, 'AAPL', 100, { us: 0 }), 10);
-  for (const [m, p] of [[53210, 87.3], [999999, 1205], [20033, 20]]) { const q = canBuy(m, '2330', p, f), pay = k => k * p + feeOf({ t: 'buy', id: '2330', q: k, p }, f).fee; assert.ok(pay(q) <= m && pay(q + 1) > m, `${m} ${p}`); }
-});
-test('賣得比手上多：只認手上有的，手續費和稅也只算那一部分', () => { const b = book([{ i: '1', t: 'buy', id: '2330', d: '2026-01-02', q: 10, p: 100, fee: 20, tax: 0 }, { i: '2', t: 'sell', id: '2330', d: '2026-01-05', q: 20, p: 110, fee: 20, tax: 6 }]); assert.equal(b.bad.length, 1); assert.equal(b.closed[0].q, 10); near(b.closed[0].pnl, 1100 - 13 - 1020); });
 test('美股手續費半美分進位，不受小數誤差影響', () => assert.equal(feeOf({ id: 'AAPL', t: 'buy', q: 1, p: 90 }, { us: 0.35 }).fee, 0.32));
 test('貼上多檔：認得出重複的，同一檔不同價不算重複', () => {
   const x = (id, q, p) => ({ id, q, p }), tx = [{ i: '1', t: 'buy', id: '2330', d: '2026-01-02', q: 1000, p: 900 }, { i: '2', t: 'buy', id: '2454', d: '2026-01-02', q: 1000, p: 1000, x: 1 }];

@@ -1,9 +1,9 @@
 // 模擬帳戶：用假錢照真的行情練習。收盤後下單，下一個交易日用開盤價成交；碰到停損自動賣掉。純函式，瀏覽器與測試共用。
 // 一張單：{ i 編號, t 種類, id 代號, q 股數, d 下單前最後一個已經開盤的日子, p 下單時的收盤價（之後遇到分割時換算用）, s 停損價, u 修改時間, x 已取消 }
 // 帳戶的每一個數字都從這些單重新算出來，不另外存結果，所以換裝置、補資料都不會對不起來
-import { canBuy, feeOf, isETF, FEES } from './ledger.js';
+import { feeOf, isETF, FEES } from './ledger.js';
 import { asNow, indexOf, traded } from './kbars.js';
-import { onTick } from './risk.js';
+import { onTick, affordable, buyCost } from './risk.js';
 import { addDays, isRest } from './dates.js';
 
 export const KINDS = { buy: '買進', sell: '賣出', stop: '調停損' }, START = 1e6;
@@ -14,6 +14,15 @@ export const openDay = (now = Date.now()) => { const t = new Date(now + 288e5), 
 export const dueDay = (d, rest) => { do d = addDays(d, 1); while (isRest(d, rest)); return d; };
 // 一整天只有一個價格，而且是漲停或跌停：排隊也買不到、賣不掉
 const lock = ([b, pc], up) => b[2] === b[3] && (up ? b[4] >= pc * 1.095 : b[4] <= pc * 0.905);
+
+// 模擬帳戶只收台股與台灣 ETF。已持有的台幣市值與尚未成交的買單都要占用額度。
+export function buyExposure(res, id) {
+  let invested = 0, investedHere = 0;
+  const add = (code, amount) => { invested += amount; if (code === id) investedHere += amount; };
+  for (const h of res?.pos || []) add(h.id, h.v);
+  for (const o of res?.wait || []) if (o.t === 'buy' && !o.x) add(o.id, o.q * o.p);
+  return { invested, investedHere };
+}
 
 // list：全部的單；K[代號] = { bars, factor, sp }；base：0050 的 K 線；divs[代號] = [[除息日, 每股現金, 每股配股, 殖利率, 換算倍數], …]
 // 一天的順序：除權息 → 開盤成交（先賣後買）→ 盤中碰到停損 → 收盤算總資產。只用當天以前的資料，不會偷看後面
@@ -44,8 +53,8 @@ export function run(list, K, base, { cash = START, fees = {}, divs = {} } = {}) 
       else if (lock(k, true)) no(o, d, '一開盤就漲停鎖住，買不到');
       else if (s && p <= s) no(o, d, '開盤就跌破停損價，所以沒有買');
       else {
-        const want = Math.floor(o.q / m + 1e-6), pay = q => q * p + feeOf({ t: 'buy', id: o.id, q, p, d }, f).fee; const q = pay(want) <= money ? want : canBuy(money, o.id, p, f);
-        if (!(q > 0)) { no(o, d, '錢不夠'); continue; } const g = P[o.id] ??= { id: o.id, q: 0, amt: 0, div: 0, first: d, s: null }; g.q += q; g.amt += pay(q); if (s) g.s = Math.max(g.s || 0, s); money -= pay(q); out.fills.push({ i: o.i, t: 'buy', id: o.id, d, q, p, amt: -pay(q), less: q < want });
+        const trade = { id: o.id, d, fees: f }, want = Math.floor(o.q / m + 1e-6), q = affordable(money, p, trade, want);
+        if (!(q > 0)) { no(o, d, '錢不夠'); continue; } const paid = buyCost(q, p, trade), g = P[o.id] ??= { id: o.id, q: 0, amt: 0, div: 0, first: d, s: null }; g.q += q; g.amt += paid; if (s) g.s = Math.max(g.s || 0, s); money -= paid; out.fills.push({ i: o.i, t: 'buy', id: o.id, d, q, p, amt: -paid, less: q < want });
       }
     }
     wait = wait.filter(o => keep.has(o));

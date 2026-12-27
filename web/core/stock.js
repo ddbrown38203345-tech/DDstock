@@ -49,6 +49,17 @@ const sumN = (a, k, n) => a.slice(-n).reduce((s, r) => s + (r[k] || 0), 0);
 export const CHIP = { 2: '大買', 1: '小買', 0: '中立', '-1': '小賣', '-2': '大賣' };
 export const chipLevel = p => p == null || !Number.isFinite(p) ? null : p >= 10 ? 2 : p >= 3 ? 1 : p > -3 ? 0 : p > -10 ? -1 : -2;
 // 籌碼表。chip：每日買賣超（張，和 K 棒靠右對齊），bars 的成交量是股數。回傳最近 1、5、20 天合計、連買（賣）幾天，還有一句話
+// 有額度但餘額空白時保留缺值，避免誤判為零使用率。
+export function marginRate(g) {
+  if (!Number.isFinite(g?.bal) || g.bal < 0 || !Number.isFinite(g.limit) || g.limit <= 0) return null;
+  // 先乘再除，14 張除以 100 張才不會超過選股上限 14%。
+  const v = g.bal * 100 / g.limit;
+  return Number.isFinite(v) ? v : null;
+}
+export function marginLabel(pct) {
+  if (!Number.isFinite(pct) || pct < 0) return null;
+  return pct > 0 && pct < 0.005 ? '低於 0.01%' : pct.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
+}
 export function chipTable(chip, bars) {
   const K = [['f', '外資'], ['t', '投信'], ['d', '自營商']].filter(([k]) => chip?.[k]?.some(v => v != null)); if (!K.length) return null;
   const N = bars.length, at = (k, i) => chip[k][chip[k].length - N + i]; let L = N - 1; while (L > 0 && K.every(([k]) => at(k, L) == null)) L--;
@@ -69,7 +80,7 @@ export function cautions({ flags = [], traps = [], fund = {}, exdiv = [], asOf =
   if (RISKY[kind]) o.push(['critical', kind === 'inv' ? '反向型 ETF，和大盤相反' : '槓桿型 ETF，漲跌放大', RISKY[kind][1]]); if (kind === 'fut') o.push(['warning', '期貨型 ETF', '買的是期貨，每個月換約都有成本，長期會比現貨的價格少賺。']);
   if (get('stop')) o.push(['critical', '停止交易', '目前暫停買賣，買不到也賣不掉。']);
   if (get('alter')) o.push(['critical', '變更交易（全額交割）', '買進前要先付清全額現金，通常是財務或資訊揭露出問題的公司。']);
-  const p = get('punish'); if (p) o.push(['critical', '處置股票', `${md(p.from)}～${md(p.to)} 期間${p.min ? `大約每 ${p.min} 分鐘才成交一次` : '改成分盤交易'}，想停損時很可能賣不掉。`]);
+  const p = get('punish'); if (p) o.push(['critical', '處置股票', `${md(p.from)}～${md(p.to)} 期間${p.min ? `大約每 ${p.min} 分鐘撮合一次` : '交易受限'}，想停損時很可能賣不掉。`]);
   if (get('near')) o.push(['serious', '快被列為處置股', '再符合一次異常標準就會被處置，之後會很難進出。']);
   const t = get('notice'); if (t) o.push(['serious', '注意股票', `交易所公告：${t.note || '近期漲跌或成交量異常'}`]);
   const nw = get('fresh'); if (nw) o.push(['serious', '剛掛牌不久', `${md(nw.from)} 才在目前的市場掛牌。之前如果是興櫃，那段 K 線沒有漲跌幅限制、成交也少，所以均線、支撐和大跌機率都比較不準。`]);
@@ -82,7 +93,7 @@ export function cautions({ flags = [], traps = [], fund = {}, exdiv = [], asOf =
     if (fund.insider?.shares) o.push(['warning', '內部人申報賣股', `${fund.insider.who.slice(0, 2).join('、') || '內部人'}申報要轉讓約 ${Math.round(fund.insider.shares / 1000).toLocaleString('en-US')} 張。`]);
   }
   if (turnover != null && turnover < THIN) o.push(['warning', '成交量太小', `近 20 日平均一天只成交 ${Math.round(turnover / 1e4).toLocaleString('en-US')} 萬元，要賣的時候可能沒有人接。`]);
-  const e = exdiv.find(x => x.date > asOf); if (e) o.push(['info', e.sub ? '即將現金增資除權' : e.stock ? '即將除權息' : '即將除息', `${md(e.date)}${e.cash ? ` 配發現金 ${+e.cash.toFixed(3)} 元` : ''}${e.sub ? ' 發行新股，股本會變大' : ''}。當天參考價會往下調，不是真的下跌。`]);
+  const e = exdiv.find(x => x.date > asOf); if (e) o.push(['info', e.sub ? '即將現金增資除權' : e.stock ? '即將除權息' : '即將除息', `${md(e.date)}${e.pending ? ' 現金股利尚未公告' : e.cash ? ` 配發現金 ${+e.cash.toFixed(3)} 元` : ''}${e.sub ? ' 發行新股，股本會變大' : ''}。當天參考價會往下調，不是真的下跌。`]);
   return o;
 }
 
@@ -122,7 +133,8 @@ export function analyze({ bars, inst = [], fund = {}, margin = null, index = nul
       ...(Math.abs(fs) >= 3 ? [[fs > 0, 0, `外資連 ${Math.abs(fs)} 日${fs > 0 ? '買' : '賣'}超`]] : []),
       ...(Math.abs(ts) >= 3 ? [[ts > 0, 0, `投信連 ${Math.abs(ts)} 日${ts > 0 ? '買' : '賣'}超`]] : []),
     ];
-    if (margin?.limit) { const use = margin.bal / margin.limit * 100; C.push([use < 30, 0, `融資使用率 ${use.toFixed(use < 10 ? 1 : 0)}%${use >= 30 ? '，散戶槓桿偏高' : ''}`]); if (use >= 30) chip = Math.max(0, chip - 10); }
+    const use = marginRate(margin);
+    if (use != null) { C.push([use < 30, 0, `融資使用率 ${marginLabel(use)}${use >= 30 ? '，散戶槓桿偏高' : ''}`]); if (use >= 30) chip = Math.max(0, chip - 10); }
   }
   // 基本面
   const q = qualify(fund), fin = fund.industry === '金融保險業'; let basic = null;

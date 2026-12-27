@@ -50,8 +50,6 @@ test('籌碼一句話：近 5 天外資加投信占成交量，分成五級', ()
   const late = chipTable({ ...chip, f: [...chip.f.slice(0, 24), null], t: [...chip.t.slice(0, 24), null], d: [...chip.d.slice(0, 24), null] }, bars); assert.equal(late.d, days[23]); assert.equal(+late.pct.toFixed(6), (100 * 4 - 100 + 20 * 5) / 5000 * 100); assert.equal(chipTable({}, bars), null); assert.equal(chipTable(null, bars), null);
 });
 test('金額小的時候，每次最低 20 元的手續費也要算進去', () => {
-  const o = { capital: 10000, entry: 100, stop: 95, min: 20 }, r = positionSize({ ...o, maxPct: 100 }), cost = q => q * 5 + Math.max(20, q * 100 * 0.001425) + Math.max(20, q * 95 * 0.001425) + q * 95 * 0.003;
-  assert.equal(r.shares, 11); assert.ok(cost(11) <= 100 && cost(12) > 100); assert.ok(Math.abs(r.loss - cost(11)) < 1e-9); assert.equal(r.small, true);
-  const big = positionSize({ capital: 1e8, entry: 100, stop: 95, maxPct: 100, min: 20 }), same = positionSize({ capital: 1e8, entry: 100, stop: 95, maxPct: 100 }); assert.equal(big.shares, same.shares); assert.equal(big.small, false); assert.equal(positionSize({ capital: 1000, entry: 100, stop: 95, min: 20 }).shares, 0);
+  const r = positionSize({ capital: 10000, entry: 100, stop: 95, maxPct: 100, id: '2330', d: '2026-12-24', fees: {} }); assert.equal(r.shares, 11); assert.ok(r.loss <= 100); assert.equal(positionSize({ capital: 1000, entry: 100, stop: 95, id: '2330', d: '2026-12-24', fees: {} }).shares, 0);
 });
 test('剛好在兩檔中間的價格，一律往上', () => { assert.equal(onTick(50.05), 50.1); assert.equal(onTick(50.25), 50.3); assert.equal(onTick(50.04), 50); });

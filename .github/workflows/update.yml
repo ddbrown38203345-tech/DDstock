@@ -31,6 +31,7 @@ jobs:
       NEWS: ${{ inputs.news || github.event.schedule == '37 4 * * 1-5' }}   # 這一次是不是只更新新聞
     outputs:
       publish: ${{ steps.pages.outputs.on }}
+      record: ${{ steps.record.outputs.out }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -63,6 +64,10 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
       # 不合格就在這裡停下來，網站維持前一次的內容
       - run: npm run verify
+      # 這個月還沒有檢查紀錄的話，準備好要記的內容，交給最下面的 record 存
+      - id: record
+        if: github.ref == 'refs/heads/main' && env.NEWS != 'true'
+        run: node scripts/record.mjs
       # 選用：打開手機推播的才會送。盤中檢查（watch.yml）已經通知過的到價，收盤後不再送一次
       - if: github.ref == 'refs/heads/main' && env.NEWS != 'true'
         uses: actions/cache/restore@v5
@@ -125,3 +130,24 @@ jobs:
       - uses: actions/configure-pages@v5
       - id: deploy
         uses: actions/deploy-pages@v4
+  # 每月一次，把檢查結果存進「資料檢查紀錄.md」。只有這一步能寫進專案，而且拿不到任何密鑰。存不進去不算更新失敗，下一次更新會再試
+  record:
+    needs: data
+    if: needs.data.outputs.record != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - run: node scripts/record.mjs --save
+        env:
+          RECORD: ${{ needs.data.outputs.record }}
+      - run: |
+          git add 資料檢查紀錄.md
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "資料檢查紀錄：$(TZ=Asia/Taipei date +%Y/%m)"
+          git push -q origin HEAD:main || { git pull -q --rebase origin main && git push -q origin HEAD:main; }

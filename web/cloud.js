@@ -17,6 +17,8 @@ export const home = () => location.origin + location.pathname.replace(/index\.ht
 const rand = n => [...crypto.getRandomValues(new Uint8Array(n))].map(v => v.toString(16).padStart(2, '0')).join('');
 
 // ── 同步 ──
+// 比對用內容只留在記憶體，不進畫面和備份。
+let review;
 const later = ms => { clearTimeout(timer); timer = setTimeout(() => { timer = 0; run(); }, ms); };
 // 連不上，或別台正在同步（關掉到一半的頁面最多會占住 30 秒）：5 秒後再試，還是不行就越隔越久，最久一分鐘
 const again = () => later(Math.min(6e4, 5e3 * 2 ** miss++));
@@ -24,15 +26,16 @@ export function run(choice) {
   if (S.kind !== 'in' || !P || !S.sync) return Promise.resolve(); if (going) { dirty = true; return going; } clearTimeout(timer); timer = 0; S.busy = true; S.err = ''; tell(); const me = S.who.uid;
   going = (async () => {
     try {
-      const r = await syncOnce({ store, P, uid: me, choice, auto: S.claude }); if (S.who?.uid !== me) return; if (r.state === 'gone') return quit('雲端那份已經在別的裝置刪除，這台停止同步。這台的資料都還在。', true);
-      S.ask = r.state === 'ask' ? { here: r.here, there: r.there, twin: r.twin } : null; if (r.state === 'ok') { S.at = Date.now(); miss = 0; } if (r.more) dirty = true; if (r.down.length) dispatchEvent(new CustomEvent('dd:synced', { detail: r.down }));
+      const r = await syncOnce({ store, P, uid: me, choice, review: choice ? review ?? null : undefined, auto: S.claude }); if (S.who?.uid !== me) return; if (r.state === 'gone') return quit('雲端那份已經在別的裝置刪除，這台停止同步。這台的資料都還在。', true);
+      review = r.review;
+      S.ask = r.state === 'ask' ? { here: r.here, there: r.there, twin: r.twin, events: r.events, linked: r.linked, changed: r.changed } : null; if (r.state === 'ok') { S.at = Date.now(); miss = 0; } if (r.more) dirty = true; if (r.down.length) dispatchEvent(new CustomEvent('dd:synced', { detail: r.down }));
     } catch (e) { console.warn('同步沒有完成：', e.message); if (e.out) quit(e.message); else { S.err = e.message; if (e.net) again(); } }
     finally { going = null; S.busy = false; tell(); if (dirty) { dirty = false; later(1500); } }
   })();
   return going;
 }
 // 主動停止後，下次打開也不要自己又同步起來
-const quit = (msg, unlink) => { P?.forget(); if (S.claude) store.raw('nosync', 1); else { store.del('auth'); store.del('syncon'); } if (unlink) store.del('sync'); S.kind = 'out'; S.sync = false; S.who = null; S.ask = null; S.at = 0; S.err = msg || ''; tell(); };
+const quit = (msg, unlink) => { P?.forget(); if (S.claude) store.raw('nosync', 1); else { store.del('auth'); store.del('syncon'); } if (unlink) store.del('sync'); S.kind = 'out'; S.sync = false; S.who = null; S.ask = null; review = undefined; S.at = 0; S.err = msg || ''; tell(); };
 
 // ── 登入、登出 ──
 export async function signIn() {
@@ -60,7 +63,7 @@ const provider = c => firebase({ conf: c, auth: { get: () => store.get('auth', n
 function init() { if (S.claude) { S.kind = 'in'; S.sync = true; S.who = { uid: P.uid }; } else { const c = conf(), a = store.get('auth', null); P = c && provider(c); S.kind = !c ? 'off' : a?.rt ? 'in' : 'out'; S.who = S.kind === 'in' ? a : null; S.sync = S.kind === 'in' && !!store.get('syncon', 0); } S.at = store.get('sync', null)?.at || 0; tell(); }
 const begin = () => { init(); return run(); };
 // 打開或停止雲端同步。停止時雲端那份留著，要刪用 drop
-export function sync(on) { if (on) store.raw('syncon', 1); else store.del('syncon'); S.sync = !!on; S.ask = null; S.err = ''; tell(); return run(); }
+export function sync(on) { if (on) store.raw('syncon', 1); else store.del('syncon'); S.sync = !!on; S.ask = null; review = undefined; S.err = ''; tell(); return run(); }
 export function setup(c) { store.raw('cloud', c); quit(''); begin(); }
 let on = false;
 // back：從 Google 登入回來時網址帶的內容

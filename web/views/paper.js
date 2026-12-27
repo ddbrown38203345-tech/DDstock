@@ -1,9 +1,9 @@
 // 模擬帳戶：用假錢照真的行情練習。收盤後下單，下一個交易日開盤成交，碰到停損自動賣；最後和「全部買 0050」比
 import { $, $$, esc, all, load, loadK, n, pc, px, cls, act, go, md, store, toast, ACT } from '../util.js';
 import { mine } from '../book.js';
-import { canBuy, feeOf, newId, stats, taxRate, isETF } from '../core/ledger.js';
-import { run, openDay, dueDay, START } from '../core/paper.js';
-import { positionSize, onTick } from '../core/risk.js';
+import { newId, stats, isETF } from '../core/ledger.js';
+import { run, openDay, dueDay, buyExposure, START } from '../core/paper.js';
+import { positionSize, onTick, buyCost, stopLoss, affordable } from '../core/risk.js';
 import { restDays, dayName } from '../core/dates.js';
 import { qualify, rowFund } from '../core/stock.js';
 import { stockField, bindStock, stockOf } from '../lookup.js';
@@ -56,23 +56,32 @@ export default async function (box, _, sub) {
   // 下一個成交日的說法，三個小視窗共用
   const soon = () => { const d = openDay(); return `${dayName(dueDay(d, rest))}開盤`; };
   async function buyForm(id = '') {
-    let kid = null, hand = false; const wait = (res?.wait || []).filter(o => o.t === 'buy').reduce((s, o) => s + o.q * o.p, 0), total = res?.total || cash(), left = (res?.money ?? cash()) - wait, held = (res?.pos || []).reduce((s, h) => s + h.v, 0) + wait, F = mine.fees(), fee = F.rate / 100 * F.off;
-    const low = id => res?.pos.find(h => h.id === id)?.s || 0, size = (r, stop) => positionSize({ capital: total, riskPct: R.risk, entry: r.c, stop, maxPct: R.one, exposureMax: L.max, invested: held, fee, min: F.min, tax: taxRate(r.id) / 100 }), first = !store.get('simc', 0);
-    const wrong = (r, s) => !(s > 0) ? '先寫好停損價，這是最重要的練習' : s >= r.c ? `停損價要低於現在的 ${px(r.c)}` : s < low(r.id) ? `這檔原本的停損是 ${px(low(r.id))}，加碼也不能往下調` : '';
+    let kid = null, hand = false;
+    const fees = mine.fees(), pending = (res?.wait || []).filter(o => o.t === 'buy'), total = res?.total || cash();
+    // 未成交的單也要預留手續費，水位仍按市值計算。
+    const left = (res?.money ?? cash()) - pending.reduce((s, o) => s + buyCost(o.q, o.p, { id: o.id, fees }), 0);
+    const low = id => res?.pos.find(h => h.id === id)?.s || 0, first = !store.get('simc', 0);
+    // 和個股頁帶去風控試算的買進價一致，實際成交仍採下次開盤價。
+    const price = r => r.c > 0 ? +r.c.toFixed(2) : 0;
+    const trade = (r, stop) => ({ id: r.id, d: dueDay(openDay(), rest), fees, entry: price(r), stop, capital: total, riskPct: R.risk, maxPct: R.one, exposureMax: L.max, ...buyExposure(res, r.id) });
+    const wrong = (r, s) => !(s > 0) ? '先寫好停損價，這是最重要的練習' : s >= price(r) ? `停損價要低於現在的 ${n(price(r), 2)}` : s < low(r.id) ? `這檔原本的停損是 ${px(low(r.id))}，加碼也不能往下調` : '';
     const d = modal('模擬買進', `<div class="fields" style="margin-top:12px">${stockField('pi', '買哪一檔（台股或 ETF）', id, 'required')}${num('ps', '跌到多少要賣（停損價）', '', 'required')}${num('pq', '買幾股', '', 'required step="1"')}</div><div id="pn" aria-live="polite" style="margin-top:10px"></div><p style="margin-top:14px"><button class="main">下單</button></p>`, async () => {
-      const r = stockOf($('#pi', d)), s = +$('#ps', d).value, q = Math.floor(+$('#pq', d).value); if (!r) return '找不到這檔股票，請從清單裡選';
+      const r = stockOf($('#pi', d)), s = r && T(+$('#ps', d).value, r.id), q = Math.floor(+$('#pq', d).value); if (!r) return '找不到這檔股票，請從清單裡選';
       if (wrong(r, s)) { $('#ps', d).focus(); return false; } if (!(q > 0)) return '請填要買幾股'; // 停損哪裡不對，欄位下面已經寫了
-      { const most = canBuy(left, r.id, r.c, F); if (q > most) return `現金不夠，最多買 ${n(most)} 股`; }
+      const max = affordable(left, price(r), trade(r, s)); if (q > max) return `現金不夠，含手續費最多買 ${n(max)} 股`;
       if (!await loadK(r.id).catch(() => null)) return '讀不到這檔的歷史股價，先選別檔';
-      if (!store.get('simc', 0)) store.set('simc', cash()); if (!save({ t: 'buy', id: r.id, q, d: openDay(), p: r.c, s: T(s, r.id) })) return NO; toast(`已下單：${r.name}，${soon()}成交`); draw();
+      if (!store.get('simc', 0)) store.set('simc', cash()); if (!save({ t: 'buy', id: r.id, q, d: openDay(), p: price(r), s })) return NO; toast(`已下單：${r.name}，${soon()}成交`); draw();
     });
     const calc = () => {
       const r = stockOf($('#pi', d)), N = $('#pn', d); if (!r) { N.innerHTML = !$('#pi', d).value ? '' : `<p class="mute">${$('#pi-l button', d) ? '從清單裡選一檔。' : '找不到這檔股票'}</p>`; kid = null; return; }
       if (kid !== r.id) { kid = r.id; hand = false; $('#ps', d).value = Math.max(low(r.id), T(r.stop > 0 && r.stop < r.c ? r.stop : r.c * (1 - R.stop / 100), r.id)); }
-      const s = +$('#ps', d).value, e = wrong(r, s), z = size(r, s); if (!hand && !e) $('#pq', d).value = z.ok && z.shares ? z.shares : ''; const q = Math.floor(+$('#pq', d).value) || 0, ask = feeOf({ t: 'buy', id: r.id, q, p: r.c }, F), bid = feeOf({ t: 'sell', id: r.id, q, p: s }, F), cost = q * r.c + ask.fee, loss = q * (r.c - s) + ask.fee + bid.fee + bid.tax, bad = [];
+      const s = T(+$('#ps', d).value, r.id), e = wrong(r, s), order = trade(r, s), z = positionSize(order), max = affordable(left, order.entry, order);
+      if (!hand) $('#pq', d).value = !e && z.ok && Math.min(z.shares, max) || '';
+      const q = Math.max(0, Math.floor(+$('#pq', d).value) || 0), cost = buyCost(q, order.entry, order), loss = stopLoss(q, order), bad = [];
+      if (!max || q > max) bad.push(`現金不夠，含手續費最多買 ${n(max)} 股。`);
       if (['avoid', 'hot'].includes(r.act)) bad.push(`${esc(r.name)}現在是「${ACT[r.act]}」${r.title ? `：${esc(r.title)}` : ''}。`); if (r.ind !== 'ETF') { const Q = qualify(rowFund(r)); if (!Q.pass) bad.push('沒有通過你的兩大條件（獲利穩定、價格不貴）。'); }
-      if (z.ok && !z.shares) bad.push(z.limit.startsWith('大盤') ? `${esc(L.name)}時股票最多放資金的 ${L.max}%，你已經有 ${n(held / total * 100)}%，照規則這次不要買。` : `照你的規則，買 1 股就超過上限（${esc(z.limit)}）。`); else if (z.ok && q > z.shares) bad.push(`超過規則建議的 ${n(z.shares)} 股（${esc(z.limit)}）。`);
-      N.innerHTML = `<p>最近收盤 ${px(r.c)}。${q && !e ? `買 ${n(q)} 股大約 ${n(cost)} 元，占資金 ${n(cost / total * 100, 1)}%；跌到停損（${pc((s / r.c - 1) * 100)}）約賠 ${n(loss)} 元，占 ${n(loss / total * 100, 2)}%。` : ''}</p>${e ? `<p class="critical" style="margin-top:6px"><b>${e}。</b></p>` : bad.length ? `<div class="alert warning"><b class="warning">先想一下</b><span>${bad.join('<br>')}<br><small>這是練習，還是可以下單，看看不照規則會怎樣。</small></span></div>` : ''}<small>${soon()}成交，實際價格以當天開盤為準。${first ? `用 ${wan(cash())}假錢開始；想換金額，先關掉這個視窗再選。` : `還有現金 ${n(left)} 元。`}</small>`;
+      if (z.ok && !z.shares) bad.push(z.limit.startsWith('大盤') ? `${esc(L.name)}時股票最多放資金的 ${L.max}%，持股和待買合計已占 ${n(order.invested / total * 100)}%，照規則這次不要買。` : `照你的規則，買 1 股就超過上限（${esc(z.limit)}）。`); else if (z.ok && q > z.shares) bad.push(`超過規則建議的 ${n(z.shares)} 股（${esc(z.limit)}）。`);
+      N.innerHTML = `<p>按最近收盤 ${n(order.entry, 2)} 試算。${q && !e ? `買 ${n(q)} 股含手續費約 ${n(cost)} 元，占資金 ${n(cost / total * 100, 1)}%；在停損價 ${n(s, 2)}（${pc((s / order.entry - 1) * 100)}）成交，含費稅約賠 ${n(loss, Number.isInteger(loss) ? 0 : 2)} 元，占 ${n(loss / total * 100, 2)}%。` : ''}</p>${e ? `<p class="critical" style="margin-top:6px"><b>${e}。</b></p>` : bad.length ? `<div class="alert warning"><b class="warning">先想一下</b><span>${bad.join('<br>')}<br><small>這是練習，現金夠時仍可下單。</small></span></div>` : ''}<small>${soon()}成交，實際價格以當天開盤為準。${first ? `用 ${wan(cash())}假錢開始；想換金額，先關掉這個視窗再選。` : `還有現金 ${n(left)} 元。`}</small>`;
     };
     d.addEventListener('input', e => { if (e.target.id === 'pq') hand = true; calc(); }); await bindStock($('#pi', d), { kinds: ['tw'], onPick: calc, onTake: () => matchMedia('(pointer:coarse)').matches ? $('#pi', d).blur() : $('#ps', d).focus() }); calc(); // 選好股票先看一眼停損和股數，按 Enter 不會直接下單
   }

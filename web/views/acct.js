@@ -58,7 +58,21 @@ export default function (box) {
     const c = count(snapshot(store).data), key = JSON.stringify([S, c, bad]); if (key === shown) return; const err = bad || S.err; shown = key; bad = '';
     const list = x => UNIT.map(([k, t, u]) => `<tr><td>${t}</td>${x.map(v => `<td class="num">${v[k]} ${u}</td>`).join('')}</tr>`).join(''), msg = err ? `<p class="serious" role="alert" style="margin-bottom:12px">${esc(err)}</p>` : '';
     if (S.ask) {
-      o.innerHTML = `<div class="card"><h2 style="margin-top:0">這台和雲端都有資料，要怎麼處理？</h2><div class="scroll"><table><tr><td></td><th>這台</th><th>雲端</th></tr>${list([S.ask.here, S.ask.there])}</table></div>${msg}${S.ask.twin ? `<p class="serious" style="margin-top:12px">有 ${S.ask.twin} 筆買賣兩邊一模一樣（日期、股票、股數、價格都相同），看起來是同一筆記了兩次。</p>` : ''}<p class="row" style="margin-top:14px"><button class="main" id="k1">${S.ask.twin ? '合併，相同的只留一份' : '合併，兩邊都留'}</button>${S.ask.twin ? '<button id="k4">合併，全部都留</button>' : ''}<button id="k2">只用雲端的</button><button id="k3">只用這台的</button></p><p class="mute" style="margin-top:8px">${S.ask.twin ? '不確定就選第一個。真的買了兩次一樣的才選「全部都留」。' : '不確定就選合併，不會少任何一筆。'}最後兩個選項會刪掉另一邊的資料，救不回來。</p></div>`;
+      const events = S.ask.events;
+      const changed = S.ask.changed ? '<p class="serious" role="alert">確認前有紀錄變動，請再看一次。</p>' : '';
+      const warning = events ? `<p>同一天、同一檔股票的股利或分割可能重複。這台 ${events.here} 筆，雲端 ${events.there} 筆。</p>
+        <ul>${events.labels.slice(0, 8).map(s => `<li>${esc(s)}</li>`).join('')}</ul>
+        ${events.labels.length > 8 ? `<p>另有 ${events.labels.length - 8} 項，請在兩台的交易紀錄核對。</p>` : ''}
+        <p>${events.same ? '兩邊的股數、價格、費稅和備註相同。重複入帳會改變庫存或損益。' : '兩邊的筆數或內容不同。請先到交易紀錄核對，重複的只在其中一台更正，然後再同步。'}</p>` : '';
+      if (S.ask.linked && events) {
+        o.innerHTML = `<div class="card"><h2 style="margin-top:0">股利或分割有沒有記兩次？</h2>${msg}${changed}${warning}
+          <p class="row" style="margin-top:14px">${events.same ? '<button class="main" id="oneEvent">同一批，只留一份</button>' : ''}<button id="allEvents">不同筆，兩邊都留</button><a href="#log">查看交易紀錄</a></p>
+          <p class="mute">選擇只影響上面這批股利或分割，平常的買賣不會合成一筆。</p></div>`;
+        if (events.same) $('#oneEvent', o).onclick = () => cloud.run('eventsOne');
+        twice($('#allEvents', o), '確定兩邊都要入帳', () => cloud.run('eventsAll'));
+        return;
+      }
+      o.innerHTML = `<div class="card"><h2 style="margin-top:0">這台和雲端都有資料，要怎麼處理？</h2><div class="scroll"><table><tr><td></td><th>這台</th><th>雲端</th></tr>${list([S.ask.here, S.ask.there])}</table></div>${msg}${changed}${warning}${S.ask.twin ? `<p class="serious" style="margin-top:12px">有 ${S.ask.twin} 筆交易或股利兩邊一模一樣（日期、股票、種類、股數、價格、費稅及備註都相同），看起來是同一筆記了兩次。</p>` : ''}<p class="row" style="margin-top:14px"><button class="main" id="k1">${S.ask.twin ? '合併，相同的只留一份' : '合併兩邊的資料'}</button>${S.ask.twin ? '<button id="k4">合併，全部都留</button>' : ''}<button id="k2">只用雲端的</button><button id="k3">只用這台的</button></p><p class="mute" style="margin-top:8px">${events && !events.same ? '請先核對兩邊內容再選擇。' : S.ask.twin ? '同一筆才選「只留一份」。分開成交的兩筆請選「全部都留」。不確定時請先核對。' : '各自新增的交易會一起保留。同一編號的交易以較新的修改或刪除為準。'}最後兩個選項會刪掉另一邊的資料，救不回來。</p></div>`;
       $('#k1', o).onclick = () => cloud.run('both'); if (S.ask.twin) $('#k4', o).onclick = () => cloud.run('all'); twice($('#k2', o), '確定刪掉這台的，改用雲端', () => cloud.run('cloud')); twice($('#k3', o), '確定蓋掉雲端，改用這台', () => cloud.run('here')); return;
     }
     // 登入了，但沒有打開同步：這是預設，紀錄只留在這台

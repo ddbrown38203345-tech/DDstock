@@ -50,11 +50,30 @@ export default function (box, _, sub) {
   const text = () => JSON.stringify(makeBackup(store.keys(), k => store.get(k, null)));
   $('#dl', box).onclick = () => { saveFile(`dd-backup-${twDay()}.json`, text(), 'application/json', '已下載。沒有反應時，請改用「複製備份文字」'); };
   $('#cp', box).onclick = () => copy(text(), '已複製，貼到記事本或傳給自己保存');
-  $('#bf', box).onchange = async e => { const f = e.target.files[0]; if (!f) return; if (f.size > 2e6) return toast('檔案太大，不是本站的備份'); $('#bk', box).value = await f.text(); check(); };
+  const clearCheck = () => $('#ro', box).replaceChildren();
+  $('#bk', box).oninput = clearCheck;
+  $('#bf', box).onchange = async e => { clearCheck(); const f = e.target.files[0]; if (!f) return; if (f.size > 2e6) return toast('檔案太大，不是本站的備份'); $('#bk', box).value = await f.text(); check(); };
   const check = () => {
-    const r = readBackup($('#bk', box).value.trim()), o = $('#ro', box); if (!r.ok) { o.innerHTML = `<p class="serious">${esc(r.reason)}</p>`; return; }
-    o.innerHTML = `<p>備份日期 ${esc(r.at.replaceAll('-', '/'))}：自選 ${r.watch} 檔、買賣與股利紀錄 ${r.pos} 筆、筆記與策略 ${r.data.notes?.filter(x => !x.x).length || 0} 則、提醒 ${r.alarms} 個。還原會蓋掉現在的內容${account.kind === 'in' ? '，雲端比較新的紀錄會再合併回來' : ''}。</p><p style="margin-top:10px"><button class="main">確定還原</button></p>`;
-    $('button', o).onclick = () => { for (const [k, v] of Object.entries(r.data)) if (!store.set(k, v)) return toast('瀏覽器不允許儲存，還原沒有完成'); applySettings(); toast('已還原'); location.hash = '#watch'; };
+    const input = $('#bk', box).value.trim(), r = readBackup(input), o = $('#ro', box); if (!r.ok) { o.innerHTML = `<p class="serious">${esc(r.reason)}</p>`; return; }
+    if (r.incomplete) { o.innerHTML = '<p class="serious">備份裡有紀錄無法讀取，沒有還原任何資料。請保留原檔，核對自選、提醒、交易、持股、模擬單和筆記。</p>'; return; }
+    if (r.data.tx?.length && store.get('pos', [])?.length) {
+      o.innerHTML = '<p class="serious">這台還有未轉入的舊版持股，沒有還原。請先開啟「我的持股」，確認股數和停損都轉入後再試。</p>'; return;
+    }
+    if (r.data.pos?.length && (r.data.tx?.length || store.get('tx', [])?.length)) {
+      o.innerHTML = '<p class="serious">舊版持股無法和交易紀錄一起還原。請保留原檔，先用空白帳本匯入舊版持股，再核對股數和停損。這台的紀錄沒有變動。</p>'; return;
+    }
+    o.innerHTML = `<p>備份日期 ${esc(r.at.replaceAll('-', '/'))}：自選 ${r.watch} 檔、買賣與股利紀錄 ${r.pos} 筆、筆記與策略 ${r.data.notes?.filter(x => !x.x).length || 0} 則、提醒 ${r.alarms} 個。還原會蓋掉現在的內容${account.kind === 'in' ? '。開啟同步並完成後，雲端較新的紀錄可能會合併回來' : ''}。</p><p style="margin-top:10px"><button class="main">確定還原</button></p>`;
+    // 只比對這份備份會覆寫的資料。舊版自選會轉成群組，舊版持股也可能轉成交易和停損。
+    const keys = new Set(Object.keys(r.data));
+    if (r.data.wls) keys.add('wl');
+    if (r.data.tx) keys.add('pos');
+    if (r.data.pos?.length) { keys.add('tx'); if (r.data.pos.some(p => p.stop)) keys.add('memo'); }
+    const current = () => JSON.stringify(Array.from(keys, k => store.get(k, null))), before = current();
+    $('button', o).onclick = () => {
+      if (input !== $('#bk', box).value.trim() || before !== current()) { clearCheck(); return toast('備份或本機資料已有變動，請再檢查一次'); }
+      try { store.restore(r.data); } catch (e) { return toast(e.message); }
+      applySettings(); toast('已還原'); location.hash = '#watch';
+    };
   };
   $('#rs', box).onclick = check; if (LOCKED && !GUEST) $('#lk', box).onclick = async () => { if (how() === 'google') await signOut(); await forget(); location.reload(); };
   $('#cl', box).onclick = async e => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '確定清除，救不回來'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = '清除全部'; } }, 4000); return; } if (account.kind === 'in') await signOut(); if (push.isOn()) await push.turn(false).catch(() => {}); const keep = store.get('cloud', null); for (const k of store.keys()) store.del(k); if (keep) store.raw('cloud', keep); applySettings(); if (how() === 'google') { await forget(); location.reload(); return; } toast('已清除'); location.hash = '#home'; };

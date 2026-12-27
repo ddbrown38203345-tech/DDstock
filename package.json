@@ -18,6 +18,7 @@
     "lint": "npx --yes eslint@10.17.0 -c tools/eslint.config.mjs .",
     "ui": "node tools/check-ui.mjs",
     "gate": "node tools/gate.mjs",
+    "flow": "node tools/flow.mjs",
     "look": "node tools/look.mjs",
     "status": "node tools/status.mjs",
     "know": "node tools/know.mjs"
