@@ -22,6 +22,7 @@
     "draw": "node tools/draw.mjs",
     "look": "node tools/look.mjs",
     "status": "node tools/status.mjs",
+    "year": "node tools/year.mjs",
     "know": "node tools/know.mjs"
   }
 }

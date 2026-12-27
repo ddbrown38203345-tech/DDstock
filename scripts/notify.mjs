@@ -34,11 +34,26 @@ export function decide({ market: m, rows, al = [], st = [], sent = {}, live = {}
   if (fresh) { const risks = m.signals.filter(s => s.side === 'risk' && s.on); out.push({ pri: L.since === 1 || L.level === 0 && L.since <= 1 ? 4 : 3, text: `${L.since === 1 ? '燈號改變，現在是' : ''}${L.name}（${n(L.score)} 分）：股票最多放資金的 ${L.max}%\n${md(m.asOf)} 加權 ${n(m.index.close, 2)}（${m.index.chg > 0 ? '+' : ''}${n(m.index.chg, 2)}%）\n${risks.length ? `亮了 ${risks.length} 個下跌徵兆：${risks.slice(0, 5).map(s => s.name).join('、')}` : '沒有下跌徵兆'}` }); }
   // 價位與均線：剛發生才送；漲跌幅和爆量：每天算一次；停損：還沒處理就每天提醒。
   // 「每天」看那一檔自己的報價日：美股隔天早上才收盤，上櫃也可能晚一點公布，不能因為大盤今天送過就不說；報價沒更新的不重複說
-  const dayOf = id => by[id]?.asOf || m.asOf, stKey = s => mark(`${s.id}|st|${s.p}`), due1 = (k, id) => !((sent.did ? sent.did[k] : sent.day) >= dayOf(id));
+  const priceDay = id => by[id]?.asOf || m.asOf, stKey = s => mark(`${s.id}|st|${s.p}`), due1 = (k, id) => !((sent.did ? sent.did[k] : sent.day) >= priceDay(id));
   const once = a => ['up', 'dn', 'ma'].includes(a.op), hits = on.filter(a => !told.includes(key(a)) && (once(a) ? !(sent.on || []).includes(key(a)) : due1(key(a), a.id))); if (hits.length) out.push({ pri: 4, text: `你的提醒\n${some(hits, a => `${by[a.id].name}：${now(a, by[a.id])}，達到「${say(a)}」`)}` });
   const low = st.filter(s => by[s.id]?.c != null && by[s.id].c <= s.p), cut = low.filter(s => due1(stKey(s), s.id)); if (cut.length) out.push({ pri: 5, text: `跌破停損，下次開盤就照計畫賣出\n${some(cut, s => `${by[s.id].name}：收盤 ${px(by[s.id].c)}，你設的停損是 ${px(s.p)}`)}` });
   const due = sent.day && sent.day.slice(0, 7) !== m.asOf.slice(0, 7) ? todo.filter(x => x.next <= m.asOf.slice(0, 7)) : []; if (due.length) out.push({ pri: 2, text: `這幾項不會自動更新，該請人或 AI 看一下了\n${due.map(x => x.t).join('\n')}\n打開網站的「關於 → 資料」，按「複製給 AI 的指令」就好。沒處理也不影響每天的股價。` });
-  return { out, sent: { day: m.asOf, on: on.filter(once).map(key), did: Object.fromEntries([...on.filter(a => !once(a)).map(a => [key(a), dayOf(a.id)]), ...low.map(s => [stKey(s), dayOf(s.id)])]) } };
+  // 來源沿用舊資料與整次更新失敗不同。用產製時間區分同一交易日的幾次更新，重跑同版不重複計數。
+  const issues = {}, batch = m.generatedAt || m.asOf, dates = new Set(); let warn = 0;
+  for (const { name, stale } of m.failures || []) {
+    if (!name || name === 'finmind') continue; // 免費額度是預期行為，沒取得的表各自計算
+    const id = mark('source|' + name);
+    if (issues[id]) continue;
+    const was = sent.issues?.[id];
+    if (was?.batch === batch) { issues[id] = was; continue; }
+    const n = (was?.n || 0) + 1;
+    issues[id] = { batch, n };
+    if (n !== 3) continue;
+    warn++;
+    if (Number.isFinite(Date.parse(stale))) dates.add(dayOf(Date.parse(stale)));
+  }
+  if (warn) out.push({ pri: 2, text: `有 ${warn} 項資料連續 3 次沒更新。${dates.size ? '沿用的資料取得日（台北）為 ' + [...dates].sort().slice(0, 3).join('、') + (dates.size > 3 ? ' 等。' : '。') : ''}沒有舊資料的欄位會留白，請看「關於 → 資料」。` });
+  return { out, sent: { day: m.asOf, ...(Object.keys(issues).length ? { issues } : {}), on: on.filter(once).map(key), did: Object.fromEntries([...on.filter(a => !once(a)).map(a => [key(a), priceDay(a.id)]), ...low.map(s => [stKey(s), priceDay(s.id)])]) } };
 }
 
 // 盤中要送什麼。q：報價；rows：上次更新時存的對照表 { 代號: [名稱, 是不是上櫃, 收盤, 分割紀錄, 下次除權息] }。
