@@ -1,5 +1,5 @@
 // 幾個頁面共用的區塊
-import { $, $$, esc, n, pc, act, go, flags, store } from '../util.js';
+import { $, $$, esc, n, pc, act, go, flags, md, store } from '../util.js';
 import { LABEL } from '../core/terms.js';
 
 // ── 文字 ──
@@ -92,7 +92,7 @@ export const subnav = (group, now) => {
 // ── 清單 ──
 // 寬螢幕是表格；手機第一行放名稱、價格、漲跌，第二行放兩三個重點，按「全部欄位」才變成可以左右滑的表格
 // cols：[[鍵, 欄名, 顯示(r), 排序值(r) 或 null, 樣式], …]。樣式：a 價格、b 漲跌、c 第二行、pro 只有專業版、x 不能排序、m 平板先收起來、l 筆電也先收起來（正在用來排序的那一欄不收）
-export const nameCell = (r, extra = '') => `<a class="nm" href="${go(r.id)}"><b>${esc(r.name)}</b> ${flags(r.w)} <small>${esc(r.id)}${r.ind ? ` <i class="ind">${esc(r.ind)}</i>` : ''}${extra}</small></a>`;
+export const nameCell = (r, extra = '') => `<a class="nm" href="${go(r.id)}"><b>${esc(r.name)}</b> ${flags(r.w)} <small>${esc(r.id)}${r.ind ? ` <i class="ind">${esc(r.ind)}</i>` : ''}${r.asOf && /^\d/.test(r.id) ? `　${md(r.asOf)} 的價格` : ''}${extra}</small></a>`;
 export const isWide = () => !!store.get('wide', 0), wideBtn = () => `<button type="button" class="fullbtn" data-wide aria-pressed="${isWide()}">全部欄位</button>`;
 export function listTable({ head = '股票', first = r => nameCell(r), cols, rows, st = {}, end = null, href = null, easy = 0 }) {
   const has = (c, k) => c.split(' ').includes(k), wd = (k, c) => st.sort === k ? c.split(' ').filter(x => x !== 'm' && x !== 'l').join(' ') : c, tone = ([k, , , , c = '']) => wd(k, c) + (st.sort === k && !['a', 'b', 'c'].some(x => has(c, x)) ? ' c' : '');

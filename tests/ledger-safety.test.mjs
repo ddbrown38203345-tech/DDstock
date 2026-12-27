@@ -20,7 +20,10 @@ test('超賣保留原始紀錄和警告，整筆不認列，績效、費稅和 0
   assert.equal(b.hold[0].amt, 1020);
   assert.equal(b.hold[0].real, 0);
   assert.deepEqual(book(tx, dates[0]).bad, []);
-  assert.deepEqual(dayGain(tx, { 2330: { pv: 100, c: 108, asOf: dates[1] } }, dates[2]), { 2330: 80 });
+  assert.deepEqual(dayGain(tx, { 2330: { pv: 100, c: 108, asOf: dates[1] } }, dates[1]), { 2330: 80 });
+  // 台股那檔的報價還停在前一天：今天的漲跌還不知道，不拿昨天的來算。美股本來就和台股不同天，照自己最近一天算
+  assert.deepEqual(dayGain(tx, { 2330: { pv: 100, c: 108, asOf: dates[1] } }, dates[2]), {});
+  assert.deepEqual(dayGain(tx.map(t => ({ ...t, id: 'NVDA' })), { NVDA: { pv: 100, c: 108, asOf: dates[1] } }, dates[2]), { NVDA: 80 });
   const K = { 2330: line([100, 108, 95, 110]) }, actual = versus(tx, K, base);
   assert.deepEqual(actual, versus([buy], K, base));
   assert.equal(actual.cost, 20);

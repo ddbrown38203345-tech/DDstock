@@ -96,7 +96,7 @@ try {
     assert.match(await p.locator('#tp-top').innerText(), /年增 \+5\.00%/);
     await history('statements', '2026-11-15', /2025-11-15/);
     assert.equal(await p.locator('[data-series="statements"] a[href*="sec.gov/Archives"]').count(), 0);
-    await page('about');
+    await page('about/data');
     const about = await p.locator('#view').innerText();
     const stamp = new Date(generatedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).replace(/\s/g, ' ');
     assert.ok(about.includes('收盤資料日為 ' + asOf));

@@ -26,17 +26,19 @@ const tag = a => `${a.id}|${a.op}|${a.p}`, some = (l, f) => l.slice(0, 12).map(f
 // 存進快取的編號：主題名稱只有自己知道，別人看到編號也推不回是哪一檔
 export const marker = topic => s => createHash('sha256').update(`${topic}|${s}`).digest('hex').slice(0, 16);
 
-// 收盤後要送什麼。sent：上次送過的紀錄 { day, on: [還在發生的價位提醒] }；live：盤中送過的 { day, k: [] }，同一天不再送一次
+// 收盤後要送什麼。sent：上次送過的紀錄 { day, on: [還在發生的價位提醒], did: { 編號: 說過的是哪一天的報價 } }；live：盤中送過的 { day, k: [] }，同一天不再送一次
 // todo：web/know/todo.json，不會自動更新的內容。到期的每個月提醒一次
 export function decide({ market: m, rows, al = [], st = [], sent = {}, live = {}, mark = s => s, todo = [] }) {
   // 設定之後才分割或減資的，價位先換算成現在的股數
   const by = Object.fromEntries(rows.map(r => [r.id, r])), fit = x => ({ ...x, p: refit(x.p, x.at, by[x.id]) }); al = al.map(a => isPrice(a) ? fit(a) : a); st = st.map(fit); const L = m.light, out = [], fresh = sent.day !== m.asOf, key = a => mark(tag(a)), on = al.filter(a => hit(a, by[a.id])), told = live.day === m.asOf ? live.k || [] : [];
   if (fresh) { const risks = m.signals.filter(s => s.side === 'risk' && s.on); out.push({ pri: L.since === 1 || L.level === 0 && L.since <= 1 ? 4 : 3, text: `${L.since === 1 ? '燈號改變，現在是' : ''}${L.name}（${n(L.score)} 分）：股票最多放資金的 ${L.max}%\n${md(m.asOf)} 加權 ${n(m.index.close, 2)}（${m.index.chg > 0 ? '+' : ''}${n(m.index.chg, 2)}%）\n${risks.length ? `亮了 ${risks.length} 個下跌徵兆：${risks.slice(0, 5).map(s => s.name).join('、')}` : '沒有下跌徵兆'}` }); }
-  // 價位與均線：剛發生才送；漲跌幅和爆量：每天算一次；停損：還沒處理就每天提醒
-  const once = a => ['up', 'dn', 'ma'].includes(a.op), hits = on.filter(a => !told.includes(key(a)) && (once(a) ? !(sent.on || []).includes(key(a)) : fresh)); if (hits.length) out.push({ pri: 4, text: `你的提醒\n${some(hits, a => `${by[a.id].name}：${now(a, by[a.id])}，達到「${say(a)}」`)}` });
-  const cut = fresh ? st.filter(s => by[s.id]?.c != null && by[s.id].c <= s.p) : []; if (cut.length) out.push({ pri: 5, text: `跌破停損，下次開盤就照計畫賣出\n${some(cut, s => `${by[s.id].name}：收盤 ${px(by[s.id].c)}，你設的停損是 ${px(s.p)}`)}` });
+  // 價位與均線：剛發生才送；漲跌幅和爆量：每天算一次；停損：還沒處理就每天提醒。
+  // 「每天」看那一檔自己的報價日：美股隔天早上才收盤，上櫃也可能晚一點公布，不能因為大盤今天送過就不說；報價沒更新的不重複說
+  const dayOf = id => by[id]?.asOf || m.asOf, stKey = s => mark(`${s.id}|st|${s.p}`), due1 = (k, id) => !((sent.did ? sent.did[k] : sent.day) >= dayOf(id));
+  const once = a => ['up', 'dn', 'ma'].includes(a.op), hits = on.filter(a => !told.includes(key(a)) && (once(a) ? !(sent.on || []).includes(key(a)) : due1(key(a), a.id))); if (hits.length) out.push({ pri: 4, text: `你的提醒\n${some(hits, a => `${by[a.id].name}：${now(a, by[a.id])}，達到「${say(a)}」`)}` });
+  const low = st.filter(s => by[s.id]?.c != null && by[s.id].c <= s.p), cut = low.filter(s => due1(stKey(s), s.id)); if (cut.length) out.push({ pri: 5, text: `跌破停損，下次開盤就照計畫賣出\n${some(cut, s => `${by[s.id].name}：收盤 ${px(by[s.id].c)}，你設的停損是 ${px(s.p)}`)}` });
   const due = sent.day && sent.day.slice(0, 7) !== m.asOf.slice(0, 7) ? todo.filter(x => x.next <= m.asOf.slice(0, 7)) : []; if (due.length) out.push({ pri: 2, text: `這幾項不會自動更新，該請人或 AI 看一下了\n${due.map(x => x.t).join('\n')}\n打開網站的「關於 → 資料」，按「複製給 AI 的指令」就好。沒處理也不影響每天的股價。` });
-  return { out, sent: { day: m.asOf, on: on.filter(once).map(key) } };
+  return { out, sent: { day: m.asOf, on: on.filter(once).map(key), did: Object.fromEntries([...on.filter(a => !once(a)).map(a => [key(a), dayOf(a.id)]), ...low.map(s => [stKey(s), dayOf(s.id)])]) } };
 }
 
 // 盤中要送什麼。q：報價；rows：上次更新時存的對照表 { 代號: [名稱, 是不是上櫃, 收盤, 分割紀錄, 下次除權息] }。

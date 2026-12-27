@@ -23,11 +23,19 @@ test('同一天只送一次摘要；價位提醒剛發生才送；停損每天�
   const a = { al: [{ id: '2330', op: 'dn', p: 105 }, { id: '2330', op: 'pd', p: 5 }], st: [{ id: '2330', p: 101 }] }, x = decide({ market: M(), rows: [r], ...a }); assert.equal(x.out.length, 3); assert.match(x.out[0].text, /紅燈（22 分）：股票最多放資金的 10%/); assert.match(x.out[1].text, /跌到 105[\s\S]*單日跌 5% 以上/); assert.equal(x.out[2].pri, 5);
   assert.equal(decide({ market: M(), rows: [r], ...a, sent: x.sent }).out.length, 0); const y = decide({ market: { ...M(), asOf: '2026-12-25' }, rows: [r], ...a, sent: x.sent }); assert.equal(y.out.length, 3); assert.doesNotMatch(y.out[1].text, /跌到 105/); assert.match(decide({ market: M({ since: 1 }), rows: [r] }).out[0].text, /燈號改變/);
 });
+test('報價比大盤晚到：停損和跌幅照那一檔自己的報價日說，同一天的報價只說一次', () => {
+  const st = [{ id: '6488', p: 95 }, { id: 'AAPL', p: 95 }], al = [{ id: '6488', op: 'pd', p: 5 }], R = (d, c, chg) => [{ id: '6488', name: '環球晶', c, chg, asOf: d }, { id: 'AAPL', name: '蘋果', c, chg, asOf: d }], go = (o, sent) => decide({ market: M(o), st, al, ...o, sent });
+  const a = go({ rows: R('2026-12-23', 100, 0) }, {}); assert.equal(a.out.length, 1, '還沒跌破，只有燈號');
+  const b = go({ rows: R('2026-12-24', 94, -6) }, a.sent); assert.equal(b.out.length, 2, '大盤同一天，個股晚到的報價跌破了'); assert.match(b.out[0].text, /單日跌 5% 以上/); assert.match(b.out[1].text, /環球晶[\s\S]*蘋果/);
+  assert.equal(go({ rows: R('2026-12-24', 94, -6) }, b.sent).out.length, 0, '同一天再跑一次不重複');
+  const c = decide({ market: { ...M(), asOf: '2026-12-25' }, rows: R('2026-12-24', 94, -6), st, al, sent: b.sent }); assert.equal(c.out.length, 1, '大盤換日、個股沒有新報價：不拿舊價再說一次');
+  assert.equal(decide({ market: { ...M(), asOf: '2026-12-25' }, rows: R('2026-12-25', 93, -1), st, al, sent: c.sent }).out.length, 1, '新報價還在停損之下，每天提醒'); assert.equal(go({ rows: R('2026-12-24', 94, -6) }, { day: '2026-12-24', on: [] }).out.length, 0, '舊格式的紀錄：今天說過了');
+});
 test('實際送出：內容到得了，公開紀錄裡看不到股票與主題；沒設定就不送', async () => {
   const got = [], s = createServer((q, a) => { let b = ''; q.on('data', c => b += c).on('end', () => { got.push([q.method, q.url, q.headers['x-title'], b]); a.end('{}'); }); }).listen(0, '127.0.0.1'); await new Promise(f => s.once('listening', f)); const d = mkdtempSync(tmpdir() + '/dd-'); writeFileSync(d + '/market.json', JSON.stringify(M())); writeFileSync(d + '/us.json', '{"rows":[]}'); writeFileSync(d + '/stocks.json', JSON.stringify({ cols: Object.keys(r), rows: [Object.values(r)] }));
   const run = env => new Promise(f => { const p = spawn(process.execPath, ['scripts/notify.mjs'], { env: { ...process.env, OUT_DIR: d, CACHE_DIR: d, NTFY_URL: `http://127.0.0.1:${s.address().port}`, NTFY_TOPIC: '', DD_ALERTS: '', SITE_PASSWORD: '', GITHUB_REPOSITORY: '', ...env } }); let o = ''; p.stdout.on('data', c => o += c); p.on('close', () => f(o)); });
   assert.match(await run({}), /沒有打開手機推播/); assert.match(await run({ NTFY_TOPIC: 'short' }), /10 到 64/); assert.equal(got.length, 0);
-  const o = await run({ NTFY_TOPIC: 'dd-abcdefgh1234', DD_ALERTS: JSON.stringify({ al: [{ id: '2330', op: 'dn', p: 105 }] }) }); assert.match(o, /已送出 2 則/); assert.doesNotMatch(o, /台積電|2330|abcdefgh/); assert.equal(got[1][1], '/dd-abcdefgh1234'); assert.match(got[1][3], /台積電/); assert.deepEqual(JSON.parse(readFileSync(d + '/notify.json', 'utf8')), { day: '2026-12-24', on: [marker('dd-abcdefgh1234')('2330|dn|105')] }); assert.doesNotMatch(readFileSync(d + '/notify.json', 'utf8'), /2330|105/, '別人看得到快取，所以只留編號'); s.close();
+  const o = await run({ NTFY_TOPIC: 'dd-abcdefgh1234', DD_ALERTS: JSON.stringify({ al: [{ id: '2330', op: 'dn', p: 105 }] }) }); assert.match(o, /已送出 2 則/); assert.doesNotMatch(o, /台積電|2330|abcdefgh/); assert.equal(got[1][1], '/dd-abcdefgh1234'); assert.match(got[1][3], /台積電/); assert.deepEqual(JSON.parse(readFileSync(d + '/notify.json', 'utf8')), { day: '2026-12-24', on: [marker('dd-abcdefgh1234')('2330|dn|105')], did: {} }); assert.doesNotMatch(readFileSync(d + '/notify.json', 'utf8'), /2330|105/, '別人看得到快取，所以只留編號'); s.close();
 });
 
 test('設好停損之後股票才分割或減資：價位換算成現在的股數，不會誤報跌破停損', () => {

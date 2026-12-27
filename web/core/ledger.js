@@ -69,12 +69,13 @@ export function book(tx, until = '9999') {
   }
   return { hold: Object.values(P).filter(h => h.shares > 0).map(h => ({ ...h, cost: h.amt / h.shares })), closed, divs, bad };
 }
-// 最近一個交易日賺賠多少（各股自己的幣別）：前一天就有的算「收盤 − 昨收」，當天買的算「收盤 − 買進價」，當天賣的算「賣出價 − 昨收」；資料日之後的買賣還不算
+// 最近一個交易日賺賠多少（各股自己的幣別）：前一天就有的算「收盤 − 昨收」，當天買的算「收盤 − 買進價」，當天賣的算「賣出價 − 昨收」；資料日之後的買賣還不算。
+// 台股那一檔的報價還停在前一天（上市、上櫃公布時間不同）：今天還不知道，不能把昨天的漲跌當成今天的
 export function dayGain(tx, price, asOf) {
   const out = {};
   for (const { t, after } of postings(tx).rows) {
     const id = t.id, r = price[id], d = r?.asOf || asOf;
-    if (!d || t.d > d || r?.c == null || r.pv == null) continue;
+    if (!d || t.d > d || r?.c == null || r.pv == null || !isUS(id) && d < asOf) continue;
     if (t.d < d || t.t === 'split' || t.t === 'stk') {
       if (after > 0) out[id] = after * (r.c - r.pv);
       else delete out[id];

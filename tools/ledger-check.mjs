@@ -30,7 +30,7 @@ try {
     assert.equal(await visit(p, 'log'), false);
     const note = p.locator('#out .alert').filter({ hasText: '整筆未計入' });
     assert.match(await note.innerText(), /當時只有 10 股/);
-    const gain = p.locator('#out .kpis > div').filter({ hasText: '已實現損益' }).locator('b');
+    const gain = p.locator('#out > p').filter({ hasText: '已實現' }).locator('.num').first(); // 1.8.0 起總數寫在交易紀錄最上面那一句，勝率和習慣在績效頁
     assert.equal(await gain.innerText(), '0');
     assert.deepEqual(await records(), [buy, sell]);
     await note.evaluate(e => e.scrollIntoView({ block: 'center', behavior: 'instant' }));

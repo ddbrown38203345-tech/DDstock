@@ -56,6 +56,7 @@ export function verify(dir, { cache = null, now = Date.now() } = {}) {
     if (names.has(id + '.json') || details.has(id + '.json') || r.days != null) {
       // 上市、上櫃可能分開更新。總表只標第一檔的日期，有同一筆行情快取時依各自日期核對。
       const q = quotes?.[id], date = q?.date && q.c === r.c && q.mk === r.mk ? q.date : S.asOf, missing = [];
+      if (r.asOf && r.asOf !== date) errors.push('個股報價日');
       errors.push(...pairedErrors(r, read('s/' + id), read('k/' + id), date, M.asOf, missing));
       if (missing.length) unpaired.push(id + ' ' + missing.join('、'));
     }
