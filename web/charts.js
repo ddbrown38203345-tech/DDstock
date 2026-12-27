@@ -68,6 +68,16 @@ export const spark = (a, w = 96, h = 28, color) => { if (!a?.length) return ''; 
 const rgb = v => (css(v).match(/\d+/g) || [64, 64, 64]).map(Number);
 export function tint(full = 4) { const U = rgb('--up-deep'), D = rgb('--dn-deep'), F = rgb('--flat'); return v => { if (v == null) return 'transparent'; if (!v) return `rgb(${F.join(' ')})`; const t = Math.min(1, Math.abs(v) / full), c = v > 0 ? U : D; return `rgb(${F.map((x, i) => Math.round(x + (c[i] - x) * (0.25 + t * 0.75))).join(' ')})`; }; }
 // 資金地圖：面積＝成交金額，顏色＝漲跌
+// 把一堆數字排進長方形，面積照比例，盡量接近正方形。items：[{ v }, …]，回傳 [{ z 原本那一項, x, y, w, h }, …]
+export function squarify(items, W, H) {
+  const out = [], tot = items.reduce((s, x) => s + x.v, 0) || 1; let r = { x: 0, y: 0, w: W, h: H }, rest = items.map(x => ({ at: x, a: x.v / tot * W * H })).filter(x => x.a > 0).sort((a, b) => (a.at.dim ? 1 : 0) - (b.at.dim ? 1 : 0) || b.a - a.a);
+  while (rest.length) {
+    const side = Math.max(0.01, Math.min(r.w, r.h)); let row = [], best = Infinity; for (const it of rest) { const t = [...row, it], s = t.reduce((q, z) => q + z.a, 0), worst = Math.max(...t.map(z => Math.max(side * side * z.a / (s * s), s * s / (side * side * z.a)))); if (worst > best) break; row = t; best = worst; }
+    const s = row.reduce((q, z) => q + z.a, 0), th = s / side; let o = 0; for (const z of row) { const len = z.a / th; out.push(r.w >= r.h ? { z: z.at, x: r.x, y: r.y + o, w: th, h: len } : { z: z.at, x: r.x + o, y: r.y, w: len, h: th }); o += len; }
+    r = r.w >= r.h ? { x: r.x + th, y: r.y, w: r.w - th, h: r.h } : { x: r.x, y: r.y + th, w: r.w, h: r.h - th }; rest = rest.slice(row.length);
+  }
+  return out;
+}
 export function treemap(el, items) {
   const mix = tint(4);
   // 放得下才寫字：先試全名，再試簡稱和小字，最後只留前兩個字，不要留一片空白
@@ -80,13 +90,36 @@ export function treemap(el, items) {
     return w >= 35 && h >= 24 ? ['s', `<b>${esc([...(z.short || z.name)].slice(0, 2).join(''))}</b>`] : ['', ''];
   };
   fit(el, W => {
-    const H = el.clientHeight, out = [], tot = items.reduce((s, x) => s + x.v, 0); let r = { x: 0, y: 0, w: W, h: H }, rest = items.map(x => ({ ...x, at: x, a: x.v / tot * W * H })).sort((a, b) => b.a - a.a);
-    while (rest.length) { const side = Math.min(r.w, r.h); let row = [], best = Infinity; for (const it of rest) { const t = [...row, it], s = t.reduce((q, z) => q + z.a, 0), worst = Math.max(...t.map(z => Math.max(side * side * z.a / (s * s), s * s / (side * side * z.a)))); if (worst > best) break; row = t; best = worst; } const s = row.reduce((q, z) => q + z.a, 0), th = s / side; let o = 0; for (const z of row) { const len = z.a / th; out.push(r.w >= r.h ? { z, x: r.x, y: r.y + o, w: th, h: len } : { z, x: r.x + o, y: r.y, w: len, h: th }); o += len; } r = r.w >= r.h ? { x: r.x + th, y: r.y, w: r.w - th, h: r.h } : { x: r.x, y: r.y + th, w: r.w, h: r.h - th }; rest = rest.slice(row.length); }
-    el.innerHTML = out.map(({ z, x, y, w, h }) => { const [c, t] = tag(z, w, h); return `<a data-i="${items.indexOf(z.at)}" ${c ? `class="${c}"` : ''} ${z.href ? `href="${esc(z.href)}"` : 'tabindex="0" role="button"'} title="${esc(`${z.name}　${z.chg > 0 ? '+' : ''}${n(z.chg, 2)}%　成交 ${n(z.v)} 億${z.sub ? '　' + z.sub : ''}`)}" style="left:${x + 1}px;top:${y + 1}px;width:${Math.max(0, w - 2)}px;height:${Math.max(0, h - 2)}px;background:${mix(z.chg)}">${t}</a>`; }).join('');
+    el.innerHTML = squarify(items, W, el.clientHeight).map(({ z, x, y, w, h }) => { const [c, t] = tag(z, w, h); return `<a data-i="${items.indexOf(z)}" ${c ? `class="${c}"` : ''} ${z.href ? `href="${esc(z.href)}"` : 'tabindex="0" role="button"'} title="${esc(`${z.name}　${z.chg > 0 ? '+' : ''}${n(z.chg, 2)}%　成交 ${n(z.v)} 億${z.sub ? '　' + z.sub : ''}`)}" style="left:${x + 1}px;top:${y + 1}px;width:${Math.max(0, w - 2)}px;height:${Math.max(0, h - 2)}px;background:${mix(z.chg)}">${t}</a>`; }).join('');
+  });
+}
+// 區塊圖：大框是產業，裡面一格一檔。面積是 v，顏色看 k（正的漲色、負的跌色，到 full 就是最深）。字的大小跟著格子走，寫不下就不寫
+// groups：[{ name, val 標題旁的字, items: [{ name, v, k, val 格子裡的數字, tip, href }] }]
+export function heat(el, groups, { full = 4, label = '區塊圖' } = {}) {
+  const mix = tint(full), wide = t => [...String(t)].reduce((q, c) => q + (c > '\u2e80' ? 1 : 0.58), 0);
+  fit(el, W => {
+    const H = el.clientHeight, L = groups.map((g, i) => ({ ...g, i, v: g.items.reduce((s, x) => s + x.v, 0) }));
+    el.setAttribute('role', 'group'); el.setAttribute('aria-label', label);
+    el.innerHTML = squarify(L, W, H).map(({ z: g, x, y, w, h }) => {
+      const head = h > 40 && w > 44 ? 20 : 0, iw = Math.max(0, w - 2), ih = Math.max(0, h - head - 2);
+      const cells = squarify(g.items, iw, ih).map(({ z, x: a, y: b, w: cw, h: ch }) => {
+        const size = Math.min(26, (cw - 6) / Math.max(2, wide(z.name)), ch * 0.42), two = size >= 9 && ch >= size * 2.15 && (cw - 4) / wide(z.val) >= 8, one = size >= 9 && ch >= size * 1.15, cutTo = !one && cw >= 24 && ch >= 14 ? [...z.name].slice(0, 2).join('') : '', small = Math.max(9, Math.min(size * 0.72, (cw - 4) / Math.max(1, wide(z.val))));
+        return `<a ${z.href ? `href="${esc(z.href)}"` : 'tabindex="0" role="button"'} data-g="${g.i}" data-k="${g.items.indexOf(z)}" title="${esc(`${z.name}　${z.tip || z.val}`)}" style="left:${a.toFixed(1)}px;top:${(b + head).toFixed(1)}px;width:${Math.max(0, cw - 1).toFixed(1)}px;height:${Math.max(0, ch - 1).toFixed(1)}px;background:${z.dim ? 'var(--card2)' : mix(z.k)}${z.dim ? ';color:var(--soft)' : ''}">${one ? `<b style="font-size:${size.toFixed(1)}px">${esc(z.name)}</b>${two ? `<i style="font-size:${small.toFixed(1)}px">${esc(z.val)}</i>` : ''}` : cutTo ? `<b style="font-size:10px">${esc(cutTo)}</b>` : ''}</a>`;
+      }).join('');
+      return `<div class="hg" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:${iw.toFixed(1)}px;height:${Math.max(0, h - 2).toFixed(1)}px">${head ? `<span>${esc(g.name)}${wide(g.name + g.val) * 12.5 + 14 < w ? ` <em>${esc(g.val)}</em>` : ''}</span>` : ''}${cells}</div>`;
+    }).join('');
+  });
+}
+// 當天走勢的小圖：中間虛線是前一天收盤，上面塗漲色、下面塗跌色。day 的格式見 core/day.js
+let clip = 0;
+export function dayline(el, day, { h = 150, label = '當天走勢' } = {}) {
+  mount(el, h, (w, H) => {
+    const N = (day.z - day.a) / day.s, v = day.p.map((p, i) => [i, p]).filter(x => x[1] != null), P = v.map(x => x[1]), hi = Math.max(...P, day.pv), lo = Math.min(...P, day.pv), pad = 15, y = p => pad + (hi - p) / (hi - lo || 1) * (H - pad * 2 - 6), x = i => i / N * w, d = v.map(([i, p], k) => `${k ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p).toFixed(1)}`).join(''), z = y(day.pv), id = 'dl' + ++clip, end = v.at(-1), up = end[1] >= day.pv, dp = day.pv >= 1000 ? 0 : 2;
+    const area = `${d}L${x(end[0]).toFixed(1)} ${z.toFixed(1)}L${x(v[0][0]).toFixed(1)} ${z.toFixed(1)}Z`, top = v.reduce((a, b) => b[1] > a[1] ? b : a), low = v.reduce((a, b) => b[1] < a[1] ? b : a), tag = ([i, p], dy) => `<text x="${Math.max(22, Math.min(w - 22, x(i))).toFixed(1)}" y="${(y(p) + dy).toFixed(1)}" text-anchor="middle">${n(p, dp)}</text>`, hm = i => { const m = day.a + i * day.s; return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
+    return `<svg width="${w}" height="${H}" role="img" aria-label="${esc(`${label}：前一天收盤 ${n(day.pv, dp)}，最高 ${n(top[1], dp)}，最低 ${n(low[1], dp)}，最後 ${n(end[1], dp)}`)}"><defs><clipPath id="${id}a"><rect width="${w}" height="${Math.max(0, z).toFixed(1)}"/></clipPath><clipPath id="${id}b"><rect y="${z.toFixed(1)}" width="${w}" height="${Math.max(0, H - z).toFixed(1)}"/></clipPath></defs>${[['a', 'up'], ['b', 'dn']].map(([k, c]) => `<g clip-path="url(#${id}${k})"><path d="${area}" fill="var(--${c})" opacity=".16"/><path d="${d}" fill="none" stroke="var(--${c})" stroke-width="2" stroke-linejoin="round"/></g>`).join('')}<path d="M0 ${z.toFixed(1)}H${w}" stroke="var(--c0)" stroke-dasharray="4 4"/><circle cx="${x(end[0]).toFixed(1)}" cy="${y(end[1]).toFixed(1)}" r="3" fill="var(--${up ? 'up' : 'dn'})"/>${tag(top, -5)}${top[1] === low[1] ? '' : tag(low, 14)}${end[0] < N ? `<text x="${w}" y="${H - 2}" text-anchor="end">${hm(N)}</text>` : ''}</svg>`;
   });
 }
 
-// 圓環圖：最多六塊，其餘併成「其他」；回傳第 i 項的顏色，讓旁邊的清單對得起來
 const CAT = [1, 2, 3, 4, 5, 6].map(i => `var(--c${i})`);
 export function donut(el, items, { mid = null, label = '圓環圖' } = {}) {
   const tot = items.reduce((s, x) => s + x.v, 0) || 1, solid = items.map((x, i) => ({ ...x, i })).filter(x => !x.mute), top = solid.slice(0, solid.length > 6 ? 5 : 6), rest = solid.slice(top.length), color = i => { const k = top.findIndex(x => x.i === i); return items[i].mute ? 'var(--c9)' : k >= 0 ? CAT[k] : 'var(--c0)'; };

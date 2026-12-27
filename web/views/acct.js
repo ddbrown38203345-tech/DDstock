@@ -35,6 +35,10 @@ service cloud.firestore {
       allow create: if signed() && email == mail() && request.resource.data.keys().hasOnly(['v', 'k'])
         && request.resource.data.k == get(/databases/$(database)/documents/site/key).data.k;
     }
+    // 盤中快照：GitHub 在開盤日放上來，內容和看盤資料一樣上了鎖。只能讀，網頁改不了
+    match /site/{id} {
+      allow get: if id in ['live', 'tick'] && member();
+    }
     // 打開真實行情的鑰匙。同一份裡的手機通知主題和網站網址由 GitHub 放，網頁改不了
     match /site/key {
       allow get: if member();

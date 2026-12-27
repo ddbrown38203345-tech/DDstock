@@ -20,6 +20,7 @@ import { makeFill, makeMeter, official, redo, toB, toK } from '../lib/fill.mjs';
 import { collect } from '../lib/news.mjs';
 import { unpack, later } from '../web/core/kbars.js';
 import { collectFilings } from '../lib/sec-filings.mjs';
+import { dayOfAll, symOf } from '../lib/intraday.mjs';
 import { THEMES, US } from '../lib/universe.mjs';
 import { INDEX } from '../web/core/indices.js';
 import { mergeTraps } from '../web/core/trap.js';
@@ -92,6 +93,9 @@ async function real() {
   const { twii, cal, last, nextOpen } = indexTape(raw, idx); raw.twii = twii; raw.nextOpen = nextOpen; delete idx.TWII;
   raw.us = idx; raw.amount = Object.fromEntries(raw.taiex.filter(r => r[5] > 0).map(r => [r[0], r[5]]));
   log(`加權指數 ${raw.twii[0][0]} ～ ${last}，共 ${raw.twii.length} 日；櫃買指數 ${raw.otc.length} 日`);
+
+  // 當天每 5 分鐘的走勢，給自選的 K 線牆用。全市場約一百次查詢，不到一分鐘。抓不到就沒有這張小圖，不影響其他
+  raw.day = await use('intraday', 2, () => dayOfAll([...Object.entries(raw.quotes).map(([id, q]) => [id, symOf(id, q.mk === '上櫃')]), ...US.map(u => [u.id, u.id])])) || {};
 
   // 追蹤名單：族群股 ＋ 成交金額前段班 ＋ 通過兩大條件且有流動性者。法人與財報歷史優先補這些
   const mk = Object.fromEntries(raw.list.map(r => [r.id, r.market])), quoted = Object.keys(raw.quotes), inTheme = [...new Set(THEMES.flatMap(t => t.stocks.map(s => s.id)))].filter(id => raw.quotes[id] || !quoted.length);

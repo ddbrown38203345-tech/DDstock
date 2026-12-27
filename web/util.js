@@ -63,7 +63,7 @@ const widen = t => t.cols ? { asOf: t.asOf, rows: t.rows.map(r => Object.fromEnt
 const kept = {}; export const know = name => kept[name] ??= fetch(`know/${name}.json`).then(r => { if (!r.ok) throw new Error(`讀不到 ${name}（${r.status}）`); return r.json(); }).catch(e => { delete kept[name]; throw e; });
 export const load = name => memo['=' + name] ??= (async () => { const [d, id] = name.split('/'); if (id && PK[d]) { const p = (await get(`${d}-${packOf(id, PK[d])}`))[id]; if (!p) throw new Error(`讀不到 ${name}`); return p; } return widen(await get(name)); })().catch(e => { delete memo['=' + name]; throw e; });
 // K 線：解壓縮成 { bars, factor, chip, big }
-export const loadK = async id => { const r = await load('k/' + id), { k, id: _, name, index, us, theme, big, sp, ...chip } = r; r.u ??= unpack(k); return { ...r.u, chip, big: big || null, sp: sp || [], name }; };
+export const loadK = async id => { const r = await load('k/' + id), { k, id: _, name, index, us, theme, big, sp, day, ...chip } = r; r.u ??= unpack(k); return { ...r.u, chip, big: big || null, sp: sp || [], day: day || null, name }; };
 export const all = async () => { const [a, b] = await Promise.all([load('stocks'), load('us').catch(() => ({ rows: [] }))]); const by = Object.fromEntries([...a.rows, ...b.rows].map(r => [r.id, r])); refit(by); await loadLines(by, a.asOf); return by; };
 
 // ── 只存在這個瀏覽器的資料 ──

@@ -104,6 +104,7 @@ async function admit() {
   const raw = rawKey(); let h; try { h = await P.hub(); } catch (e) { if (e.status !== 403 || !raw) throw e; await P.join(raw); h = await P.hub(); }
   if (h?.k && await current(h.k)) return h; if (!raw) return null; await P.share(raw); return { t: '', url: '', ...h, k: raw };
 }
+export const snap = async k => P && signed() ? P.board(k) : null;
 export const share = k => P.share(k), info = () => P.info(), members = () => P.members(), remove = m => P.remove(m), sendPush = (o, name) => P.sendPush(o, name), ackPush = () => P.ackPush();
 // 門口（gate.js）：登入，拿打開真實行情的鑰匙；不碰這台的任何紀錄。back：從 Google 回來時網址帶的內容
 // 回傳 key 鑰匙（還沒放過是空字串）、no 沒有從專用連結加進來過的 Gmail（gone 登入紀錄刪掉了沒）、again 要重新登入、err 為什麼不行

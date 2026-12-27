@@ -1,6 +1,7 @@
 // 自選：台股和美股分開看，分群組、自己排順序、K 線牆、到價提醒
 import { $, $$, esc, load, loadK, n, px, delta, money, act, go, all, lists, alarms, trail, toast, store, fileOf, md, RANK, chipWord } from '../util.js';
-import { mini } from '../charts.js';
+import { mini, dayline } from '../charts.js';
+import { ticks } from '../board.js';
 import { adjust, resample } from '../core/kbars.js';
 import { mine } from '../book.js';
 import { stockField, bindStock, stockOf } from '../lookup.js';
@@ -14,7 +15,7 @@ const US_COLS = COLS.filter(c => !['cv', 'score', 'f5', 't5', 'pe'].includes(c[0
 const isUS = id => !/^\d/.test(id), MK = [['tw', '台股'], ['us', '美股']];
 
 export default async function (box, _, sub) {
-  const [by, m] = await Promise.all([all(), load('market')]), st = { view: 'list', unit: 'D', sort: '', dir: -1, mk: 'tw', ...store.get('watch', {}) }, held = new Set(mine.calc().hold.map(h => h.id)); let io = null, editing = false;
+  const [by, m] = await Promise.all([all(), load('market')]), was = store.get('watch', {}), st = { sort: '', dir: -1, mk: 'tw', ...was, ...(was.v === 2 ? {} : { v: 2, view: 'wall', unit: '1' }) }, held = new Set(mine.calc().hold.map(h => h.id)); let io = null, editing = false;
   box.innerHTML = `${subnav('watch', 'watch')}<div class="row between"><h1>自選股</h1><span id="ms"></span></div>
   <div class="chips slide" id="gs" style="margin-top:14px"></div>
   <form class="row addf" id="add">${stockField('ai', '加入股票')}<button class="main">加入</button></form>
@@ -40,7 +41,7 @@ export default async function (box, _, sub) {
     shown = JSON.stringify(W);
     $('#ms', box).innerHTML = any ? `<span class="seg" role="group" aria-label="市場">${MK.map(([k, t]) => `<button data-mk="${k}" aria-pressed="${k === mk}" ${only(g, k).length ? '' : 'disabled'}>${t}（${only(g, k).length}）</button>`).join('')}</span>` : '';
     $('#gs', box).innerHTML = W.g.map((x, i) => `<button data-g="${i}" aria-pressed="${i === W.cur}">${esc(x.n)}（${x.ids.length}）</button>`).join('') + '<button data-x="new">＋ 新群組</button>';
-    $('#gt', box).innerHTML = editing ? `<button data-x="name">改名稱</button>${W.g.length > 1 ? '<button data-x="drop">刪除群組</button>' : ''}<span style="flex:1"></span><button class="main" data-x="done">完成</button>` : `<span class="seg" role="group" aria-label="顯示方式"><button data-v="list" aria-pressed="${st.view === 'list'}">清單</button><button data-v="wall" aria-pressed="${st.view === 'wall'}">K 線牆</button></span>${st.view === 'wall' ? `<span class="seg" role="group" aria-label="K 線週期">${[['D', '日線'], ['W', '週線'], ['M', '月線']].map(([k, t]) => `<button data-u="${k}" aria-pressed="${st.unit === k}">${t}</button>`).join('')}</span>` : any ? wideBtn() : ''}<span style="flex:1"></span>${any || W.g.length > 1 ? '<button data-x="edit">編輯</button>' : ''}`;
+    $('#gt', box).innerHTML = editing ? `<button data-x="name">改名稱</button>${W.g.length > 1 ? '<button data-x="drop">刪除群組</button>' : ''}<span style="flex:1"></span><button class="main" data-x="done">完成</button>` : `<span class="seg" role="group" aria-label="顯示方式"><button data-v="wall" aria-pressed="${st.view === 'wall'}">K 線牆</button><button data-v="list" aria-pressed="${st.view === 'list'}">清單</button></span>${st.view === 'wall' ? `<span class="seg" role="group" aria-label="K 線週期">${[['1', '當日'], ['D', '日線'], ['W', '週線'], ['M', '月線']].map(([k, t]) => `<button data-u="${k}" aria-pressed="${st.unit === k}">${t}</button>`).join('')}</span>` : any ? wideBtn() : ''}<span style="flex:1"></span>${any || W.g.length > 1 ? '<button data-x="edit">編輯</button>' : ''}`;
     if (!any) { out.innerHTML = `<div class="card"><p>這個群組還沒有股票。在上面輸入代號或名稱，或到任何個股頁按「☆ 自選」。</p><p style="margin-top:10px"><a class="btn" href="#pick">去選股</a></p></div>`; return; }
     if (editing) {
       out.innerHTML = `<ul class="card ed">${ids.map(id => `<li data-id="${esc(id)}"><button type="button" data-grip aria-label="調整 ${esc(name(id))} 的順序：按住上下拉，或按上下鍵">≡</button><span><b>${esc(name(id))}</b> <small>${esc(id)}</small></span><button type="button" data-top>置頂</button>${W.g.length > 1 ? `<select data-mv aria-label="把 ${esc(name(id))} 移到"><option value="">移到…</option>${W.g.map((x, i) => i === W.cur ? '' : `<option value="${i}">${esc(x.n)}</option>`).join('')}</select>` : ''}<button type="button" data-del aria-label="移除 ${esc(name(id))}">移除</button></li>`).join('')}</ul><small>按住 ≡ 上下拉就能換順序。</small>`;
@@ -50,9 +51,14 @@ export default async function (box, _, sub) {
     const line = `<p class="mute" style="margin-bottom:10px">${md(day)} 收盤，${mk === 'us' ? '美股' : '台股'}有 <span class="up">${up} 檔漲</span>、<span class="dn">${dn} 檔跌</span>，${ok ? `其中 ${ok} 檔可以分批買` : '目前沒有可以買的'}。${gone.length ? `找不到資料的有 ${esc(gone.join('、'))}，可能已經下市。` : ''}</p>`;
     if (st.view === 'list') out.innerHTML = line + listTable({ first: r => nameCell(r, held.has(r.id) ? ' <span class="tag">持有</span>' : ''), cols, rows: R, st, href: r => go(r.id) }) + `<small>${st.sort ? '再按一次欄位名稱會反過來排，按第三次回到你自己排的順序。' : '按欄位名稱可以排序；要改自己的順序，按「編輯」。'}<span class="pro">綜合分數越高越好，風險分數越低越穩。</span></small>`;
     else {
-      out.innerHTML = `${line}<div class="wall">${R.map(r => `<a href="${go(r.id)}" data-w="${esc(r.id)}"><span class="row between"><span><b>${esc(r.name)}</b> <small>${esc(r.id)}</small></span><span>${delta(r.chg)}</span></span><span class="row between"><small>${px(r.c)}${r.cv == null ? '' : `　籌碼 ${chipWord(r.cv)}`}</small>${act(r.act)}</span><div data-c style="height:150px"></div></a>`).join('')}</div>`;
+      out.innerHTML = `${line}<div class="wall">${R.map(r => `<a href="${go(r.id)}" data-w="${esc(r.id)}"><span class="row between"><span><b>${esc(r.name)}</b> <small>${esc(r.id)}</small></span><span data-n>${delta(r.chg)}</span></span><span class="row between"><small><span data-p>${px(r.c)}</span>${st.unit === '1' ? ' <span data-d></span>' : ''}${r.cv == null ? '' : `　籌碼 ${chipWord(r.cv)}`}</small>${act(r.act)}</span><div data-c style="height:150px"></div></a>`).join('')}</div>`;
       // 捲到才載入，檔數多也不會卡
-      io = new IntersectionObserver(es => es.filter(e => e.isIntersecting).forEach(async e => { io.unobserve(e.target); const el = $('[data-c]', e.target); try { const K = await loadK(fileOf(e.target.dataset.w)); if (el.isConnected) mini(el, resample(adjust(K.bars, K.factor), st.unit).bars, { h: 150, count: st.unit === 'D' ? 80 : 60, label: 'K 線縮圖' }); } catch { el.innerHTML = '<p class="mute">沒有 K 線資料</p>'; } }), { rootMargin: '200px' }); $$('[data-w]', out).forEach(a => io.observe(a));
+      io = new IntersectionObserver(es => es.filter(e => e.isIntersecting).forEach(async e => { io.unobserve(e.target); const el = $('[data-c]', e.target); const id = e.target.dataset.w; try {
+        const K = await loadK(fileOf(id)); if (st.unit === '1') {
+          // 盤中有快照就用今天的，沒有就是前一個交易日整天。沒有分時的（剛上市、當天沒成交）改畫日線
+          const T = isUS(id) ? null : await ticks(m.asOf), day = T?.of(id) || K.day, say = $('[data-d]', e.target); if (!el.isConnected) return; if (T?.of(id)) { const c = day.p.findLast(v => v != null); $('[data-n]', e.target).innerHTML = delta((c / day.pv - 1) * 100); $('[data-p]', e.target).textContent = px(c); } say.textContent = day ? T?.of(id) ? `今天 ${T.when}` : md(day.d) : '日線'; if (day) return dayline(el, day, { h: 150, label: `${name(id)}當天走勢` });
+        }
+        if (el.isConnected) mini(el, resample(adjust(K.bars, K.factor), st.unit === '1' ? 'D' : st.unit).bars, { h: 150, count: 'D1'.includes(st.unit) ? 80 : 60, label: 'K 線縮圖' }); } catch { el.innerHTML = '<p class="mute">沒有 K 線資料</p>'; } }), { rootMargin: '200px' }); $$('[data-w]', out).forEach(a => io.observe(a));
     }
   }
   function drawAl() {

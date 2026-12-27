@@ -1,14 +1,15 @@
-# 開盤日的盤中檢查停損和到價，碰到就送到手機。沒有打開手機推播的，看一下就結束。不使用 AI。
+# 開盤日的盤中檢查停損和到價，碰到就送到手機；再把全市場的漲跌和當天走勢放一份快照給網頁。不使用 AI。
 # 這是補強，不是即時通知：GitHub 的排程常常晚半小時以上才開始，沒有富果金鑰時報價也慢 20 分鐘。要一碰到就賣，請用券商的智慧單。
 name: 盤中檢查停損
 on:
   workflow_dispatch:
   push:
-    paths: ['.github/workflows/watch.yml', 'lib/quotes.mjs']   # 改到抓報價的程式時，跑一次確認沒壞
+    paths: ['.github/workflows/watch.yml', 'lib/quotes.mjs', 'lib/intraday.mjs', 'scripts/board.mjs']   # 改到抓報價的程式時，跑一次確認沒壞
   schedule:
     - cron: '47 0 * * 1-5'          # 台灣 08:47。GitHub 通常會晚，所以開盤前就先排
     - cron: '7,27,47 1-4 * * 1-5'   # 台灣 09:07 到 12:47，每 20 分鐘
-    - cron: '7,27 5 * * 1-5'        # 台灣 13:07、13:27
+    - cron: '7,27,47 5 * * 1-5'     # 台灣 13:07、13:27、13:47
+    - cron: '3,23 6 * * 1-5'        # 台灣 14:03、14:23：收盤後再放一次快照。報價慢 20 分鐘，13:50 以後才有收盤價
 permissions:
   contents: read
 concurrency:
@@ -38,6 +39,8 @@ jobs:
         run: node scripts/notify.mjs --try
         env:
           FUGLE_KEY: ${{ secrets.FUGLE_KEY }}
+      - if: steps.want.outputs.try
+        run: node scripts/board.mjs --try
       # 手機送來的設定和股票對照表，在「更新看盤資料」存的快取裡。這裡只讀不存
       - if: steps.want.outputs.live
         uses: actions/cache/restore@v5
@@ -67,3 +70,10 @@ jobs:
         with:
           path: cache/live.json
           key: live-${{ github.run_id }}-${{ github.run_attempt }}
+      # 選用：全市場的盤中快照，上鎖後放到自己的 Firebase，給網頁的區塊圖和 K 線牆用。停損檢查先做完才輪到它，失敗也不影響
+      - if: steps.want.outputs.live
+        continue-on-error: true
+        run: node scripts/board.mjs
+        env:
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}

@@ -4,6 +4,7 @@ import { FIELDS, F, SETS, make, widen, run, say, cleanConds } from '../core/scre
 import { DEFAULT_RULES, marginLabel } from '../core/stock.js';
 import { mine } from '../book.js';
 import { modal } from './forms.js';
+import { heatBox } from './heat.js';
 import { sortRows, listTable, nameCell, wideBtn, turn, subnav, easyNote, EASY } from './parts.js';
 
 const show = { mu: r => marginLabel(r.mu) ?? '—', act: r => act(r.act), c: r => px(r.c), chg: r => delta(r.chg), cv: r => chipWord(r.cv), pe: r => r.pe == null ? '虧損／無' : n(r.pe, 1), risk: r => r.risk == null ? '—' : (r.risk >= 65 ? '高 ' : r.risk >= 40 ? '中 ' : '低 ') + n(r.risk) }, HEAD = { act: '燈號', c: '收盤', chg: '漲跌', cv: '籌碼', score: '綜合', risk: '風險', rc: '營收年增', r20: '近 20 日', f5: '外資 5 日（億）', t5: '投信 5 日（億）' }, TONE = { c: 'a', chg: 'b', act: 'c', risk: 'c', cv: 'c' };
@@ -55,7 +56,8 @@ export default async function (box) {
   const saved = () => store.get('scr', []).filter(x => !x.x), put = o => { const l = store.get('scr', []), i = l.findIndex(x => x.i === o.i), v = { ...o, u: Date.now() }; if (i < 0) l.push(v); else l[i] = v; return store.set('scr', l); };
   // 自訂組合仍排最前面。內建的「成長」沿用原先的條件和排序。
   const first = s => ['safe', 'grow'].includes(s[0]), presets = [...SETS.filter(first), ...SETS.filter(s => !first(s))];
-  box.innerHTML = `${subnav('pick', 'pick')}<h1>選股</h1><p class="mute" style="margin-top:6px">先選組合再改條件。另看<a href="#learn">策略教室</a>。</p><div id="sets"></div><div id="out"><div id="pick-result" aria-live="polite"></div><div id="tags"></div><div class="card pro" id="ed" style="margin-top:12px" hidden></div><div id="pick-list"></div></div>`;
+  box.innerHTML = `${subnav('pick', 'pick')}<h1>選股</h1><section id="heat"></section><h2>用條件找股票</h2><p class="mute">先選組合再改條件。另看<a href="#learn">策略教室</a>。</p><div id="sets"></div><div id="out"><div id="pick-result" aria-live="polite"></div><div id="tags"></div><div class="card pro" id="ed" style="margin-top:12px" hidden></div><div id="pick-list"></div></div>`;
+  heatBox($('#heat', box)).catch(e => console.warn('區塊圖畫不出來：', e.message));
   const change = keep => { st.set = saved().some(x => x.i === st.set) ? st.set : ''; count = 50; draw(keep); };
   const use = (id, c, sort, dir, th) => { Object.assign(st, { set: id, c: structuredClone(c), sort, dir, ...(th ? { th } : {}) }); count = 50; draw(); };
 

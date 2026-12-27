@@ -1,12 +1,13 @@
 // 資金地圖：面積＝成交金額，顏色＝漲跌。電腦點一下就進去；手機先跳出小卡，看完再決定要不要進去
 import { $, $$, esc, load, n, md, go, press, store, settings, delta, money } from '../util.js';
 import { treemap } from '../charts.js';
+import { heatBox } from './heat.js';
 import { subnav } from './parts.js';
 
-const K = [['ind', '依產業'], ['th', '依族群'], ['stk', '依個股']];
+const K = [['all', '產業＋個股'], ['ind', '只看產業'], ['th', '只看族群'], ['stk', '只看個股']];
 export default async function (box) {
-  const [m, t, S] = await Promise.all([load('market'), load('themes'), load('stocks')]), hint = { us: '綠色上漲、紅色下跌', cb: '橘色上漲、藍色下跌' }[settings().color] || '紅色上漲、綠色下跌', by = Object.fromEntries(S.rows.map(r => [r.id, r])), touch = matchMedia('(hover:none)').matches || innerWidth <= 760; let now = store.get('map', 'ind'); if (!K.some(k => k[0] === now)) now = 'ind';
-  box.innerHTML = `${subnav('market', 'map')}<h1>資金地圖</h1><p class="mute">${md(m.asOf)} 收盤。格子越大成交越多，${hint}，顏色越深漲跌越多。</p><div class="chips" style="margin:12px 0">${K.map(([k, v]) => `<button data-m="${k}" aria-pressed="${k === now}">${v}</button>`).join('')}</div><div id="tree" class="tree tall"></div><div id="card" aria-live="polite"></div><div id="rest"></div><small id="mnote"></small>`;
+  const [m, t, S] = await Promise.all([load('market'), load('themes'), load('stocks')]), hint = { us: '綠色上漲、紅色下跌', cb: '橘色上漲、藍色下跌' }[settings().color] || '紅色上漲、綠色下跌', by = Object.fromEntries(S.rows.map(r => [r.id, r])), touch = matchMedia('(hover:none)').matches || innerWidth <= 760; let now = store.get('map2', 'all'); if (!K.some(k => k[0] === now)) now = 'all';
+  box.innerHTML = `${subnav('market', 'map')}<h1>資金地圖</h1><p class="mute" id="mlead">${md(m.asOf)} 收盤。格子越大成交越多，${hint}，顏色越深漲跌越多。</p><div class="chips" style="margin:12px 0">${K.map(([k, v]) => `<button data-m="${k}" aria-pressed="${k === now}">${v}</button>`).join('')}</div><div id="heat"></div><div id="tree" class="tree tall"></div><div id="card" aria-live="polite"></div><div id="rest"></div><small id="mnote"></small>`;
   const share = v => `占全市場 ${n(v / S.rows.reduce((s, r) => s + (r.ind === 'ETF' ? 0 : r.amt || 0), 0) * 100, 1)}%`;
   // 每一格：名稱、成交金額、漲跌、要去哪、幾個重點
   const items = {
@@ -18,7 +19,7 @@ export default async function (box) {
   const card = x => `<div class="card" style="margin-top:12px"><div class="row between"><h3>${esc(x.name)}</h3><b>${delta(x.chg)}</b></div><p class="mute">成交 ${n(x.v)} 億，${share(x.v)}</p><p class="few">${x.rows.map(([k, v]) => `<span><small>${k}</small>${v}</span>`).join('')}</p>${x.top?.length ? `<div class="chips" style="margin-top:10px">${x.top.slice(0, 5).map(q => `<a class="btn" href="${go(q.id)}">${esc(q.name)} ${delta(q.chg, 1)}</a>`).join('')}</div>` : ''}<p style="margin-top:12px">${link(x)}</p></div>`;
   let L = [];
   const draw = k => {
-    store.set('map', k); now = k; const e = $('#tree', box).cloneNode(false); $('#tree', box).replaceWith(e); L = items[k](); $('#card', box).innerHTML = ''; // 太小的格子寫不下字，也按不準，收到下面的清單
+    store.set('map2', k); now = k; const full = k === 'all'; for (const i of ['#tree', '#card', '#rest', '#mnote', '#mlead']) $(i, box).hidden = full; $('#heat', box).hidden = !full; if (full) { if (!$('#heat', box).children.length) heatBox($('#heat', box), { tall: true }); return; } const e = $('#tree', box).cloneNode(false); $('#tree', box).replaceWith(e); L = items[k](); $('#card', box).innerHTML = ''; // 太小的格子寫不下字，也按不準，收到下面的清單
     const area = e.clientWidth * e.clientHeight; let sum = 0, cap = 0; for (const x of L) { if (cap && x.v / (sum + x.v) * area < 2100) break; sum += x.v; cap++; } const big = L.slice(0, cap), rest = L.slice(cap);
     treemap(e, big); e.onclick = v => { const a = v.target.closest('[data-i]'); if (!a) return; const x = big[+a.dataset.i]; if (!touch && x.href && !v.detail) return; if (touch || !x.href) { v.preventDefault(); $$('[data-i]', e).forEach(q => q.classList.toggle('on', q === a)); $('#card', box).innerHTML = card(x); $('#card', box).scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } };
     $('#rest', box).innerHTML = rest.length ? `<details class="fold" style="margin-top:12px"><summary>格子太小，放不進圖裡的 ${rest.length} 個</summary><div class="card"><table><tbody>${rest.map(x => `<tr ${x.href ? `data-go="${x.href}"` : ''}><td>${x.href ? `<a href="${x.href}"><b>${esc(x.name)}</b></a>` : `<b>${esc(x.name)}</b>`}</td><td>${delta(x.chg)}</td><td class="num">${n(x.v, x.v < 10 ? 1 : 0)} 億</td></tr>`).join('')}</tbody></table></div></details>` : '';
