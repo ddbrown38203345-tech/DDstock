@@ -15,6 +15,7 @@ import { tidy, withQuote, keepOld, applyEx, mergeEx, jumped, mergeRows, unsplit,
 import { makeFill, makeMeter, official, redo, toB, toK } from '../lib/fill.mjs';
 import { collect } from '../lib/news.mjs';
 import { unpack, later } from '../web/core/kbars.js';
+import { collectFilings } from '../lib/sec-filings.mjs';
 import { THEMES, US } from '../lib/universe.mjs';
 import { INDEX } from '../web/core/indices.js';
 import { mergeTraps } from '../web/core/trap.js';
@@ -148,7 +149,12 @@ async function real() {
     const div = (/^00/.test(id) ? etfDiv : fixDiv)(c.dv, c.xr, u.bars, { from: listed[id] || '', upto: c.fm, sp: c.sp })?.map(r => { const m = later(sp, r[0]); return m === 1 ? r : [...r.slice(0, 4), m]; }) || null;
     return { bars, adj, factor: adj.map((v, i) => v / bars[i][4]), k: cut || flat || a || keep ? toK({ bars, adj }) : c.k, div, sp, off };
   }; raw.chip = id => read(`c/${id}`) || {}; raw.finHist = id => read(`fin/${id}`) || {};
-  raw.open = await collectOpen(raw, { offline: OFFLINE, warnings: failures });
+  // 和現有公開資料同一輪，各自失敗時仍保留其他來源。SEC 的間隔由 http.mjs 一起控管。
+  [raw.open, raw.sec] = await Promise.all([
+    collectOpen(raw, { offline: OFFLINE, warnings: failures }),
+    collectFilings({ ids: US.map(u => u.id), today, offline: OFFLINE })
+      .catch(() => Object.fromEntries(US.map(u => [u.id, { unavailable: true }]))),
+  ]);
   raw.failures = failures; return raw;
 }
 
