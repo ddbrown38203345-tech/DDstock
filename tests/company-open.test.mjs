@@ -338,3 +338,16 @@ test('個股分開顯示毛利率和營益率的缺值，保留小數第二位�
   assert.equal(ratioLabel('2026-Q1'), '2026 年第 1 季');
   for (const s of [undefined, '2026-Q5', '<img src=x>']) assert.equal(ratioLabel(s), '');
 });
+
+test('新下載的比率表只收有年度和季別的列，不拿同表的其他公司推算期別', () => {
+  const good = { ...quarter, 毛利率: '18.87', 營業利益率: '0', 稅後純益率: '5.71' };
+  const lost = { 公司代號: '9992', 毛利率: '18.87', 營業利益率: '0', 稅後純益率: '5.71' };
+  const otc = { SecuritiesCompanyCode: '9993', Year: '115', 毛利率: '11' };
+  const result = parseRatios([good, lost], [otc], { requirePeriod: true });
+  assert.deepEqual(Object.keys(result), [id]);
+  assert.equal(result[id].period, '2026-Q3');
+  const eps = { year: 115, q: 1, sales: 1000000 };
+  assert.equal(mergeFin([], eps, result['9992'])[0][2], null);
+  assert.equal(mergeFin([], eps, { gm: 18.87, market: '上市' })[0][2], null);
+  assert.equal(mergeFin([], eps, { gm: 18.87, market: '上市', period: '2026-Q1' })[0][2], 188700);
+});
