@@ -18,6 +18,8 @@ await mkdir(`${OUT}/data`); const [stocks, market] = [await json(`${DATA}/stocks
 // 排行只列成交 3,000 萬元以上的，策略教室會畫出真實例子和今天符合的股票，所以這些都要有 K 線
 const keep = new Set([...stocks.rows.filter(r => r[at('core')] || r[at('ind')] === 'ETF' || r[at('amt')] >= 0.3).map(r => r[at('id')]), ...market.industries.flatMap(i => i.top.map(t => t.id)), ...lab.rules.flatMap(r => [...r.eg.filter(Boolean).map(e => e.id), ...r.now]), ...lab.pats.flatMap(p => p.now), ...(lab.says || []).flatMap(p => p.now)]);
 if (market.activity) await cp(`${DATA}/activity.json`, `${OUT}/data/activity.json`);
+// 舊版資料還沒有 165 名單。缺檔時保留原本的快照功能，其他複製錯誤仍須回報。
+try { await cp(`${DATA}/scam.json`, `${OUT}/data/scam.json`); } catch (e) { if (e.code !== 'ENOENT') throw e; }
 stocks.rows = stocks.rows.filter(r => keep.has(r[at('id')])); await writeFile(`${OUT}/data/stocks.json`, JSON.stringify(stocks)); for (const f of ['market', 'themes', 'us', 'check', 'cal', 'lab', 'news', 'etf', 'macro', 'trap']) await cp(`${DATA}/${f}.json`, `${OUT}/data/${f}.json`);
 let files = 0; for (const [d, n] of Object.entries(K)) { const packs = Array.from({ length: n }, () => []); for (const f of await readdir(`${DATA}/${d}`)) { const id = f.slice(0, -5); if (keep.has(id) || /^(IX|US|T)_/.test(id)) packs[packOf(id, n)].push(`${JSON.stringify(id)}:${await readFile(`${DATA}/${d}/${f}`, 'utf8')}`); } for (const [i, p] of packs.entries()) { await writeFile(`${OUT}/data/${d}-${i}.json`, `{${p.join(',\n')}}`); files++; } }
 console.log(`快照完成：${OUT}/，個股 ${keep.size} 檔，合併成 ${files} 包，資料日 ${market.asOf}`);
