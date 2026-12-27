@@ -34,7 +34,7 @@ function charges(id, price, qty, selling, discount = 100, bp = 0) {
   const amount = cents(price) * qty;
   if (id === us) return { fee: Math.round(amount * bp / 10000) / 100, tax: 0 };
   const fee = Math.max(20, Math.floor(amount * 1425 * discount / 1e10));
-  const rate = id === bond ? 0 : id === etf ? 1 : 3;
+  const rate = id === bond ? 0 : id === etf || ['9105', '910322', '910861'].includes(id) ? 1 : 3;
   return { fee, tax: selling ? Math.floor(amount * rate / 100000) : 0 };
 }
 
@@ -69,6 +69,12 @@ function ledger(rows) {
   }
   return { shares, basis: basis(), avg: shares ? basis() / shares : 0, realized: cash + basis(), dividends, rejected, sales };
 }
+
+// 另用已知的存託憑證代號核對費用，不能拿正式程式的代號判斷或稅率當答案。
+samples('G26 存託憑證賣出千分之一，整股和零股都按成交額捨去到元', (draw, i) => {
+  const id = ['9105', '910322', '910861'][i % 3], p = (100 + draw(890)) / 100, q = 1 + draw(12000);
+  for (const t of ['buy', 'sell']) assert.deepEqual(feeOf({ id, p, q, t }), charges(id, p, q, t === 'sell'));
+});
 
 samples('帳本：費稅、分批買賣、除權息、分割減資、亂序、刪除與超賣', (draw, i) => {
   const id = [stock, etf, bond, us][i % 4], discount = [28, 50, 60, 100][draw(4)], bp = [0, 10, 15, 30][draw(4)];

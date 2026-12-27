@@ -10,6 +10,18 @@ test('手續費與交易稅：最低 20 元、ETF 千分之一、債券 ETF 免�
   assert.deepEqual(feeOf({ t: 'buy', id: '2330', q: 1000, p: 1000 }), { fee: 1425, tax: 0 }); assert.deepEqual(feeOf({ t: 'sell', id: '2330', q: 1000, p: 1000 }), { fee: 1425, tax: 3000 }); assert.equal(feeOf({ t: 'buy', id: '2330', q: 1, p: 1000 }).fee, 20); assert.equal(feeOf({ t: 'sell', id: '0050', q: 1000, p: 100 }).tax, 100); assert.equal(feeOf({ t: 'buy', id: '2330', q: 1000, p: 1000 }, { off: 0.6 }).fee, 855); assert.deepEqual(feeOf({ t: 'sell', id: 'NVDA', q: 10, p: 100 }), { fee: 0, tax: 0 });
   assert.equal(taxRate('00679B'), 0); assert.equal(taxRate('00981A', '2026-12-01'), 0.1); assert.equal(taxRate('00980D', '2026-12-01'), 0.1); assert.equal(taxRate('00980D', '2027-01-04'), 0);
 });
+test('9105 臺灣存託憑證賣出成交一萬元扣 10 元，買進不扣，普通股票仍扣 30 元', () => {
+  const order = { id: '9105', t: 'sell', q: 1000, p: 10, d: '2026-12-24' };
+  assert.equal(feeOf(order).tax, 10);
+  assert.equal(feeOf({ ...order, t: 'buy' }).tax, 0);
+  assert.equal(feeOf({ ...order, q: 999 }).tax, 9);
+  assert.equal(feeOf({ ...order, id: '2330' }).tax, 30);
+  assert.equal(taxRate('9105'), 0.1); assert.equal(taxRate('910322'), 0.1);
+  for (const id of ['9103', '910322', '9105', '910861', '911868', '912000', '9136']) {
+    assert.equal(feeOf({ ...order, id }).tax, 10, id);
+  }
+  assert.equal(taxRate('9910'), 0.3); assert.equal(taxRate('00919'), 0.1);
+});
 test('平均成本含手續費；賣出後成本不變，已實現損益扣掉費稅', () => {
   const r = book([T('buy', '2330', '2026-01-02', 1000, 100, { fee: 100 }), T('buy', '2330', '2026-02-02', 1000, 200, { fee: 200 }), T('sell', '2330', '2026-03-02', 500, 300, { fee: 50, tax: 450 })]), h = r.hold[0];
   near(h.cost, 150.15); assert.equal(h.shares, 1500); near(r.closed[0].pnl, 500 * 300 - 500 - 500 * 150.15); assert.equal(r.closed[0].days, 59);

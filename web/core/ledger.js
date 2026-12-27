@@ -7,8 +7,8 @@ export const FEES = { rate: 0.1425, off: 1, min: 20, us: 0 };
 export const isUS = id => !/^\d/.test(id), isETF = id => /^00/.test(id);
 const DAY = 864e5, gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY), rank = { split: 0, stk: 1, buy: 2, sell: 3, div: 4 };
 
-// 證券交易稅率（%）：股票 0.3、ETF 0.1；債券 ETF 停徵（主動式債券 ETF 從 2027 年起），美股沒有
-export const taxRate = (id, d = '') => isUS(id) ? 0 : !isETF(id) ? 0.3 : /B$/.test(id) || (/D$/.test(id) && d >= '2027-01-01') ? 0 : 0.1;
+// 證券交易稅率（%）：股票 0.3、臺灣存託憑證（財政部問答 6210）和一般 ETF 0.1；債券 ETF 停徵（主動式從 2027 年起），美股沒有。
+export const taxRate = (id, d = '') => isUS(id) ? 0 : /^91\d{2,4}$/.test(id) ? 0.1 : !isETF(id) ? 0.3 : /B$/.test(id) || (/D$/.test(id) && d >= '2027-01-01') ? 0 : 0.1;
 // 小數運算會差一點點（例如 284.9999999），先補回來再捨去
 const whole = v => Math.floor(v + 1e-6);
 // 手續費率用百分比填，所以「股數 × 價格 × 費率」就是美分。貼近半美分時才用輸入的小數精算。
