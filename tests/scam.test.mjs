@@ -171,6 +171,21 @@ test('網址轉小寫也保留常見大寫字形的近似提示，不能當作�
   }
 });
 
+test('網址照瀏覽器的網域規則轉換，字尾的大寫 Σ 不當成另一個網域', () => {
+  const domain = 'xn--g-invest-0eg.invalid';
+  const name = 'GΣ-INVEST', raw = name + '.invalid';
+  const plain = { domains: ['go-invest.invalid'] }, encoded = { domains: [domain] };
+  for (const query of [raw, 'https://' + raw + '/', 'HTTPS://' + raw + ':443/q', 'http://Gσ-invest.invalid', domain]) {
+    assert.equal(hostOf(query), domain, query);
+    assert.equal(matchSite(query, encoded).kind, 'listed', query);
+    assert.equal(matchSite(query, plain).kind, 'similar', query);
+  }
+  assert.equal(matchSite(name, encoded).kind, 'name');
+  assert.equal(matchSite('go-invest.invalid', encoded).kind, 'similar');
+  assert.notEqual(hostOf('gς-invest.invalid'), domain);
+  assert.deepEqual(parseScam(sample([['11511', raw], ['11511', domain]]), '2026-12-27').domains, [domain]);
+});
+
 test('一般英文字母、地區名稱、重音與不同網域不合併', () => {
   const names = ['bill', 'modern', 'cafe', 'manana', 'munchen', '台灣投資', '東京取引所', 'growth'];
   const data = { domains: names.map(x => hostOf(x + '.invalid')) };

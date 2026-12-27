@@ -1,6 +1,7 @@
 // 165 只公開網域。輸入在裝置比對，不連到輸入的網址，也不把整個網址交給查詢服務。
+// 大小寫交給 URL 處理。整段先轉小寫會把字尾的 Σ 轉成不同的網域。
 const clean = input => typeof input === 'string' && input.length <= 4096 ?
-  input.trim().normalize('NFKC').replace(/[。｡]/g, '.').toLowerCase() : '';
+  input.trim().normalize('NFKC').replace(/[。｡]/g, '.') : '';
 const domain = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/;
 // 不能把「www.com.tw」縮成「com.tw」後把所有台灣公司都算進去。
 const shared = /^(?:(?:com|net|org|edu|gov|mil|idv|game|ebiz|club|商業|組織|網路)\.tw|(?:co|com|org|net|gov|ac|edu)\.[a-z]{2})$/;
@@ -10,7 +11,7 @@ export function hostOf(input) {
   const value = clean(input);
   if (!value || /[\u0000-\u001f\\]/.test(value)) return '';
   try {
-    const u = new URL(/^https?:\/\//.test(value) ? value : 'https://' + value.replace(/^\/\//, ''));
+    const u = new URL(/^https?:\/\//i.test(value) ? value : 'https://' + value.replace(/^\/\//, ''));
     const host = u.hostname.replace(/\.$/, ''), root = host.replace(/^www\./, '');
     return isDomain(root) ? root : isDomain(host) ? host : '';
   } catch { return ''; }
