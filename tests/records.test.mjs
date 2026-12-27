@@ -276,3 +276,44 @@ test('上傳途中才在本機補記同一筆股利，不會在寫回時算兩�
   assert.deepEqual(h.data.tx.map(t => t.i), ['here']);
   assert.equal((await h.run()).state, 'ask');
 });
+
+test('自選清單不能略過不認得的代號後繼續還原，也不能把空值當股票', () => {
+  for (const bad of ['錯字', '', 'a/b', null, false, ['2330'], {}]) {
+    const mixed = ['2330', bad, '0050'];
+    for (const data of [{ wl: mixed }, { wls: watch(group('長期', ['NVDA']), group('短期', mixed)) }]) {
+      assert.ok(backup(data).incomplete, JSON.stringify(data));
+    }
+  }
+  for (const bad of [{ wl: '2330' }, { wls: {} }, { wls: watch(null) }, { wls: watch(group('原組', '2330')) }]) assert.ok(backup(bad).incomplete);
+});
+
+test('提醒中夾入不認得的條件、錯誤代號或非金額時，不能讓剩下的項目蓋掉原提醒', () => {
+  for (const change of [{ id: ' ' }, { id: ['2330'] }, { op: 'unknown' }, { op: ['up'] }, { p: 0 }, { p: true }, { p: [123] }]) {
+    const data = { al: [alert(101), { ...alert(102), ...change }] };
+    assert.ok(backup(data).incomplete, JSON.stringify(change));
+  }
+  assert.ok(backup({ al: {} }).incomplete);
+});
+
+test('自選或提醒只讀到一部分時，雲端和本機任一端有問題都先不寫', async () => {
+  const good = { wls: watch(group('我的', ['2330'])), al: [alert(100)] };
+  for (const bad of [{ wls: watch(group('舊的', ['0050', '?'])) }, { al: [alert(101), alert(0)] }]) {
+    for (const [here, there] of [[bad, good], [good, bad]]) {
+      const h = device(here, there);
+      await assert.rejects(h.run('all'), /暫停同步/);
+      assert.equal(h.P.writes, 0); assert.deepEqual(h.data, here);
+    }
+  }
+});
+
+test('舊自選的純數字、重複代號、空群組及字串提醒價格仍可讀，已有新群組時以新清單為準', () => {
+  const old = backup({ wl: [2330, '2330', '0050', 'NVDA'], al: [alert('123.5')] });
+  assert.ok(!old.incomplete);
+  assert.deepEqual(old.data.wls.g[0].ids, ['2330', '0050', 'NVDA']);
+  assert.deepEqual(old.data.al, [alert(123.5)]);
+  const wls = watch(group('尚未加入', []), group('海外', ['AAPL', 'BRK.B', '^TWII']));
+  const current = backup({ wls, wl: ['?'], al: [] });
+  assert.ok(!current.incomplete);
+  assert.deepEqual(current.data.wls, wls);
+  assert.ok(!backup({ wl: [] }).incomplete);
+});

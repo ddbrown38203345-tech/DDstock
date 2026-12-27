@@ -6,7 +6,15 @@ const num = v => Number.isFinite(+v) && +v > 0, str = (v, n) => String(v ?? '').
 const flat = (v, depth = 0) => typeof v === 'number' ? (Number.isFinite(v) ? v : 0) : typeof v === 'boolean' ? v : typeof v === 'string' ? (/^[\w.\- ]{0,40}$/.test(v) ? v : '') : Array.isArray(v) && depth < 2 ? v.slice(0, 60).map(x => flat(x, depth + 1)) : isObj(v) && depth < 2 ? Object.fromEntries(Object.entries(v).slice(0, 40).filter(([k]) => /^[\w.]{1,20}$/.test(k)).map(([k, x]) => [k, flat(x, depth + 1)])) : null;
 const point = p => isObj(p) && day(p.d) && num(p.p) ? { d: p.d, p: +p.p } : null;
 const ink = a => Array.isArray(a) ? a.slice(0, 40).map(s => { const p = point(s?.a), q = s?.t === 'h' ? undefined : point(s?.b); return ['h', 'l', 'f'].includes(s?.t) && p && q !== null ? { id: str(s.id, 20).replace(/\W/g, '') || 'x', t: s.t, a: p, ...(q ? { b: q } : {}) } : null; }).filter(Boolean) : [];
-const ids = a => Array.isArray(a) ? [...new Set(a.map(String).filter(x => ID.test(x)))] : [];
+// 舊清單也可能用數字存代號。先檢查型別，避免把空值或陣列轉成看似有效的代號。
+const stockCode = x => (typeof x === 'string' || Number.isSafeInteger(x) && x > 0) && ID.test(x);
+const ids = a => Array.isArray(a) ? [...new Set(a.filter(stockCode).map(String))] : [];
+const wholeList = a => Array.isArray(a) && a.every(stockCode);
+function brokenWatch({ wls, wl }) {
+  if (wls != null && !Array.isArray(wls.g)) return true;
+  // 有新群組才以新版為準。重複加入同一檔會合併，不算缺漏。
+  return wls?.g.length ? wls.g.some(g => !wholeList(g?.ids)) : wl != null && !wholeList(wl);
+}
 export const MAX_GROUPS = 12, MAX_STOCKS = 300, MAX_ALARMS = 100;
 // 新增、還原和同步要用同一個上限。舊裝置已經超額時，仍准許逐步移出、調整順序。
 const caps = {
@@ -55,7 +63,7 @@ const RULES = {
   skip: v => Array.isArray(v) ? v.map(String).filter(x => /^[\w.^=-]{1,12}\|\d{4}-\d{2}-\d{2}$/.test(x)).slice(-caps.skip[0]) : null,
   wls: v => { const g = Array.isArray(v?.g) ? v.g.map(x => ({ n: str(x?.n, 12) || '自選', ids: ids(x?.ids) })) : []; return g.length ? { cur: Math.min(Math.max(0, Math.floor(+v.cur) || 0), g.length - 1), g } : null; },
   wl: v => Array.isArray(v) ? ids(v) : null, pos: v => Array.isArray(v) ? v.slice(0, caps.pos[0]).filter(p => ID.test(p?.id || '') && amount(p.shares) && amount(p.cost) && Number.isFinite(p.shares * p.cost)).map(p => ({ id: p.id, shares: +p.shares, cost: +p.cost, stop: num(p.stop) ? +p.stop : null })) : null,
-  al: v => arr(v, MAX_ALARMS, a => cleanAlarm(a, ID, day)), cal: v => isObj(v) ? { scope: ['mine', 'all', 'mk'].includes(v.scope) ? v.scope : 'all', off: Array.isArray(v.off) ? v.off.map(String).filter(x => /^[a-z]{2,8}$/.test(x)).slice(0, 10) : [] } : null,
+  al: v => arr(v, MAX_ALARMS, a => stockCode(a?.id) && typeof a.op === 'string' && amount(a.p) ? cleanAlarm({ ...a, id: String(a.id) }, ID, day) : null), cal: v => isObj(v) ? { scope: ['mine', 'all', 'mk'].includes(v.scope) ? v.scope : 'all', off: Array.isArray(v.off) ? v.off.map(String).filter(x => /^[a-z]{2,8}$/.test(x)).slice(0, 10) : [] } : null,
   // 模擬帳戶：下過的單和一開始的假錢
   sim: v => arr(v, caps.sim[0], o => uid.test(o?.i || '') && ['buy', 'sell', 'stop'].includes(o.t) && /^\d\w{3,5}$/.test(o.id || '') && day(o.d) && (num(o.q) || o.t === 'stop' && num(o.s)) ? { i: o.i, t: o.t, id: o.id, q: num(o.q) ? Math.floor(+o.q) : 0, d: o.d, p: num(o.p) ? +o.p : 0, s: num(o.s) ? +o.s : 0, u: stamp(o.u), ...dead(o) } : null), simc: v => num(v) && +v <= 1e11 ? +v : null,
   // 觀念測驗：答對和答錯的題號
@@ -81,6 +89,6 @@ export function readBackup(text) {
   // 過濾無效紀錄仍可供檢查。真正還原前必須明確告知並停下，以免覆寫完整帳本。
   // 同一份帳本裡的編號必須唯一，否則同步依編號合併時會悄悄少一筆。
   const duplicate = data.tx && new Set(data.tx.map(t => String(t.i))).size !== data.tx.length;
-  const incomplete = duplicate || ['tx', 'notes', 'sim', 'pos'].some(k => o.data[k] != null && (!Array.isArray(o.data[k]) || o.data[k].length !== data[k]?.length));
+  const incomplete = duplicate || brokenWatch(o.data) || ['al', 'tx', 'notes', 'sim', 'pos'].some(k => o.data[k] != null && (!Array.isArray(o.data[k]) || o.data[k].length !== data[k]?.length));
   return { ok: true, ...(incomplete && { incomplete }), at: twDate(o.at), data, pos: data.tx?.filter(t => !t.x).length || data.pos?.length || 0, watch: data.wls ? data.wls.g.reduce((s, g) => s + g.ids.length, 0) : 0, alarms: data.al?.length || 0 };
 }
