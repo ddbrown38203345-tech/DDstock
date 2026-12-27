@@ -41,6 +41,46 @@ for (const [form, item, label, adverse] of [
   assert.doesNotMatch(check.why + check.todo, /該賣|賣出|加碼/);
 });
 
+test('健檢直接連到 SEC 申報，日期與公司代號可見，同一份申報只列一次', async () => {
+  await import('./dom.mjs');
+  const { secLinks } = await import('../web/views/hold.js');
+  const sec = outcome(row('8-K', '4.02, 3.01'), row('8-K', '4.01', '2026-08-06', 2));
+  const html = secLinks(portfolio(sec));
+  assert.equal(html.match(/<a /g)?.length, 2);
+  for (const r of sec.rows) {
+    assert.ok(html.includes('href="' + filingLink(sec, r) + '"'));
+    assert.ok(html.includes(r.date));
+  }
+  assert.match(html, /FAKE/); assert.match(html, /SEC 原文/);
+  assert.equal(html.match(/target="_blank" rel="noopener" referrerpolicy="no-referrer"/g)?.length, 2);
+  assert.equal(secLinks(portfolio({ ...sec, unavailable: true })), html);
+});
+
+test('健檢同時有最新及前次的公司，逐筆標註沿用，只連到原來的那份申報', async () => {
+  await import('./dom.mjs');
+  const { secLinks } = await import('../web/views/hold.js');
+  const fresh = outcome(row('8-K', '4.02')), old = { ...outcome(row('8-K', '3.01', '2026-10-04', 2)), unavailable: true, asOf: '2026-12-19' };
+  const a = portfolio(fresh), b = portfolio(old);
+  const links = [...a.links, { ...b.links[0], id: 'OTHER' }];
+  const html = secLinks({ ...a, links }, { FAKE: { sec: fresh }, OTHER: { sec: old } });
+  const [first, second] = html.split('</a>');
+  assert.doesNotMatch(first, /上次|沿用/);
+  assert.match(second, /OTHER/); assert.match(second, /2026-10-04/); assert.match(second, /上次查到 2026-12-19/);
+  assert.ok(second.includes('href="' + b.links[0].url + '"'));
+});
+
+test('健檢缺申報或其他項目不產生連結，只能連 SEC 官方申報索引', async () => {
+  await import('./dom.mjs');
+  const { secLinks } = await import('../web/views/hold.js');
+  assert.equal(secLinks(portfolio({ unavailable: true })), '');
+  assert.equal(secLinks(portfolio(outcome(row('10-K')))), '');
+  assert.equal(secLinks(undefined), '');
+  const record = portfolio(outcome(row('8-K', '4.01'))), item = record.links[0];
+  assert.equal(secLinks({ ...record, k: 'other' }), '');
+  assert.equal(secLinks({ ...record, links: [{ ...item, url: item.url.replace('sec.gov', 'sec.gov.invalid') }] }), '');
+  assert.doesNotMatch(secLinks({ ...record, links: [{ ...item, id: '<b>EX</b>' }] }), /<b>EX/);
+});
+
 test('剛好滿一年、閏年、修正案、多個項次與重複申報，不看事件日，不把相似數字當成目標', () => {
   const r = report(row('8-K', '4.02, 3.01,4.02', '2025-12-27'), row('8-K', '4.02, 3.01', '2025-12-27'),
     row('8-K', '1.03', '2025-12-26', 2), row('8-K/A', '4.01,9.01', '2026-12-27', 3),
