@@ -10,7 +10,8 @@ import { cached, readCache, writeCache, failures, sleep } from '../lib/http.mjs'
 import { collectOpen, guardTable } from '../lib/open-data.mjs';
 import { dailyMargin } from '../lib/chips-open.mjs';
 import { marketReports } from '../lib/company-open.mjs';
-import { compose, qualify } from '../lib/compose.mjs';
+import { compose as composeMarket, qualify } from '../lib/compose.mjs';
+import { collectScam, exampleScam } from '../lib/scam.mjs';
 import { tidy, withQuote, keepOld, applyEx, mergeEx, jumped, mergeRows, unsplit, still, carry, fixDiv, etfDiv, addSp, lately, ghosts } from '../lib/series.mjs';
 import { makeFill, makeMeter, official, redo, toB, toK } from '../lib/fill.mjs';
 import { collect } from '../lib/news.mjs';
@@ -31,6 +32,13 @@ const report = (name, hours, fetch) => use(name, hours, async () => guardTable(n
 // 自己的自選和持股：一定放進追蹤名單，歷史也最先補。執行紀錄是公開的，所以不印代號
 const FIRST = (() => { try { return JSON.parse(readFileSync(process.env.FIRST_FILE, 'utf8')); } catch { return []; } })();
 const hash = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+
+// 165 約十萬筆，獨立輸出，打開首頁和原本的避雷名單都不用載入這份檔案。
+function compose(raw, emit) {
+  const result = composeMarket(raw, emit);
+  emit('scam', raw.demo ? exampleScam(result.market.asOf) : raw.scam || { domains: [], stale: true });
+  return result;
+}
 
 // 只拿來算總經風向的：3 個月國庫券利率、高收益債和美國公債 ETF，不做成指數頁
 const EXTRA = { IRX: '^IRX', HYG: 'HYG', IEF: 'IEF' };
@@ -77,6 +85,7 @@ async function real() {
   if (!OFFLINE || NEWS) { await writeCache('confAll', raw.conf); await writeCache('dirHist', dirs); }
   // 裁罰、經營權異動這些名單會換年度，所以自己留一年
   raw.traps = mergeTraps(await readCache('trapAll'), raw.traps, today); if (!OFFLINE) await writeCache('trapAll', raw.traps);
+  if (!FILL) raw.scam = await collectScam({ today, offline: OFFLINE });
   // 每天留一份全市場官方行情，漏跑一兩天時可以補
   const qd = {}; for (const id of quoted) { const q = raw.quotes[id]; if (q.date) (qd[q.date] ??= {})[id] = [q.o, q.h, q.l, q.c, q.v]; } if (!OFFLINE) for (const [d, rows] of Object.entries(qd)) if (Object.keys(rows).length > 300) await writeCache(`day/${d}`, rows);
   const dayRows = {}; const dayOf = async d => dayRows[d] ??= await readCache(`day/${d}`) || {};
