@@ -9,14 +9,15 @@ const sure = (b, fn) => { b.onclick = () => { if (b.dataset.sure) return fn(); b
 
 export async function family(box, me) {
   const P = cloud.family(); let list, key; try { [list, key] = await Promise.all([P.members(), P.key()]); } catch (e) {
-    box.innerHTML = how() !== 'pw' ? '' : `<h2>家人朋友</h2><div class="card"><p>${e.status === 403 ? `雲端規則裡寫的網站主人不是 ${esc(me)}。請照最下面的步驟 3 重新貼一次規則，信箱要和現在登入的一樣。` : esc(e.message)}</p></div>`; return;
+    box.innerHTML = how() !== 'pw' ? '' : `<h2>家人朋友</h2><div class="card"><p>${e.status === 403 ? `雲端規則裡寫的管理員不是 ${esc(me)}。請照最下面的步驟 3 重新貼一次規則，信箱要和現在登入的一樣。` : esc(e.message)}</p></div>`; return false;
   }
   const on = !!key && await current(key), act = async (b, fn, text) => { b.disabled = true; try { await fn(); toast(text); await family(box, me); } catch (e) { b.disabled = false; toast(e.message); } };
   const people = list.length ? `<table style="margin-top:6px"><tbody>${list.map(m => `<tr><td style="white-space:normal;word-break:break-all">${esc(m)}</td><td><button data-off="${esc(m)}">移除</button></td></tr>`).join('')}</tbody></table>` : '';
   const row = 'class="row" style="margin-top:12px;gap:8px;align-items:end"', opened = `<p style="margin-top:10px">✓ 已打開，名單上有 ${list.length} 個人。</p>${people}<form id="fa" ${row}><label style="flex:1 1 200px">對方的 Gmail<input id="fm" type="email" required autocomplete="off" placeholder="名字@gmail.com"></label><button class="main">加進名單</button></form><p style="margin-top:12px"><button id="fl">複製邀請連結</button></p>`;
   const closed = `<form id="fk" ${row}><label style="flex:1 1 200px">${key ? '網站密碼換過了，輸入新的密碼重新打開' : '輸入網站密碼，打開這個功能'}<input id="fp" type="password" required autocomplete="current-password"></label><button class="main">打開</button></form><small>密碼不會上傳。放到雲端的是用密碼算出來的鑰匙，只能打開行情資料，解不開你的手機推播設定。</small>`;
-  box.innerHTML = `<h2>家人朋友</h2><div class="card"><p>名單上的人用自己的 Google 帳號登入，就能看和你一樣的行情，不用知道你的密碼。他們看不到你的持股、停損和筆記，你也看不到他們的。</p>${on ? opened : closed}${RISK}</div>`;
+  box.innerHTML = `<h2>家人朋友</h2><div class="card"><p style="margin-bottom:10px"><b>✓ 你是管理員。</b>只有你能改這份名單${on ? '，你自己也可以直接用這個 Google 帳號進來，不用打密碼' : ''}。</p><p>名單上的人用自己的 Google 帳號登入，就能看和你一樣的行情，不用知道你的密碼。他們看不到你的持股、停損和筆記，你也看不到他們的。</p>${on ? opened : closed}${RISK}</div>`;
   const fk = $('#fk', box), fa = $('#fa', box); $$('[data-off]', box).forEach(b => sure(b, () => act(b, () => P.remove(b.dataset.off), '已移除')));
   if (fk) fk.onsubmit = e => { e.preventDefault(); act($('button', fk), async () => { const k = await toShare($('#fp', fk).value); if (!k) throw new Error('密碼不對，請再試一次'); await P.share(k); }, '已打開，可以加人了'); };
   if (fa) { fa.onsubmit = e => { e.preventDefault(); const m = $('#fm', fa).value.trim().toLowerCase(); act($('button', fa), () => P.invite(m), `已把 ${m} 加進名單`); }; $('#fl', box).onclick = () => copy(`${cloud.home()}?openExternalBrowser=1`, '已複製。貼給對方，用 Google 登入就能看'); }
+  return true;
 }

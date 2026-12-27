@@ -81,12 +81,17 @@ export async function start(back) {
 // 回傳 key 鑰匙、no 不在名單上的信箱、off 主人沒有開放、again 要重新登入、err 為什麼不行
 export async function door(back) {
   if (back) await finish(back); else init(); if (S.kind !== 'in') return { err: S.err, again: true };
-  try { const key = await P.key(); return key ? { key } : { off: true, err: '你在名單上，但網站主人還沒打開「家人朋友」這個功能。請告訴他一聲。' }; }
+  try {
+    const key = await P.key(); if (key) return { key }; const mine = await boss();
+    return { off: true, boss: mine, err: mine ? '你是管理員，Google 登入成功了。最後一步：在下面輸入一次網站密碼，之後這個帳號就能直接登入。' : '你在名單上，但網站主人還沒打開「家人朋友」這個功能。請告訴他一聲。' };
+  }
   catch (e) {
     if (e.status !== 403) return { err: e.message, again: !!e.out }; const no = S.who.email;
     // 剛登入、雲端也沒有他的東西：把登入紀錄刪掉，不留下信箱
     if (back && await P.read().catch(() => 1) === null) await P.leave(); quit(''); return { no };
   }
 }
+// 是不是管理員：名單只有雲端規則裡寫的那個信箱讀得到，讀得到就是。連不上也當成不是
+export const boss = () => P ? P.members().then(() => true, () => false) : Promise.resolve(false);
 // 名單和鑰匙，只有網站主人叫得動
 export const family = () => P;

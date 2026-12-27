@@ -40,7 +40,7 @@ export default async function (box) {
   let body = ''; for (let i = 0; i < keys.length; i++) { const [a, b] = [keys[i], keys[i + 1]]; if (HALF[a] && HALF[b]) { body += `<div class="${HALF[a] === HALF[b] ? HALF[a] : 'grid'}">${PART[a]}${PART[b]}</div>`; i++; } else body += PART[a]; }
   box.innerHTML = `${subnav('home', 'home')}${priority(wrong)}<div class="hero${hero || phone ? '' : ' solo'}">${lamp}${hero ? index : ''}</div><div class="card row lvi" id="lvh" style="margin-top:12px" hidden></div>
   ${fresh}<div id="put"></div>${hits}${body}
-  ${late || none ? `<p class="mute" style="margin-top:20px">${late ? `這次沒有更新成功，先沿用前一次的：${esc(late)}。` : ''}${none ? `這次沒有取得，相關欄位會空白：${esc(none)}。` : ''}</p>` : ''}${easyNote('盤面的數字方塊、國際指數，和比較後面的自選股、新聞、日子')}<p style="margin-top:20px"><a class="btn" href="#set/home">調整這一頁要看什麼</a></p>`;
+  ${late || none ? `<p class="mute" style="margin-top:20px">${late ? `這次沒有更新成功，先沿用前一次的：${esc(late)}。` : ''}${none ? `這次沒有取得，相關欄位會空白：${esc(none)}。` : ''}</p>` : ''}${easyNote('盤面的數字方塊、國際指數，和比較後面的自選股、新聞、日子')}`;
   // 放到主畫面的教學：第二次以後打開才出現，說不用就不再提
   const unput = phone && !fresh && !store.get('noput', 0) && canInstall() ? install($('#put', box), () => store.raw('noput', 1)) : null;
   $('#ok', box)?.addEventListener('click', () => { store.set('hi', 1); $('#hi', box).remove(); });

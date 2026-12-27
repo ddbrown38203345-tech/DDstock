@@ -35,7 +35,7 @@ export default function (box, _, sub) {
   async function pushCard() {
     const el = $('#ps', box); if (!LOCKED) { el.innerHTML = '<p>手機推播要在你自己的網站上打開：先在 GitHub 設好網站密碼（SITE_PASSWORD），等第一次發布完成，再用手機打開那個網站的這一頁。</p><small>現在看的是自己電腦上的版本，沒有固定在跑的主機，所以不能推播。</small>'; return; }
     // 推播用的是網站主人的 GitHub，只有輸入過密碼的裝置才有那把鑰匙
-    if (!ownKey()) { el.innerHTML = how() === 'google' ? '<p>手機推播目前只有網站主人能用，因為是他的 GitHub 在盯盤。</p><small>你可以在個股頁設提醒和停損，打開網站時會告訴你有沒有碰到。想要一碰到就通知，請用券商 App 的到價提醒或智慧單。</small>' : '<p>推播設定改用另一把鑰匙保護，要再輸入一次密碼才能打開。</p><p style="margin-top:10px"><button id="pk">重新輸入密碼</button></p><small>你的紀錄不會消失。</small>'; const b = $('#pk', el); if (b) b.onclick = async () => { await forget(); location.reload(); }; return; }
+    if (!ownKey()) { el.innerHTML = how() === 'google' ? '<p>手機推播目前只有網站主人能用，因為是他的 GitHub 在盯盤。</p><small>你可以在個股頁設提醒和停損，打開網站時會告訴你有沒有碰到。想要一碰到就通知，請用券商 App 的到價提醒或智慧單。你就是網站主人的話：到「備份與資料」按「在這台裝置鎖上」，再用密碼打開一次，就能設定推播。</small>' : '<p>推播設定改用另一把鑰匙保護，要再輸入一次密碼才能打開。</p><p style="margin-top:10px"><button id="pk">重新輸入密碼</button></p><small>你的紀錄不會消失。</small>'; const b = $('#pk', el); if (b) b.onclick = async () => { await forget(); location.reload(); }; return; }
     const T = await push.topic(), W = push.what(), on = push.isOn(); if (dead) return;
     el.innerHTML = `<p>把今天的燈號、你的提醒和碰到停損的持股送到手機。免費，設定一次就好，之後改提醒或停損會自動跟上。</p>
     <ol class="steps"><li><b>手機安裝 ntfy。</b>在 App Store 或 Google Play 搜尋「ntfy」，按加號，訂閱下面這個主題。<span class="row" style="margin-top:8px;gap:8px"><code>${T}</code><button data-p="cp">複製主題名稱</button></span></li><li><b>按「打開推播」。</b>手機馬上會收到一則測試訊息。</li></ol>
