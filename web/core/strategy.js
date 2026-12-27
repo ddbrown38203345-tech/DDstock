@@ -138,7 +138,7 @@ export function trades(x, r, { from = START, stop = 'app', cap = 0.095, buy = BU
     if (t) {
       if (!late && t.stop && x.l[i] <= t.stop && !locked(x, i, cap) && !shut(x, i)) { done(i, Math.min(x.o[i], t.stop), '停損'); continue; }
       const cut = late && t.stop && x.c[i] <= t.stop, hit = t.goal && x.c[i] >= t.goal || t.bad && x.c[i] < t.bad; if (!cut && !hit && !r.out(x, i)) continue; let j = i + 1; while (j < x.n && (locked(x, j, cap) || shut(x, j))) j++;
-      if (j >= x.n) { t.leave = true; break; } done(j, x.o[j], cut ? '停損' : '賣出訊號'); i = j - 1; continue;
+      if (j >= x.n) { t.leave = true; break; } done(j, x.o[j], cut || j > i + 1 && t.stop && x.o[j] <= t.stop ? '停損' : '賣出訊號'); /* 等到能賣的時候已經跌破停損，就算停損，才不會低估停損會賠多少 */ i = j - 1; continue;
     }
     if (!r.in(x, i) || ok && !ok(i)) continue; const j = i + 1;
     if (j >= x.n) { out.push({ sig: i, wait: true, k: stopAt(x.c[i], x.atr[i], stop) }); break; } // 今天才出現的訊號，還沒成交

@@ -4,7 +4,7 @@ import { setLook } from '../prefs.js';
 import { mine } from '../book.js';
 import { checkup } from '../checkup.js';
 import { stance } from '../core/health.js';
-import { missing, parsePaste } from '../core/ledger.js';
+import { dupes, missing, parsePaste } from '../core/ledger.js';
 import { etfKind } from '../core/stock.js';
 import { donut } from '../charts.js';
 import { finderOf } from '../lookup.js';
@@ -23,12 +23,15 @@ export default async function (box) {
   $('#add', box).onclick = () => record({}, draw); $('#many', box).onclick = many;
 
   async function many() {
-    const F = await finderOf(), T = twDay(), find = t => { const x = F.pick(t); return x && ['tw', 'us'].includes(x.kind) ? by[x.id] : null; }, read = d => parsePaste($('#pp', d).value, find);
+    const F = await finderOf(), T = twDay(), find = t => { const x = F.pick(t); return x && ['tw', 'us'].includes(x.kind) ? by[x.id] : null; }, read = d => parsePaste($('#pp', d).value, find), off = new Set(), on = new Set(), mark = r => dupes(r.ok, mine.tx(), mine.calc().hold), key = x => `${x.id} ${x.q} ${x.p}`, use = (x, i, m) => off.has(i + key(x)) ? false : m[i] !== 'same' || on.has(i + key(x));
     const d = modal('一次貼上多檔', `<p class="mute" style="margin-top:8px">每行一檔：代號（或名稱）、股數、平均成本，用空白或逗號隔開。股數可以寫「3張」。</p><textarea id="pp" rows="7" placeholder="2330 1000 1850&#10;0050 3張 95.5" style="margin-top:10px" aria-label="持股清單"></textarea><label for="pd" style="margin-top:10px">大約什麼時候買的（不確定就留今天，之後可以改）<input id="pd" type="date" value="${T}" max="${T}"></label><div id="pr" aria-live="polite"></div><p style="margin-top:12px"><button class="main">加入持股</button></p>`, d => {
-      const r = read(d), day = $('#pd', d).value || T; if (!r.ok.length) return '沒有看懂的持股'; if (day > T) return '日期不能是未來';
-      if (!mine.add(r.ok.map(x => ({ t: 'buy', id: x.id, d: day, q: x.q, p: x.p, n: '期初持股' })))) return '瀏覽器不允許儲存'; toast(`已加入 ${r.ok.length} 檔`); draw();
+      const r = read(d), day = $('#pd', d).value || T, W = mark(r), L = r.ok.filter((x, i) => use(x, i, W)); if (!r.ok.length) return '沒有看懂的持股'; if (!L.length) return '沒有勾選要加入的持股'; if (day > T) return '日期不能是未來';
+      if (!mine.add(L.map(x => ({ t: 'buy', id: x.id, d: day, q: x.q, p: x.p, n: '期初持股' })))) return '瀏覽器不允許儲存'; toast(`已加入 ${L.length} 檔`); draw();
     });
-    $('#pp', d).oninput = () => { const r = read(d); $('#pr', d).innerHTML = `<p style="margin-top:8px">看懂 ${r.ok.length} 檔${r.ok.length ? `：${r.ok.slice(0, 6).map(x => `${esc(x.name)} ${n(x.q)} 股，成本 ${px(x.p)}`).join('、')}${r.ok.length > 6 ? '…' : ''}` : ''}</p>${r.bad.map(([s, w]) => `<p class="serious">${esc(s.slice(0, 40))}：${w}</p>`).join('')}`; };
+    // 可能貼了兩次的，一行一行讓本人決定：一模一樣的先不加，同一檔再買的照加
+    const SAID = { same: '已經有一模一樣的一筆，先不加', twice: '上面已經有同一檔，兩行都會加', have: '你已經有這檔，會再加上去' };
+    $('#pr', d).onchange = e => { const k = e.target.dataset.w; if (!k) return; (e.target.checked ? on : off).add(k); (e.target.checked ? off : on).delete(k); };
+    $('#pp', d).oninput = () => { const r = read(d), W = mark(r), odd = W.some(Boolean); $('#pr', d).innerHTML = `<p style="margin-top:8px">看懂 ${r.ok.length} 檔${r.ok.length && !odd ? `：${r.ok.slice(0, 6).map(x => `${esc(x.name)} ${n(x.q)} 股，成本 ${px(x.p)}`).join('、')}${r.ok.length > 6 ? '…' : ''}` : odd ? '。有重複的，請看一下要不要加：' : ''}</p>${odd ? r.ok.map((x, i) => `<label class="ck" style="margin-top:6px"><input type="checkbox" data-w="${esc(i + key(x))}" ${use(x, i, W) ? 'checked' : ''}><span>${esc(x.name)} ${n(x.q)} 股，成本 ${px(x.p)}${W[i] ? `<br><small class="${W[i] === 'same' ? 'serious' : ''}">${SAID[W[i]]}</small>` : ''}</span></label>`).join('') : ''}${r.bad.map(([s, w]) => `<p class="serious">${esc(s.slice(0, 40))}：${w}</p>`).join('')}`; };
   }
 
   async function draw() {

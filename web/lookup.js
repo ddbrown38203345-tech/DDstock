@@ -32,7 +32,7 @@ export const stockField = (id, label, v = '', more = '') => `<div class="sf"><la
 export const stockOf = input => input.stock?.() ?? null;
 // onPick(r)：選定或打對了；onPick(null)：內容改成認不得的；onTake(r)：在清單上點了某一檔，或打對了按 Enter
 export async function bindStock(input, { kinds = ['tw', 'us'], onPick = null, onTake = null } = {}) {
-  const f = await finderOf(), ul = document.getElementById(input.id + '-l'), show = id => { const r = f.by[id]; return r ? `${r.name} ${r.id}` : ''; }; let cur = null, on = -1;
+  const ul = input.closest('.sf').querySelector('.drop'), /* 先拿好：等資料的時候使用者可能已經換頁 */ f = await finderOf(), show = id => { const r = f.by[id]; return r ? `${r.name} ${r.id}` : ''; }; let cur = null, on = -1;
   const ok = x => x && kinds.includes(x.kind) ? f.by[x.id] : null, set = r => { const was = cur?.id; cur = r; if (was !== r?.id) onPick?.(r); }, close = () => { ul.hidden = true; on = -1; input.setAttribute('aria-expanded', 'false'); };
   // 帶入的初始值可能只有代號，換成看得懂的「名稱 代號」
   const start = ok(f.pick(input.value)); if (start) { cur = start; input.value = show(start.id); }

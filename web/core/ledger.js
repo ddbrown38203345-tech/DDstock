@@ -13,9 +13,11 @@ export const taxRate = (id, d = '') => isUS(id) ? 0 : !isETF(id) ? 0.3 : /B$/.te
 const whole = v => Math.floor(v + 1e-6);
 // 沒有自己填時，用費率估手續費與交易稅
 export function feeOf({ t, id, q, p, d }, s = {}) {
-  const f = { ...FEES, ...s }, amt = q * p; if (!(amt > 0) || !['buy', 'sell'].includes(t)) return { fee: 0, tax: 0 }; if (isUS(id)) return { fee: Math.round(amt * f.us) / 100, tax: 0 };
+  const f = { ...FEES, ...s }, amt = q * p; if (!(amt > 0) || !['buy', 'sell'].includes(t)) return { fee: 0, tax: 0 }; if (isUS(id)) return { fee: Math.round(amt * f.us + 1e-6) / 100, tax: 0 };
   return { fee: Math.max(f.min, whole(amt * f.rate / 100 * f.off)), tax: t === 'sell' ? whole(amt * taxRate(id, d) / 100) : 0 };
 }
+// 這些錢最多買得起幾股，手續費（含最低收費）算在內
+export function canBuy(money, id, p, fees = {}) { const f = { ...FEES, ...fees }, rate = isUS(id) ? f.us / 100 : f.rate * f.off / 100, cost = q => q * p + feeOf({ t: 'buy', id, q, p }, f).fee; let q = p > 0 ? Math.max(0, Math.floor(money / (p * (1 + rate))) + 1) : 0; while (q > 0 && cost(q) > money + 1e-6) q--; return q; }
 export const newId = (now = Date.now()) => now.toString(36).padStart(9, '0') + Math.random().toString(36).slice(2, 6).padEnd(4, '0');
 // 沒有刪除的紀錄，照日期排；同一天依「分割、配股、買、賣、股利」，再依輸入順序
 export const live = tx => (tx || []).filter(t => !t.x).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : (a.t === 'sell' || b.t === 'sell') && ['buy', 'sell'].includes(a.t) && ['buy', 'sell'].includes(b.t) ? (a.i < b.i ? -1 : 1) : (rank[a.t] - rank[b.t]) || (a.i < b.i ? -1 : 1));
@@ -28,7 +30,7 @@ export function book(tx, until = '9999') {
     if (t.t === 'buy') { if (!h.shares) { h.first = t.d; h.buys = []; h.div = 0; h.down = 0; } else if (p < h.amt / h.shares * 0.97) h.down++; h.shares += q; h.amt += q * p + fee; h.last = t.d; h.buys.push([t.d, q, p]); }
     else if (t.t === 'sell') {
       if (q > h.shares + 1e-6) bad.push({ i: t.i, id: t.id, d: t.d, have: h.shares, q }); const k = Math.min(q, h.shares); if (!(k > 0)) continue;
-      const avg = h.amt / h.shares, base = avg * k, pnl = k * p - fee - tax - base; closed.push({ i: t.i, id: t.id, d: t.d, q: k, p, cost: avg, pnl, pct: base ? pnl / base * 100 : 0, days: gap(h.first, t.d) });
+      const avg = h.amt / h.shares, base = avg * k, pnl = k * p - (fee + tax) * k / q - base; /* 賣得比手上多：只認手上有的，費用也只算那一部分 */ closed.push({ i: t.i, id: t.id, d: t.d, q: k, p, cost: avg, pnl, pct: base ? pnl / base * 100 : 0, days: gap(h.first, t.d) });
       h.real += pnl; h.shares -= k; h.amt -= base; if (h.shares < 1e-6) { closed.at(-1).end = true; h.shares = 0; h.amt = 0; h.first = null; h.buys = []; }
     } else if (t.t === 'div') { const a = q * p - fee - tax; h.div += a; divs.push({ i: t.i, id: t.id, d: t.d, a }); }
     else if (t.t === 'stk') h.shares += h.shares > 0 ? q : 0;
@@ -97,6 +99,11 @@ export function parsePaste(text, find) {
     if (!r) bad.push([s, '找不到這個代號或名稱']); else if (!(q > 0) || !(p > 0)) bad.push([s, '股數或成本看不懂']); else ok.push({ id: r.id, name: r.name, q, p });
   }
   return { ok, bad };
+}
+// 貼上的每一行，和手上的、已經記過的比對：same＝有一筆一模一樣（多半是貼了兩次），twice＝上面已經有同一檔，have＝手上已經有這檔
+export function dupes(rows, tx, hold = []) {
+  const old = live(tx).filter(t => t.t === 'buy'), same = (a, b) => a.id === b.id && +a.q === +b.q && Math.abs(a.p - b.p) < 1e-6;
+  return rows.map((r, i) => old.some(t => same(t, r)) || rows.slice(0, i).some(x => same(x, r)) ? 'same' : rows.slice(0, i).some(x => x.id === r.id) ? 'twice' : hold.some(h => h.id === r.id) ? 'have' : '');
 }
 // 匯出 CSV；備註若以 = + - @ 開頭，前面加單引號，避免試算表把它當公式
 export function toCSV(tx, name = id => id) {

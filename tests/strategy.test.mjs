@@ -71,3 +71,7 @@ test('停牌或沒人成交的日子，買不到也賣不掉；整檔沒有量�
   assert.equal(go(flat(N), once(i)).length, 1); assert.equal(go(halt(flat(N), i + 1), once(i)).length, 0, '隔天停牌，買不到'); const [t] = go(halt(flat(N, { [i + 7]: [90, 91, 89, 90] }), i + 5, i + 6), once(i, i + 4)); assert.equal(t.x, i + 7, '等到恢復交易那天才賣得掉'); assert.equal(t.p1, 90, '賠多少照恢復交易的價格算');
   const ix = flat(N).map(b => [b[0], 100, 100, 100, 100, 0]); assert.equal(go(ix, once(i)).length, 1, '指數沒有量，照常算');
 });
+test('跌停鎖死好幾天，等到能賣時已經跌破停損，要算停損', () => {
+  const N = START + 20, i = START + 5, fix = {}; let c = 100; for (let k = 2; k <= 5; k++) { c *= 0.9; fix[i + k] = [c, c, c, c]; } fix[i + 6] = [c * 0.92, c * 0.95, c * 0.9, c * 0.93]; const b = flat(N, fix), [t] = trades(prep(b), once(i, i + 1), { from: START }); assert.equal(t.x, i + 6); assert.equal(t.why, '停損'); assert.equal(t.p1, c * 0.92);
+  const [n] = trades(prep(flat(N)), once(i, i + 3), { from: START }); assert.equal(n.why, '賣出訊號');
+});

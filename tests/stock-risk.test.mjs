@@ -1,6 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { CHIP, chipLevel, chipTable, qualify, analyze, riskParts, streak, isCyclic } from '../web/core/stock.js';
-import { positionSize, recover, replay, beta } from '../web/core/risk.js';
+import { onTick, positionSize, recover, replay, beta } from '../web/core/risk.js';
 import { rng, walk, weekdaysBack } from '../lib/demo.mjs';
 const good = { industry: '半導體業', pe: 18, epsTTM: 5, opIncome: 9e8, preTax: 1e9, netIncome: 8e8, rev: 5e8, revCumYoY: 12 };
 const fail = q => q.list.filter(c => c.ok !== true).map(c => c.id);
@@ -49,3 +49,9 @@ test('籌碼一句話：近 5 天外資加投信占成交量，分成五級', ()
   // 法人比股價晚一天出來：用有資料的那一天，不會多算一天的成交量；沒有法人資料就沒有表
   const late = chipTable({ ...chip, f: [...chip.f.slice(0, 24), null], t: [...chip.t.slice(0, 24), null], d: [...chip.d.slice(0, 24), null] }, bars); assert.equal(late.d, days[23]); assert.equal(+late.pct.toFixed(6), (100 * 4 - 100 + 20 * 5) / 5000 * 100); assert.equal(chipTable({}, bars), null); assert.equal(chipTable(null, bars), null);
 });
+test('金額小的時候，每次最低 20 元的手續費也要算進去', () => {
+  const o = { capital: 10000, entry: 100, stop: 95, min: 20 }, r = positionSize({ ...o, maxPct: 100 }), cost = q => q * 5 + Math.max(20, q * 100 * 0.001425) + Math.max(20, q * 95 * 0.001425) + q * 95 * 0.003;
+  assert.equal(r.shares, 11); assert.ok(cost(11) <= 100 && cost(12) > 100); assert.ok(Math.abs(r.loss - cost(11)) < 1e-9); assert.equal(r.small, true);
+  const big = positionSize({ capital: 1e8, entry: 100, stop: 95, maxPct: 100, min: 20 }), same = positionSize({ capital: 1e8, entry: 100, stop: 95, maxPct: 100 }); assert.equal(big.shares, same.shares); assert.equal(big.small, false); assert.equal(positionSize({ capital: 1000, entry: 100, stop: 95, min: 20 }).shares, 0);
+});
+test('剛好在兩檔中間的價格，一律往上', () => { assert.equal(onTick(50.05), 50.1); assert.equal(onTick(50.25), 50.3); assert.equal(onTick(50.04), 50); });

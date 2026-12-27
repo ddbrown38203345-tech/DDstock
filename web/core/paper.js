@@ -1,7 +1,7 @@
 // 模擬帳戶：用假錢照真的行情練習。收盤後下單，下一個交易日用開盤價成交；碰到停損自動賣掉。純函式，瀏覽器與測試共用。
 // 一張單：{ i 編號, t 種類, id 代號, q 股數, d 下單前最後一個已經開盤的日子, p 下單時的收盤價（之後遇到分割時換算用）, s 停損價, u 修改時間, x 已取消 }
 // 帳戶的每一個數字都從這些單重新算出來，不另外存結果，所以換裝置、補資料都不會對不起來
-import { feeOf, isETF, FEES } from './ledger.js';
+import { canBuy, feeOf, isETF, FEES } from './ledger.js';
 import { asNow, indexOf, traded } from './kbars.js';
 import { onTick } from './risk.js';
 import { addDays, isRest } from './dates.js';
@@ -44,7 +44,7 @@ export function run(list, K, base, { cash = START, fees = {}, divs = {} } = {}) 
       else if (lock(k, true)) no(o, d, '一開盤就漲停鎖住，買不到');
       else if (s && p <= s) no(o, d, '開盤就跌破停損價，所以沒有買');
       else {
-        const want = Math.floor(o.q / m + 1e-6), pay = q => q * p + feeOf({ t: 'buy', id: o.id, q, p, d }, f).fee; let q = pay(want) <= money ? want : Math.max(0, Math.floor((money - f.min) / (p * (1 + rate)))); while (q > 0 && pay(q) > money) q--;
+        const want = Math.floor(o.q / m + 1e-6), pay = q => q * p + feeOf({ t: 'buy', id: o.id, q, p, d }, f).fee; const q = pay(want) <= money ? want : canBuy(money, o.id, p, f);
         if (!(q > 0)) { no(o, d, '錢不夠'); continue; } const g = P[o.id] ??= { id: o.id, q: 0, amt: 0, div: 0, first: d, s: null }; g.q += q; g.amt += pay(q); if (s) g.s = Math.max(g.s || 0, s); money -= pay(q); out.fills.push({ i: o.i, t: 'buy', id: o.id, d, q, p, amt: -pay(q), less: q < want });
       }
     }

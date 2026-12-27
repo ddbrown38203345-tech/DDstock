@@ -1,7 +1,7 @@
 // 績效：和「同一天拿一樣的錢買 0050」比較、分割、賣一半、美股換匯、預估股利
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { versus, verdict, versusWord, monthly, income, NHI, WIRE } from '../web/core/perf.js';
+import { tail, under, versus, verdict, versusWord, monthly, income, NHI, WIRE } from '../web/core/perf.js';
 import { book, value, offDay } from '../web/core/ledger.js';
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) <= e, `${a} ≠ ${b}`);
 const day = i => new Date(Date.UTC(2025, 0, 6 + i)).toISOString().slice(0, 10), K = (closes, o = {}) => ({ bars: closes.map((c, i) => [day(i), c, c, c, c, 1000]), factor: o.factor || closes.map(() => 1), sp: o.sp || [] });
@@ -49,3 +49,8 @@ test('評語：賠錢時不說多賺；沒照風控規則時，成績再好也�
   for (const x of all) { const [k, , d] = verdict(x, 2, '先處理上面寫的'); assert.ok(k !== 'good' && k !== 'mute', d); assert.match(d, /現在有 2 項沒照風控規則，先處理上面寫的。/); assert.doesNotMatch(d, /維持現在的做法|睡得安穩/); }
   assert.match(verdict({ ...r, from: '2026-01-01' })[2], /不到一年/, '時間短要講');
 });
+test('低潮有多久：從高點算到回來的那天；最後還沒回去要說', () => {
+  const L = v => v.map((x, i) => [`d${i}`, x]); assert.deepEqual(under(L([100, 80, 90, 100])), { n: 3, from: 'd0', to: 'd3', open: false, now: { pct: 0, n: 0 } });
+  const o = under(L([100, 80, 90])); assert.equal(o.n, 2); assert.equal(o.open, true); assert.ok(Math.abs(o.now.pct + 10) < 1e-9); assert.equal(under(L([100, 101, 102])).n, 0); const two = under(L([100, 90, 101, 95, 96, 97, 98])); assert.equal(two.n, 4); assert.equal(two.from, 'd2');
+});
+test('最糟的 5% 日子：不到 100 天不算，取最差的五天平均', () => { assert.equal(tail(Array(99).fill(0)), null); const r = tail([...Array(95).fill(0.01), -0.05, -0.04, -0.03, -0.02, -0.01]); assert.equal(r.n, 5); assert.ok(Math.abs(r.avg + 3) < 1e-9); });
