@@ -225,6 +225,20 @@ svg text{fill:var(--mute);font-size:.75rem}svg.mk text{paint-order:stroke;stroke
   .shell{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:8px;background:var(--bg);border-bottom:1px solid var(--line);padding:0 16px}.shell #top{display:contents}#search{margin-left:auto}#asof{margin-left:8px}.brand{margin-left:4px}#toast{bottom:28px}
 }
 /* ── 手機 ── */
+/* 主畫面全螢幕執行時，瀏海在直向的上方或橫向的兩側。頁籤也要跟著頂部選單下移。 */
+@media(max-width:999px){
+  :root{--safe-t:env(safe-area-inset-top,0px);--safe-l:env(safe-area-inset-left,0px);--safe-r:env(safe-area-inset-right,0px);--head:calc(65px + var(--safe-t))}
+  body,#tabs{padding-inline:var(--safe-l) var(--safe-r)}
+  .shell #top{padding-top:calc(10px + var(--safe-t))}
+  .drawer{padding-left:max(16px,var(--safe-l))}
+  dialog:not(.drawer){max-height:calc(100dvh - 2 * max(12px,var(--safe-t),env(safe-area-inset-bottom,0px)));width:min(560px,calc(100vw - 2 * max(12px,var(--safe-l),var(--safe-r))))}
+}
+/* 不關閉縮放。手機上，即使用小字，仍讓 Safari 聚焦的欄位至少有 16px。 */
+@media(max-width:999px) and (pointer:coarse){
+  input,textarea,select,label :is(input,textarea,select){font-size:max(16px,1rem)}
+  .kc-write input,.ed select{font-size:max(16px,.875rem)}
+  .kc-ph select{font-size:max(16px,.8125rem)}
+}
 @media(max-width:999px){.shell{display:contents}.duo{grid-template-columns:minmax(0,1fr)}.duo>.side{order:-1}}@media(max-width:1399px){html[data-size=xl] .duo{grid-template-columns:minmax(0,1fr)}html[data-size=xl] .duo>.side{order:-1}}
 @media(max-width:760px){
   .conds li{grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}.conds .cn,.conds .cv{grid-column:1}.conds button{grid-area:1/2}.conds .cl{grid-area:2/2}.cv:empty{display:none}.cv:empty+.cl{grid-column:1/-1;text-align:left}.cv input{flex:1;min-width:0}
