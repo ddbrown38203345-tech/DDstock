@@ -14,7 +14,8 @@ try {
   const el = s => p.locator(s), click = s => el(s).click(), fill = (s, v) => el(s).fill(String(v));
   const visible = (s, text) => el(s).filter({ hasText: text }).waitFor({ state: 'visible' });
   const tab = name => click(`#tabs a[href="#${name}"]`);
-  const more = async name => { await tab('more'); await click(`#view a[href="#${name}"]`); };
+  // 1.8.0 起「更多」收在左上角的選單裡
+  const more = async name => { await click('#menu'); await click('#drawer a[href="#more"]'); await click(`#view a[href="#${name}"]`); };
   const submit = () => click('dialog[open] button.main');
   const stock = async (field, code) => {
     await p.waitForFunction(id => typeof document.getElementById(id)?.stock === 'function', field);
@@ -71,7 +72,7 @@ try {
     await visible('summary', '最近刪除的 1 筆');
     assert.equal(await sale.count(), 0);
     await visible('#out tbody tr', '買進 200 股');
-    await visible('#out .kpis > div:has-text("已實現損益") b', /^0$/);
+    await visible('#out p:has-text("已實現")', /賣出 0 筆，已實現 0 元/);
   });
   await step('1 復原剛刪掉的賣出紀錄，回持股頁再核對', async () => {
     await el('summary').filter({ hasText: '最近刪除' }).click();
@@ -196,7 +197,7 @@ try {
   };
   let original, backup;
   await step('5 下載備份，確認包含剛才的交易、自選和所有可備份資料', async () => {
-    await more('set');
+    await more('set'); await click('[data-tab="data"]');
     original = await records();
     assert.equal(original.tx.length, 4);
     assert.deepEqual(original.wls.g[1].ids, ['2303', '2330']);
@@ -212,7 +213,7 @@ try {
     assert.deepEqual(await records(), {});
   });
   await step('5 選取剛下載的檔案還原，比對全部可備份紀錄', async () => {
-    await more('set');
+    await more('set'); await click('[data-tab="data"]');
     await p.getByText('還原備份', { exact: true }).click();
     await el('#bf').setInputFiles(backup);
     await visible('#ro', '自選 2 檔、買賣與股利紀錄 4 筆');
@@ -225,7 +226,7 @@ try {
     await order(['2303', '2330']);
     await tab('hold');
     await half();
-    await more('set');
+    await more('set'); await click('[data-tab="data"]');
     assert.deepEqual(JSON.parse((await download()).buffer), JSON.parse(backup.buffer));
   });
 
