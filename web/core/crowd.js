@@ -21,7 +21,7 @@ export function crowd(r) {
     { k: 'bw', name: '千張大戶', v: step(r.bw, EDGE.bw), text: r.bw == null ? r.bg == null ? '沒有資料' : `持有 ${r.bg}%，還沒有上一週可以比` : `持有 ${r.bg}%，一週 ${pp(r.bw, 2)} 個百分點`, how: `持有超過 1,000 張的人，占全部股票的比例。一週變動 ${EDGE.bw} 個百分點以上才算。` },
     { k: 'hw', name: '股東人數', v: neg(step(r.hw, EDGE.hw)), text: r.hw == null ? '沒有上一週可以比' : `一週 ${pp(r.hw)}%`, how: `人數變少，代表股票集中到比較少的人手上。一週變動 ${EDGE.hw}% 以上才算。` },
     { k: 'm5', name: '融資', v: neg(step(r.m5, EDGE.m5)), text: r.m5 == null ? '沒有資料' : `近 5 天 ${pp(r.m5)}%`, how: `借錢買股票的多半是散戶。5 天增減 ${EDGE.m5}% 以上才算。` },
-  ], known = S.filter(x => x.v != null), sum = known.reduce((s, x) => s + x.v, 0), k = known.length < 3 ? 'none' : sum >= 2 ? 'in' : sum <= -2 ? 'out' : 'mix';
+  ], known = S.filter(x => x.v != null), sum = known.reduce((s, x) => s + x.v, 0), k = known.length < 2 ? 'none' /* 只有一項不下結論；剛好兩項時，要兩項同方向才會有方向 */ : sum >= 2 ? 'in' : sum <= -2 ? 'out' : 'mix';
   return { k, sum, n: known.length, rows: S };
 }
 // 四張清單。股價和籌碼走不同方向的最值得多看一眼

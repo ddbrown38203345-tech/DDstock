@@ -11,10 +11,10 @@ test('大戶與融資的變化：和上一週比，隔太久、太舊或太少�
   assert.deepEqual(holding({ ...o, big: W, last: '2027-01-20' }), { bg: null, bw: null, hw: null, m5: null }, '太舊就不用');
   assert.equal(holding({ ...o, margin: Array(10).fill(30) }).m5, null, '融資太少，差幾張就是好幾成'); assert.equal(holding({ ...o, margin: [300, 300, 300, 300, 300, 300, 300, 300, null, null] }).m5, null, '兩天沒有更新就不算'); assert.equal(holding({ ...o, margin: [...Array(9).fill(300), null] }).m5, 0, '晚上才公布，差一天可以');
 });
-test('四項互相抵銷；不到三項有資料就不下結論', () => {
+test('四項互相抵銷；只有一項有資料就不下結論，剛好兩項要同方向', () => {
   const k = o => crowd({ ...base, ...o }).k;
   assert.equal(k({ cv: 1, bw: 0.3 }), 'in'); assert.equal(k({ cv: -2, m5: 3 }), 'out'); assert.equal(k({ cv: 2, bw: 1, hw: 1, m5: 3 }), 'mix'); assert.equal(k({ hw: -1, m5: -3 }), 'in', '人數變少、融資減少都偏大戶'); assert.equal(k({ cv: 1, bw: 0.29 }), 'mix');
-  assert.equal(crowd({ cv: 2, m5: -9 }).k, 'none'); assert.equal(crowd({}).n, 0); assert.ok(crowd(base).rows.every(x => x.how && x.text)); assert.equal(Object.is(crowd({ ...base, hw: 0 }).rows[2].v, -0), false);
+  assert.equal(crowd({ cv: 2, m5: -9 }).k, 'in', '集保還沒滿兩週時，靠法人和融資'); assert.equal(crowd({ cv: 2, m5: 9 }).k, 'mix'); assert.equal(crowd({ cv: 2, m5: 0 }).k, 'mix'); assert.equal(crowd({ cv: 2 }).k, 'none'); assert.equal(crowd({ m5: -9 }).k, 'none'); assert.equal(crowd({}).n, 0); assert.ok(crowd(base).rows.every(x => x.how && x.text)); assert.equal(Object.is(crowd({ ...base, hw: 0 }).rows[2].v, -0), false);
 });
 test('清單不含 ETF 和成交太少的；股價和籌碼反方向才進中間兩張', () => {
   const R = [{ ...base, id: '1', cv: 2, bw: 1, r5: -5 }, { ...base, id: '2', cv: 2, bw: 1, r5: 5 }, { ...base, id: '3', cv: -2, m5: 9, r5: 4 }, { ...base, id: '4', cv: 2, bw: 1, ind: 'ETF' }, { ...base, id: '5', cv: 2, bw: 1, amt: 0.1 }], ids = k => pickBy(R, k).map(r => r.id);
