@@ -167,8 +167,22 @@ const sameVersion = (a, b) => a.id === b?.id && a.op === b.op && a.p === b.p && 
 export const ALARMS = MAX_ALARMS;
 export const alarms = {
   all: () => store.get('al', []), others(a) { return this.all().filter(x => !sameAlarm(a, x)); },
+  // 畫線的端點日期不是作圖日。舊線沒有分割基準，不能拿未換算的價位覆蓋原提醒。
+  lineWarning(id, key, K) {
+    if (!K?.sp?.length || !key) return '';
+    const last = K.bars?.at(-1)?.[0];
+    if (!last) return '缺少交易資料，暫時不能設定提醒';
+    return this.all().some(a => a.id === id && A.readLine(a)?.key === key && K.sp.some(([d, f]) => f > 0 && f !== 1 && d > a.at && d <= last))
+      ? '分割或減資後，請重畫再設提醒。原提醒已保留' : '';
+  },
   // 回傳空字串＝存好了，不然就是存不進去的原因
-  add(a) { const s = twDay(), L = this.others(a); if (L.length >= ALARMS) return `提醒最多 ${ALARMS} 個，已經滿了。請先到「自選」刪掉用不到的`; return store.set('al', [...L, s > a.at ? { ...a, s } : a]) ? '' : failed; },
+  add(a, K) {
+    const warning = this.lineWarning(a.id, A.readLine(a)?.key, K);
+    if (warning) return warning;
+    const s = twDay(), L = this.others(a);
+    if (L.length >= ALARMS) return `提醒最多 ${ALARMS} 個，已經滿了。請先到「自選」刪掉用不到的`;
+    return store.set('al', [...L, s > a.at ? { ...a, s } : a]) ? '' : failed;
+  },
   // 找畫面當時顯示的提醒，不能用它原本的位置去刪另一筆
   del(shown, refresh) {
     const old = this.all(), i = old.findIndex(x => sameVersion(x, shown));

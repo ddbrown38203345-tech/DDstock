@@ -155,6 +155,40 @@ test('同一條線重設會更新，不會覆蓋別條或別檔。刪線時可�
   store.del('al');
 });
 
+test('分割前舊線重選不會蓋掉已換算的提醒，重畫新線仍可設定', async t => {
+  await import('./dom.mjs');
+  const { alarms, store } = await import('../web/util.js');
+  t.after(() => store.del('al'));
+  const [old] = make(), days = [d1, d2, d3, d4], K = series(days, undefined, [[d4, 0.5]]);
+  store.raw('al', [old]);
+  assert.equal(A.linePrice(old, quote(52, K)), 51);
+  const [stale] = make(trend, K, { close: 52 });
+  assert.equal(stale.op, 'lineUp');
+  assert.match(alarms.add(stale, K), /重畫/);
+  assert.deepEqual(alarms.all(), [old]);
+  assert.equal(alarms.lineWarning(id, trend.id, K), '分割或減資後，請重畫再設提醒。原提醒已保留');
+  assert.equal(alarms.lineWarning('9999', trend.id, K), '');
+  assert.equal(alarms.lineWarning(id, trend.id, series(days, undefined, [[d3, 0.5], [d5, 2]])), '');
+  const [newLine] = make({ ...trend, id: 'new', a: { d: d1, p: 45 }, b: { d: d2, p: 47 } }, K, { close: 52 });
+  assert.equal(alarms.add(newLine, K), '');
+  assert.equal(alarms.add(newLine, K), '');
+  assert.deepEqual(alarms.all().map(a => [a.op, A.linePrice(a, quote(52, K))]), [['lineDn', 51], ['lineDn', 51]]);
+});
+
+test('有分割紀錄卻缺 K 棒時，重選不拋錯，也不能寫掉原提醒', async t => {
+  await import('./dom.mjs');
+  const { alarms, store } = await import('../web/util.js');
+  t.after(() => store.del('al'));
+  const [old] = make(), changed = { ...old, op: 'lineUp' };
+  store.raw('al', [old]);
+  for (const bars of [[], undefined]) {
+    const K = { bars, factor: [], sp: [[d4, 0.5]] };
+    assert.match(alarms.lineWarning(id, trend.id, K), /缺少交易資料/);
+    assert.match(alarms.add(changed, K), /缺少交易資料/);
+    assert.deepEqual(alarms.all(), [old]);
+  }
+});
+
 test('對數圖比例斜率，顯示的線價與線性圖分開', () => {
   const [a] = make({ ...trend, a: { d: d1, p: 100 }, b: { d: d2, p: 110 } }, series(), { log: true });
   assert.equal(A.linePrice(a, quote(100)), 133.1);
