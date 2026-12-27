@@ -2,7 +2,7 @@
 import './dom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseRevenue, parseBalance, parseEps, parseDirectors } from '../lib/providers.mjs';
+import { parseRevenue, parseBalance, parseEps, parseDirectors, parseValuation, parseRatios } from '../lib/providers.mjs';
 import { companyMarkets, companyOpen, industryOpen, marketReports } from '../lib/company-open.mjs';
 import { chipFor } from '../lib/open-data.mjs';
 import { mergeRev, mergeFin } from '../lib/series.mjs';
@@ -235,4 +235,44 @@ test('營收歷史先用元比較，萬元與微額基期不取成零，公告�
   assert.deepEqual(shown(-1), [123.45, '公告值，基期為負']);
   assert.deepEqual(shown(3400000), [123.45, '']);
   assert.equal(revenueGrowth([[202511, -1], [202611, 2]]).at(-1)[2], null);
+});
+
+test('新下載的本益比和獲利率保留市場，同一代號不可借用另一市場的數字', () => {
+  const listed = { Code: id, PEratio: '40', PBratio: '2', DividendYield: '1' };
+  const otc = { SecuritiesCompanyCode: id, PriceEarningRatio: '10', PriceBookRatio: '4', YieldRatio: '3' };
+  const a = { ...row, 毛利率: '25', 營業利益率: '15', 稅後純益率: '8' };
+  const b = { SecuritiesCompanyCode: id, 毛利率: '50', 營業利益率: '30', 稅後純益率: '16' };
+  assert.deepEqual(parseValuation([listed], [otc]), {});
+  assert.deepEqual(parseRatios([a], [b]), {});
+  const old = { val: parseValuation([], [otc]), ratios: parseRatios([], [b]) };
+  const check = market => marketReports({ list: [{ id, market }], ...old });
+  assert.equal(check('上市').val[id], undefined); assert.equal(check('上市').ratios[id], undefined);
+  assert.equal(check('上櫃').val[id].pe, 10); assert.equal(check('上櫃').ratios[id].gm, 50);
+  const now = { val: parseValuation([listed], []), ratios: parseRatios([a], []) };
+  assert.equal(now.val[id].market, '上市'); assert.equal(now.ratios[id].market, '上市');
+  const ok = marketReports({ quotes: { [id]: { mk: '上市' } }, ...now });
+  assert.equal(100 / ok.val[id].pe, 2.5); assert.equal(ok.ratios[id].nm, 8);
+  const moving = marketReports({ quotes: { [id]: { mk: '上櫃' } }, list: [{ id, market: '上市' }], ...now });
+  assert.deepEqual([moving.val, moving.ratios], [{}, {}]);
+});
+
+test('估值或財務比率在同市場有矛盾就略過該代號，重複的相同列仍可用，舊表可讀', () => {
+  const v = { Code: id, PEratio: '12' }, g = { ...row, 毛利率: '40' };
+  assert.equal(parseValuation([v, v], [])[id].pe, 12);
+  assert.equal(parseRatios([g, g], [])[id].gm, 40);
+  assert.deepEqual(parseValuation([v, { ...v, PEratio: '20' }, v], []), {});
+  assert.deepEqual(parseRatios([g, { ...g, 毛利率: '20' }, g], []), {});
+  const old = { val: { [id]: { pe: 12 } }, ratios: parseRatios([g]) };
+  assert.equal(old.ratios[id].gm, 40);
+  assert.deepEqual(marketReports(old), old);
+});
+
+test('融資餘額一張除以六萬張，不顯示為零，也要分得出真零和無法計算', async () => {
+  const { marginUsage } = await import('../web/views/chips-open.js');
+  for (const limit of [60000, 27268, 20001]) assert.equal(marginUsage({ bal: 1, limit }), '低於 0.01%');
+  assert.equal(marginUsage({ bal: 1, limit: 20000 }), '0.01%');
+  assert.equal(marginUsage({ bal: 0, limit: 60000 }), '0.00%');
+  assert.equal(marginUsage({ bal: 1, limit: 0 }), null);
+  assert.equal(marginUsage({ bal: null, limit: 40000 }), null);
+  assert.equal(marginUsage({ bal: 6, limit: 10555 }), '0.06%');
 });

@@ -166,3 +166,27 @@ test('台灣總經兩列保留每月及季度日期，表頭不會把換行標�
   assert.doesNotMatch(html, /&lt;br/i);
   for (const t of ['貨幣年增率', '經濟成長率', '2026-10', '2026 年第 3 季', '0.20 個百分點']) assert.ok(html.includes(t));
 });
+
+test('公司名單不能只保留一個市場，缺少一整批可用名稱或大幅縮減時沿用原快取', () => {
+  const listed = [1, 2, 3].map(i => ({ id: String(1000 + i), market: '上市', name: '上市' + i }));
+  const otc = [1, 2, 3].map(i => ({ id: String(2000 + i), market: '上櫃', name: '上櫃' + i }));
+  const old = [...listed, ...otc];
+  assert.equal(guard('listed', old), old);
+  for (const rows of [[], listed, otc, [...listed, otc[0]], [...listed, ...otc.map(r => ({ ...r, name: '' }))]]) {
+    assert.throws(() => guard('listed', rows, old));
+  }
+  const oneMissing = old.slice(1);
+  assert.equal(guard('listed', oneMissing, old), oneMissing);
+});
+
+test('兩市估值和利潤率現況表獨立檢查缺市場和整欄消失，個別虧損公司沒有本益比可保留', () => {
+  for (const [k, row, col] of [['valuation', { pe: 20, pb: 1, yield: 2.5 }, 'pe'], ['ratios', { gm: 20, om: 10, nm: 6 }, 'nm']]) {
+    const missing = { ...row, [col]: null }, full = [row, row, row], prev = markets(full);
+    const normal = markets(full, [row, row, missing]);
+    assert.equal(guard(k, normal, prev), normal);
+    assert.throws(() => guard(k, markets(full, []), prev));
+    assert.throws(() => guard(k, markets(full, [missing, missing, missing]), prev));
+    const legacy = Object.fromEntries(Object.keys(prev).map(id => [id, row]));
+    assert.equal(guard(k, normal, legacy), normal);
+  }
+});

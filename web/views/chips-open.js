@@ -1,6 +1,14 @@
 // 個股「籌碼」內的公開資料。不同來源有各自的資料日，不能一律套用收盤日。
 import { esc, n } from '../util.js';
 import { holderChange } from '../core/open.js';
+import { marginRate } from '../core/stock.js';
+
+// 使用率以百分點顯示到小數第二位。餘額還有一張時，不能把使用率寫成零。
+export function marginUsage(g) {
+  const pct = marginRate(g);
+  if (pct == null) return null;
+  return pct > 0 && pct < 0.005 ? '低於 0.01%' : n(pct, 2) + '%';
+}
 
 // 集保第 12 級從 400,001 股起算，第 15 級從 1,000,001 股起算。舊快取沒有分組人數。
 export function holderRows(r, last) {
