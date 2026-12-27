@@ -59,6 +59,7 @@ jobs:
         run: npm run data ${{ env.NEWS == 'true' && '-- --news' || '' }}
         env:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}   # 選用。只送給美國證管會，紀錄裡會被遮住
           FIRST_FILE: ${{ runner.temp }}/first.json
           FINMIND_BUDGET: ${{ github.ref != 'refs/heads/main' && '60' || '' }}   # 其他分支只是試跑，少用一點
           NODE_OPTIONS: --max-old-space-size=4096

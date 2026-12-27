@@ -1,7 +1,7 @@
 // 1.8.0 檢查時找到的錯誤，每一個都留一條測試，免得又壞掉
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { HELD, book, dayGain, missing, parsePaste, postings } from '../web/core/ledger.js'; import { health, stance } from '../web/core/health.js'; import { FEE, replay } from '../web/core/risk.js';
-import { parseHoldingsByWeek, parseInstOTC } from '../lib/providers.mjs'; import { payouts } from '../lib/etf-open.mjs'; import { sourceDateOK, whyOf } from '../lib/open-cache.mjs'; import { weekdaysBack } from '../lib/demo.mjs'; import { applyEx, mergeEx } from '../lib/series.mjs';; import { decide } from '../scripts/notify.mjs'; import { indexTape } from '../scripts/build-data.mjs';
+import { parseHoldingsByWeek, parseInstOTC } from '../lib/providers.mjs'; import { payouts } from '../lib/etf-open.mjs'; import { sourceDateOK, whyOf } from '../lib/open-cache.mjs'; import { weekdaysBack } from '../lib/demo.mjs'; import { applyEx, mergeEx } from '../lib/series.mjs';; import { decide } from '../scripts/notify.mjs'; import { indexTape } from '../scripts/build-data.mjs';; import { secHeaders } from '../lib/http.mjs';
 
 const T = (t, id, d, q, p = 0, o = {}) => ({ i: t + id + d + q, t, id, d, q, p, ...o }), near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 
@@ -56,4 +56,7 @@ test('大盤：已經公布的休市日，就算不在交易日曆的範圍裡�
 test('來源失敗的原因：分得出被拒絕、逾時和格式不對，不會把網址或金鑰寫進公開的紀錄', () => {
   assert.equal(whyOf(Error('HTTP 403')), 'HTTP 403'); assert.equal(whyOf(Error('被網站暫時拒絕（HTTP 302）')), 'HTTP 302'); assert.equal(whyOf(Object.assign(Error('The operation was aborted due to timeout'), { name: 'TimeoutError' })), '太久沒回應'); assert.equal(whyOf(Object.assign(Error('fetch failed'), { cause: { code: 'ENOTFOUND' } })), '連不上'); assert.equal(whyOf(Error('資料檢查未通過')), '內容沒通過檢查');
   assert.equal(whyOf(Error('https://x.invalid/?token=abc 讀不懂')), '格式不符'); assert.equal(whyOf(null), '格式不符');
+});
+test('美國證管會的聯絡信箱：有設才附，格式不對或沒設就用專案網址，不會帶進別的字', () => {
+  const ua = v => secHeaders(v)['User-Agent']; assert.equal(ua('dd@example.com'), 'DDstock public filings dd@example.com'); for (const v of ['', undefined, 'abc', 'a@example.com\nX: 1', 'a b@example.com']) assert.match(ua(v), /\(\+https:\/\/github\.com\//);
 });
