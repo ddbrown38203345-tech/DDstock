@@ -2,7 +2,7 @@
 name: 檢查修改
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'claude/**']   # GPT 的工作有時要接在還沒合併的那一版後面
   push:
     branches: ['claude/**']
 permissions:
