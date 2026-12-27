@@ -44,7 +44,7 @@ export default function (box) {
   $('#bf', box).onchange = async e => { clearCheck(); const f = e.target.files[0]; if (!f) return; if (f.size > 2e6) return toast('檔案太大，不是本站的備份'); $('#bk', box).value = await f.text(); check(); };
   const check = () => {
     const input = $('#bk', box).value.trim(), r = readBackup(input), o = $('#ro', box); if (!r.ok) { o.innerHTML = `<p class="serious">${esc(r.reason)}</p>`; return; }
-    if (r.incomplete) { o.innerHTML = '<p class="serious">備份有紀錄無法完整讀取，沒有還原。請保留原檔，核對自選、提醒、交易、持股、模擬單和筆記。</p>'; return; }
+    if (r.incomplete) { o.innerHTML = '<p class="serious">備份裡有紀錄無法讀取，沒有還原任何資料。請保留原檔，核對自選、提醒、交易、持股、模擬單和筆記。</p>'; return; }
     if (r.data.tx?.length && store.get('pos', [])?.length) {
       o.innerHTML = '<p class="serious">這台還有未轉入的舊版持股，沒有還原。請先開啟「我的持股」，確認股數和停損都轉入後再試。</p>'; return;
     }
