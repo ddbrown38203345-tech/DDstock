@@ -35,6 +35,13 @@ function google(o = {}) {
 }
 const site = files => { const d = mkdtempSync(tmpdir() + '/dd-fb-'); for (const [f, t] of Object.entries(files)) { mkdirSync(`${d}/${f}`.replace(/\/[^/]+$/, ''), { recursive: true }); writeFileSync(`${d}/${f}`, t); } return d; };
 
+test('金鑰檔：複製時常見的問題自己修好；貼錯東西會說是哪一種，不帶出內容', () => {
+  const o = JSON.parse(KEY), nice = JSON.stringify(o, null, 2), body = nice.slice(1, -1), want = readKey(KEY);
+  for (const [name, t] of [['排好版', nice], ['前面有看不見的字', '\ufeff' + nice], ['前後多了字', '金鑰：\n' + nice + '\n以上'], ['少了大括號', body], ['少了最後的大括號', nice.slice(0, -1)], ['彎引號', nice.replace(/"/g, '”')], ['私鑰變成真的換行', nice.replace(/\\n/g, '\n')], ['Windows 的換行', nice.replace(/\n/g, '\r\n')]]) assert.deepEqual(readKey(t), want, name);
+  const pem = o.private_key;
+  for (const [t, re] of [["var admin = require('firebase-admin');\nvar serviceAccount = require('path/to/serviceAccountKey.json');", /範例程式碼/], ['{"web":{"client_id":"a","client_secret":"b"}}', /用戶端密鑰/], ['const firebaseConfig = { apiKey: "a" }', /登入設定/], [pem, /只貼了私鑰/], ['0123456789abcdef0123456789abcdef01234567', /編號/], [BOT, /信箱/], ['C:\\Users\\me\\Downloads\\demo-dd.json', /檔案的名稱/], ['https://console.firebase.google.com/', /網址/], [nice.slice(0, nice.indexOf('BEGIN')), /前半段/], [nice.replace(/"project_id"[^\n]*\n/, ''), /少了一部分/], ['你好', /看不出/]])
+    assert.throws(() => readKey(t), e => re.test(e.message) && /^FIREBASE_KEY 不是完整的金鑰檔/.test(e.message) && ![BOT, pem.slice(40, 80), 'Users'].some(x => e.message.includes(x)), String(re));
+});
 test('金鑰檔：沒設定是 null，貼不完整說得清楚，錯誤說明不帶出內容', () => { assert.equal(readKey(''), null); assert.equal(readKey(undefined), null); for (const t of ['{', '{}', KEY.slice(0, 80), JSON.stringify({ project_id: 'a', client_email: BOT, private_key: 'x' })]) assert.throws(() => readKey(t), e => /完整的金鑰檔/.test(e.message) && !e.message.includes('@')); assert.equal(readKey(KEY).project, 'demo-dd'); });
 test('登入設定：自己從專案讀出三個公開識別碼，寫成網頁讀得懂的檔；用戶端密鑰不會寫進去；沒開 Google 登入就說清楚', async () => {
   const d = site({ 'config.js': 'x' }); try { await config(google().F, d + '/config.js'); const t = readFileSync(d + '/config.js', 'utf8'), { CLOUD } = await import('data:text/javascript,' + encodeURIComponent(t)); assert.deepEqual(CLOUD, { apiKey: 'AIzaSyTEST-test_1234567890abcdefghijk', projectId: 'demo-dd', clientId: '1234567890-abc123.apps.googleusercontent.com' }); assert.doesNotMatch(t, /SECRET/); await assert.rejects(config(google({ google: false }).F, d + '/config.js'), /還沒開啟 Google 登入/); } finally { rmSync(d, { recursive: true, force: true }); }
