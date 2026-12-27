@@ -4,10 +4,12 @@
 //           --fill 只補歷史、不計算（npm run fill）；--fill=3 連續補 3 小時，免費次數用完就等下一輪
 // 環境變數：FIRST_FILE 想優先補的股票（自己的自選和持股，由 notify.mjs --pull 寫好）；YAHOO_MIN 個股歷史最多抓幾分鐘；FINMIND_BUDGET 每小時最多用幾次 FinMind；FINMIND_TOKEN 免費金鑰
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import * as P from '../lib/providers.mjs';
 import { cached, readCache, writeCache, failures, sleep } from '../lib/http.mjs';
 import { collectOpen, guardTable } from '../lib/open-data.mjs';
+import { realDay } from '../lib/open-cache.mjs';
 import { dailyMargin } from '../lib/chips-open.mjs';
 import { marketReports } from '../lib/company-open.mjs';
 import { compose, qualify } from '../lib/compose.mjs';
@@ -25,7 +27,31 @@ const MAX_CORE = Number(process.env.MAX_DEEP || 950), YAHOO_MS = Number(process.
 // 只補歷史時再少用 30 次，留給緊接在後面的更新查大盤、法人總額和融資
 const LIMIT = Number(process.env.FINMIND_BUDGET || (process.env.FINMIND_TOKEN ? 560 : 280)), meter = makeMeter({ limit: has('--no-fetch') || has('--demo') ? 0 : FILL ? Math.max(0, LIMIT - 30) : LIMIT, book: await readCache('fm-used') || [], onStop: error => { log('  FinMind 額度用完，剩下的下次再補'); failures.push({ name: 'finmind', error }); } }), fm = fn => meter.call(fn);
 // 快取還沒有內容時，離線重算也不發送請求。新聞快更只例外更新既有的新聞與公司公告。
-const use = async (name, hours, fn, off = OFFLINE) => off ? (await readCache(name))?.data ?? null : cached(name, hours, fn), addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10), today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+// 解析器可能把空白成交量轉成 0。比對兩市各自的基本欄位和筆數，單一公司真的為 0 仍可保留。
+function dailyTable(name, data, old) {
+  const check = (rows, prev, ok) => {
+    if (!rows.length || rows.length < prev.length * 0.65 || !rows.every(ok)) throw new Error('整份資料的欄位或筆數異常');
+  };
+  const date = (d, before) => realDay(d) && (!realDay(before) || d >= before);
+  if (name === 'quotes' || name === 'revenue') {
+    for (const mk of ['上市', '上櫃']) {
+      const group = o => Object.values(o || {}).filter(r => (name === 'quotes' ? r.mk : r.market) === mk);
+      const rows = group(data), prev = group(old);
+      if (name === 'quotes') {
+        const from = prev.map(r => r.date).sort().at(-1);
+        check(rows, prev, q => q.c > 0 && date(q.date, from));
+        if (!rows.some(q => q.v > 0) || !rows.some(q => q.amt > 0)) throw new Error('整個市場缺少成交量或成交金額');
+      } else if (!rows.some(r => Number.isFinite(r.rev) && r.rev !== 0)) throw new Error('整個市場缺少營收或全為零');
+    }
+  } else if (name === 'instOTC') {
+    const rows = Object.values(data?.rows || {});
+    check(rows, Object.values(old?.rows || {}), r => r.length === 3 && r.every(Number.isFinite));
+    if (!date(data.date, old?.date) || !rows.some(r => r.some(v => v !== 0))) throw new Error('上櫃法人日期倒退或整份為零');
+  }
+  return data;
+}
+export const use = async (name, hours, fn, off = OFFLINE) => off ? (await readCache(name))?.data ?? null : cached(name, hours, async old => dailyTable(name, await fn(), old));
+const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10), today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 // 同一個網址只抓一次。檔案不完整時沿用成功版本，交給原本的失敗清單提醒。
 const report = (name, hours, fetch) => use(name, hours, async () => guardTable(name, await fetch(), (await readCache(name))?.data));
 // 自己的自選和持股：一定放進追蹤名單，歷史也最先補。執行紀錄是公開的，所以不印代號
@@ -53,11 +79,8 @@ async function real() {
   })();
   await Promise.all([world, tw, all]);
 
-  // 指數：Yahoo 長歷史為底，用 FinMind、證交所當月官方資料覆蓋同日數值；官方日曆涵蓋的期間只留有交易的日子
-  const m = new Map((idx.TWII || []).map(b => [b[0], b])), off = raw.taiex.filter(r => r[1] > 0 && r[2] > 0 && r[3] > 0), days = new Set(off.map(r => r[0])), d0 = off.map(r => r[0]).sort()[0] || '9999', d1 = [...days].sort().at(-1) || '';
-  for (const d of [...m.keys()]) if (d >= d0 && d <= d1 && !days.has(d)) m.delete(d); for (const r of off) m.set(r[0], [r[0], r[1], r[2], r[3], r[4], 0]);
-  raw.twii = [...m.values()].sort((a, b) => a[0] < b[0] ? -1 : 1); if (raw.twii.length < 1500) throw new Error('大盤歷史資料不足，無法計算：' + failures.map(f => `${f.name} ${f.error}`).join('；')); delete idx.TWII;
-  raw.us = idx; raw.amount = Object.fromEntries(raw.taiex.filter(r => r[5] > 0).map(r => [r[0], r[5]])); const cal = raw.twii.map(b => b[0]).filter(d => d >= d0), last = cal.at(-1); raw.nextOpen = raw.calendar.find(d => d > last) || null;
+  const { twii, cal, last, nextOpen } = indexTape(raw, idx); raw.twii = twii; raw.nextOpen = nextOpen; delete idx.TWII;
+  raw.us = idx; raw.amount = Object.fromEntries(raw.taiex.filter(r => r[5] > 0).map(r => [r[0], r[5]]));
   log(`加權指數 ${raw.twii[0][0]} ～ ${last}，共 ${raw.twii.length} 日；櫃買指數 ${raw.otc.length} 日`);
 
   // 追蹤名單：族群股 ＋ 成交金額前段班 ＋ 通過兩大條件且有流動性者。法人與財報歷史優先補這些
@@ -152,11 +175,55 @@ async function real() {
   raw.failures = failures; return raw;
 }
 
-const raw = has('--demo') ? (await import('../lib/demo.mjs')).demo() : await real();
-if (!raw || has('--fetch-only')) { log('只更新快取，不計算'); process.exit(0); }
-// 先寫到暫存資料夾，全部算完才換掉舊的：中途失敗時，原本能用的資料還在
-log('計算指標、機率與回測'); const TMP = OUT + '.new', OLD = OUT + '.old', made = new Set(); let bytes = 0, files = 0; for (const d of [TMP, OLD]) rmSync(d, { recursive: true, force: true });
-const emit = (name, data) => { const f = join(TMP, name + '.json'), d = dirname(f), t = JSON.stringify(data); if (!made.has(d)) { mkdirSync(d, { recursive: true }); made.add(d); } writeFileSync(f, t); bytes += Buffer.byteLength(t); files++; };
-const out = compose(raw, emit); if (existsSync(OUT)) renameSync(OUT, OLD); renameSync(TMP, OUT); rmSync(OLD, { recursive: true, force: true });
-log(`完成：${files} 個檔案，${(bytes / 1e6).toFixed(1)} MB，資料日期 ${out.market.asOf}`);
-if (failures.length) { log(`有 ${failures.length} 項沒有取得最新資料：`); for (const f of failures.slice(0, 20)) console.log('  -', f.name, f.error, f.stale ? `（沿用 ${f.stale}）` : ''); }
+export function indexTape(raw, idx) {
+  // 指數：Yahoo 長歷史為底，用 FinMind、證交所當月官方資料覆蓋同日數值；官方日曆涵蓋的期間只留有交易的日子
+  const m = new Map((idx.TWII || []).map(b => [b[0], b])), off = raw.taiex.filter(r => r[1] > 0 && r[2] > 0 && r[3] > 0), days = new Set(off.map(r => r[0])), d0 = off.map(r => r[0]).sort()[0] || '9999', d1 = [...days].sort().at(-1) || '';
+  const closed = new Set((raw.holidays || []).filter(h => h[2]).map(h => h[0]));
+  const trading = [...new Set(raw.calendar.filter(d => realDay(d) && !closed.has(d)))].sort();
+  const sessions = new Set(trading);
+  for (const d of m.keys()) {
+    // 交易日曆可能只涵蓋最近一個月，不能順手丟掉更早的 Yahoo 歷史。已公布的實際成交在下一步優先採用。
+    if (d >= d0 && d <= d1 && !days.has(d) || closed.has(d) ||
+      d >= trading[0] && d <= trading.at(-1) && !sessions.has(d)) m.delete(d);
+  }
+  for (const r of off) m.set(r[0], [r[0], r[1], r[2], r[3], r[4], 0]);
+  const twii = [...m.values()].sort((a, b) => a[0] < b[0] ? -1 : 1); if (twii.length < 1500) throw new Error('大盤歷史資料不足，無法計算：' + failures.map(f => `${f.name} ${f.error}`).join('；'));
+  const cal = twii.map(b => b[0]).filter(d => d >= d0), last = twii.at(-1)[0], nextOpen = trading.find(d => d > last) || null;
+  return { twii, cal, last, nextOpen };
+}
+
+export function stage(OUT, build) {
+  // 同一目錄只准一個寫入者。GitHub 另有 data 佇列，這裡也保護手動執行的兩次更新。
+  const TMP = OUT + '.new', OLD = OUT + '.old', lock = OUT + '.lock', made = new Set();
+  const acquire = () => writeFileSync(lock, String(process.pid), { flag: 'wx' });
+  mkdirSync(dirname(OUT), { recursive: true });
+  try { acquire(); } catch (err) {
+    if (err.code !== 'EEXIST') throw err;
+    const pid = Number(readFileSync(lock, 'utf8'));
+    if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('資料正在更新中，請核對寫入程序');
+    try { process.kill(pid, 0); throw new Error('資料正在更新中'); }
+    catch (e) { if (e.code !== 'ESRCH') throw e; }
+    rmSync(lock); acquire();
+  }
+  try {
+    // 上次剛把舊版移走就被中止時，先還原，不能先把唯一的完成版刪掉。
+    if (!existsSync(OUT) && existsSync(OLD)) renameSync(OLD, OUT);
+    for (const d of [TMP, OLD]) rmSync(d, { recursive: true, force: true });
+    let bytes = 0, files = 0;
+    const emit = (name, data) => { const f = join(TMP, name + '.json'), d = dirname(f), t = JSON.stringify(data); if (!made.has(d)) { mkdirSync(d, { recursive: true }); made.add(d); } writeFileSync(f, t); bytes += Buffer.byteLength(t); files++; };
+    const out = build(emit, TMP);
+    if (existsSync(OUT)) renameSync(OUT, OLD);
+    try { renameSync(TMP, OUT); }
+    catch (e) { if (existsSync(OLD)) renameSync(OLD, OUT); throw e; }
+    rmSync(OLD, { recursive: true, force: true });
+    return { out, files, bytes };
+  } finally { rmSync(lock, { force: true }); }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const raw = has('--demo') ? (await import('../lib/demo.mjs')).demo() : await real();
+  if (!raw || has('--fetch-only')) { log('只更新快取，不計算'); process.exit(0); }
+  log('計算指標、機率與回測'); const { out, files, bytes } = stage(OUT, emit => compose(raw, emit));
+  log(`完成：${files} 個檔案，${(bytes / 1e6).toFixed(1)} MB，資料日期 ${out.market.asOf}`);
+  if (failures.length) { log(`有 ${failures.length} 項沒有取得最新資料：`); for (const f of failures.slice(0, 20)) console.log('  -', f.name, f.error, f.stale ? `（沿用 ${f.stale}）` : ''); }
+}
