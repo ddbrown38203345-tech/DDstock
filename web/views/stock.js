@@ -159,6 +159,8 @@ export default async function (box, id, sub) {
   // 圖上的風險框：帶去算股數，或寫成計畫
   const lineRow = { line: K, asOf: last[0] };
   const trend = (shape, { unit, adj, log }) => {
+    const warning = alarms.lineWarning(code, shape.id, K);
+    if (warning) return [{ label: warning }];
     const options = lineAlarms(code, shape, K, { unit, adj, log, close });
     return options.map(a => {
       const { edge } = readLine(a), name = { d: '下緣', u: '上緣', l: '' }[edge];
@@ -166,7 +168,7 @@ export default async function (box, id, sub) {
       return {
         label: `${name}${direction}時提醒我 ${n(price, 2)}`,
         run() {
-          const why = alarms.add(a);
+          const why = alarms.add(a, K);
           toast(why || `已加入提醒：${s.name}${alarms.say(a, lineRow)}`);
           if (!why) refresh();
         },
