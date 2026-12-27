@@ -2,9 +2,10 @@
 export const VERSION = '1.8.0';
 import { unpack, alignChip } from './core/kbars.js';
 import { GUEST, LOCKED, open } from './lock.js';
-import { ID } from './core/backup.js';
+import { ID, listLimit, MAX_ALARMS } from './core/backup.js';
 import * as A from './core/alarm.js';
 import { syncable } from './core/merge.js';
+import { writeBatch } from './core/sync.js';
 import { fmURL, parseInstStock, parseMarginHist, parseRevHist, parseFinHist, withRev, parsePER, parseCash, parseStockpile, parseShorts } from './core/finmind.js';
 import { parseStockNews } from './core/news.js';
 import { CHIP } from './core/stock.js';
@@ -75,6 +76,18 @@ export const store = {
   raw(k, v) { try { const s = JSON.stringify(v); if (LS) LS.setItem(NS + k, s); else mem.set(NS + k, s); return true; } catch { return false; } },
   // set：內容真的有變才寫，並記下修改時間，登入時會自動同步
   set(k, v) { if (JSON.stringify(v) === JSON.stringify(this.get(k, null))) return true; if (!this.raw(k, v)) return false; if (syncable(k)) { this.raw('tm', { ...this.get('tm', {}), [k]: Date.now() }); for (const f of heard) f(k); } return true; },
+  // 連修改時間都寫入後才通知同步與推播，失敗復原時不送出中間的資料。
+  restore(data) {
+    const entries = Object.entries(data).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(this.get(k, null)));
+    const changed = entries.map(([k]) => k).filter(syncable);
+    if (changed.length) {
+      const tm = { ...this.get('tm', {}) };
+      for (const k of changed) tm[k] = Date.now();
+      entries.push(['tm', tm]);
+    }
+    writeBatch(this, entries, '瀏覽器不允許儲存，還原沒有完成');
+    for (const k of changed) for (const f of heard) f(k);
+  },
   del(k) { if (LS) try { LS.removeItem(NS + k); } catch { /* 無法存取時略過 */ } else mem.delete(NS + k); },
   keys() { return (LS ? Object.keys(LS) : [...mem.keys()]).filter(k => k.startsWith(NS)).map(k => k.slice(NS.length)); },
   // 使用者改了什麼就通知（雲端同步、手機推播用）
@@ -88,25 +101,61 @@ export const amt = h => `<span class="amt">${h}</span>`;
 export const veil = t => t.replace(/\d[\d,]*(?:\.\d+)?(?=(?: ?萬)? ?元)/g, m => amt(m));
 export const applySettings = () => self.ddLook?.(settings());
 
-// 自選分成幾個群組。舊版只有一個清單，第一次讀取時自動搬過來
+// 復原只能覆寫剛才那一步的結果。別的分頁或同步改過清單時，保留新內容並更新畫面。
+const failed = '瀏覽器不允許儲存';
+function undo(name, next, read, restore, refresh) {
+  const expected = JSON.stringify(next);
+  return ['復原', () => {
+    const t = JSON.stringify(read()) !== expected ? `${name}已有變動，無法復原` : restore() ? '已復原' : failed;
+    refresh?.(); toast(t);
+  }];
+}
+
+// 自選分成幾個群組。舊版只有一個清單，第一次寫入才存成群組
+const writeLists = v => { if (!store.set('wls', { cur: 0, g: v.g })) return false; store.raw('wcur', v.cur || 0); return true; };
 export const lists = {
   all() { const v = store.get('wls', null), cur = store.get('wcur', 0); if (v?.g?.length) return { cur: v.g[cur] ? cur : 0, g: v.g }; const old = store.get('wl', []); return { cur: 0, g: [{ n: '我的自選', ids: Array.isArray(old) ? old : [] }] }; },
-  // 正在看哪一組是這台自己的事，不同步
-  save(v) { store.raw('wcur', v.cur || 0); return store.set('wls', { cur: 0, g: v.g }); },
+  // 正在看哪一組是這台自己的事，不同步。舊版已超限的清單也能原樣復原。
+  save(v) { return !listLimit({ wls: v }, this.all()) && writeLists(v); },
   ids() { return [...new Set(this.all().g.flatMap(g => g.ids))]; },
   has(id) { return this.ids().includes(id); },
-  // 把一串股票收成一個群組，已經有同名的就併進去。回傳給 toast 用的字，存得進去才有「復原」
-  group(name, ids) { const old = JSON.stringify(this.all()), W = this.all(), t = name.slice(0, 12), g = W.g.find(x => x.n === t); if (g) g.ids = [...new Set([...g.ids, ...ids])]; else { if (W.g.length >= 12) return ['自選群組已經有 12 個，請先刪掉一個']; W.g.push({ n: t, ids }); } return this.save(W) ? [`已加入自選群組「${t}」`, ['復原', () => { this.save(JSON.parse(old)); toast('已復原'); }]] : ['瀏覽器不允許儲存']; },
-  toggle(id) { const v = this.all(); if (this.has(id)) { for (const g of v.g) g.ids = g.ids.filter(x => x !== id); } else v.g[v.cur]?.ids.push(id); this.save(v); return this.has(id); },
-  // 個股頁的星號。放在好幾組的會一起移除，所以要說清楚，也要能整個復原。回傳給 toast 用的字
-  star(id, done) { const old = this.all(), was = JSON.stringify(old), n = old.g.filter(g => g.ids.includes(id)).length, on = this.toggle(id); if (on === n > 0) return ['瀏覽器不允許儲存']; return [on ? `已加入自選「${old.g[old.cur].n}」` : n > 1 ? `已從 ${n} 個自選群組移除` : '已從自選移除', ['復原', () => { this.save(JSON.parse(was)); toast('已復原'); done?.(); }]]; },
+  commit(v, message, refresh) {
+    const old = this.all(), why = listLimit({ wls: v }, old);
+    if (why) return [why + '，請先整理自選'];
+    if (!writeLists(v)) return [failed];
+    return [message, undo('自選', v, () => this.all(), () => writeLists(old), refresh)];
+  },
+  // 把一串股票收成一個群組，已經有同名的就併進去
+  group(name, ids) {
+    const W = this.all(), n = name.slice(0, 12), g = W.g.find(x => x.n === n);
+    if (g) g.ids = [...new Set([...g.ids, ...ids])]; else W.g.push({ n, ids: [...new Set(ids)] });
+    return this.commit(W, `已加入自選群組「${n}」`);
+  },
+  // 星號顯示的是先前狀態，別頁加過的股票不能因為按「加入」反而被移除
+  star(id, done, shown) {
+    const W = this.all();
+    const where = v => v.g.filter(g => g.ids.includes(id)).map(g => g.n), names = where(W), n = names.length;
+    if (shown && (JSON.stringify(where(shown)) !== JSON.stringify(names) || !n && shown.g[shown.cur].n !== W.g[W.cur].n)) return ['自選已有變動，請重新確認'];
+    if (n) for (const g of W.g) g.ids = g.ids.filter(x => x !== id);
+    else W.g[W.cur].ids.push(id);
+    return this.commit(W, !n ? `已加入自選「${W.g[W.cur].n}」` : n > 1 ? `已從 ${n} 個自選群組移除` : '已從自選移除', done);
+  },
 };
 // 提醒：{ id, op, p, at }，種類見 core/alarm.js。資料一天更新幾次，所以是打開網頁時用收盤資料檢查
-// 最多 100 個。滿了要先說，不能悄悄丟掉最舊的：使用者會以為它還在提醒
-export const ALARMS = 100;
-export const alarms = { all: () => store.get('al', []), others(a) { return this.all().filter(x => !(x.id === a.id && x.op === a.op && x.p === a.p)); },
+export const ALARMS = MAX_ALARMS;
+export const alarms = {
+  all: () => store.get('al', []), others(a) { return this.all().filter(x => !(x.id === a.id && x.op === a.op && x.p === a.p)); },
   // 回傳空字串＝存好了，不然就是存不進去的原因
-  add(a) { const s = twDay(), L = this.others(a); if (L.length >= ALARMS) return `提醒最多 ${ALARMS} 個，已經滿了。請先到「自選」刪掉用不到的`; return store.set('al', [...L, s > a.at ? { ...a, s } : a]) ? '' : '瀏覽器不允許儲存'; }, del(i) { return store.set('al', this.all().filter((_, k) => k !== i)); }, hit: A.hit, say: A.say, now: A.now, gap: A.gap, OPS: A.OPS };
+  add(a) { const s = twDay(), L = this.others(a); if (L.length >= ALARMS) return `提醒最多 ${ALARMS} 個，已經滿了。請先到「自選」刪掉用不到的`; return store.set('al', [...L, s > a.at ? { ...a, s } : a]) ? '' : failed; },
+  // 找畫面當時顯示的提醒，不能用它原本的位置去刪另一筆
+  del(shown, refresh) {
+    const old = this.all(), i = old.findIndex(x => x.id === shown?.id && x.op === shown.op && x.p === shown.p && x.at === shown.at && x.s === shown.s);
+    if (i < 0) return ['提醒已有變動，請重新確認'];
+    const next = old.filter((_, k) => k !== i);
+    if (!store.set('al', next)) return [failed];
+    return ['已刪除提醒', undo('提醒', next, () => this.all(), () => store.set('al', old), refresh)];
+  },
+  hit: A.hit, say: A.say, now: A.now, gap: A.gap, OPS: A.OPS };
 // 分割或減資之前設的停損、目標與提醒價位，換算成現在的股數。by：{ 代號: { name, sp, c } }
 export function refit(by) {
   const hit = new Set(), al = alarms.all().map(a => { const p = A.isPrice(a) ? A.refit(a.p, a.at, by[a.id]) : a.p; if (p === a.p) return a; hit.add(a.id); return { ...a, p, at: by[a.id].sp.at(-1)[0] }; }), memo = store.get('memo', {});
