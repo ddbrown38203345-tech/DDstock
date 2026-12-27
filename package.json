@@ -13,6 +13,7 @@
     "fill": "node scripts/build-data.mjs --fill",
     "verify": "node scripts/verify-data.mjs",
     "demo": "node scripts/build-data.mjs --demo",
+    "upkeep": "node scripts/upkeep.mjs",
     "snapshot": "node scripts/snapshot.mjs",
     "test": "node --test \"tests/*.test.mjs\"",
     "lint": "npx --yes eslint@10.17.0 -c tools/eslint.config.mjs .",

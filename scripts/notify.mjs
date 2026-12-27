@@ -28,7 +28,12 @@ export const marker = topic => s => createHash('sha256').update(`${topic}|${s}`)
 
 // 收盤後要送什麼。sent：上次送過的紀錄 { day, on: [還在發生的價位提醒], did: { 編號: 說過的是哪一天的報價 } }；live：盤中送過的 { day, k: [] }，同一天不再送一次
 // todo：web/know/todo.json，不會自動更新的內容。到期的每個月提醒一次
-export function decide({ market: m, rows, al = [], st = [], sent = {}, live = {}, mark = s => s, todo = [] }) {
+export function decide({ market: m, rows, al = [], st = [], sent = {}, live = {}, mark = s => s, todo = [], upkeep }) {
+  // 只把當天報告的「要看」交給月初提醒。不改原始排程，舊版沒傳報告時沿用日期清單。
+  if (upkeep !== undefined) {
+    const review = new Set((upkeep?.asOf === m.asOf && Array.isArray(upkeep.rows) ? upkeep.rows : []).filter(x => x.state === '要看').map(x => x.k));
+    todo = todo.filter(x => review.has(x.k)).map(x => ({ ...x, next: m.asOf.slice(0, 7) }));
+  }
   // 設定之後才分割或減資的，價位先換算成現在的股數
   const by = Object.fromEntries(rows.map(r => [r.id, r])), fit = x => ({ ...x, p: refit(x.p, x.at, by[x.id]) }); al = al.map(a => isPrice(a) ? fit(a) : a); st = st.map(fit); const L = m.light, out = [], fresh = sent.day !== m.asOf, key = a => mark(tag(a)), on = al.filter(a => hit(a, by[a.id])), told = live.day === m.asOf ? live.k || [] : [];
   if (fresh) { const risks = m.signals.filter(s => s.side === 'risk' && s.on); out.push({ pri: L.since === 1 || L.level === 0 && L.since <= 1 ? 4 : 3, text: `${L.since === 1 ? '燈號改變，現在是' : ''}${L.name}（${n(L.score)} 分）：股票最多放資金的 ${L.max}%\n${md(m.asOf)} 加權 ${n(m.index.close, 2)}（${m.index.chg > 0 ? '+' : ''}${n(m.index.chg, 2)}%）\n${risks.length ? `亮了 ${risks.length} 個下跌徵兆：${risks.slice(0, 5).map(s => s.name).join('、')}` : '沒有下跌徵兆'}` }); }
@@ -115,7 +120,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         const day = dayOf(Date.now()), { rows = {} } = read(`${cache}/px.json`, {}), ids = [...new Set([...mix.st, ...mix.al.filter(x => ['up', 'dn', 'pu', 'pd'].includes(x.op))].map(x => x.id))].filter(id => /^\d/.test(id)), q = ids.length ? await quotes(ids, { otc: Object.fromEntries(Object.entries(rows).map(([id, r]) => [id, !!r[1]])), day, key: env.FUGLE_KEY }) : {};
         const r = watch({ q, rows, ...mix, day }), c = await send(r.out, { topic, base, click }); if (c) { save('live', r.live); tell('changed=true'); } console.log(!ids.length ? '沒有設停損或到價提醒' : Object.keys(q).length ? `盤中檢查完成，送出 ${c} 則` : '今天還沒有報價（還沒開盤或今天休市）');
       }
-      else { if (!S) throw new Error('找不到這次算好的資料'); const r = decide({ market: read(`${data}/market.json`), rows, ...mix, todo: read('web/know/todo.json', {}).rows || [] }); console.log(`已送出 ${await send(r.out, { topic, base, click })} 則推播`); save('notify', r.sent); }
+      else { if (!S) throw new Error('找不到這次算好的資料'); const r = decide({ market: read(`${data}/market.json`), rows, ...mix, todo: read('web/know/todo.json', {}).rows || [], upkeep: read(`${data}/upkeep.json`, null) }); console.log(`已送出 ${await send(r.out, { topic, base, click })} 則推播`); save('notify', r.sent); }
     }
   } catch (e) { console.log(`::warning::手機推播沒有送出：${e.message}`); } // 推播失敗不影響網站更新
 }
