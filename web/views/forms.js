@@ -71,11 +71,19 @@ export const record = (o, done) => txForm(o, async (id, kind) => { done?.(id, ki
 
 // 設提醒：到價、單日漲跌、爆量、跌破均線
 export function bellForm(id, name, price, asOf, done) {
-  const d = modal(`${name}的提醒`, `<div class="fields" style="margin-top:12px;align-items:end"><label for="bo">什麼情況要提醒<select id="bo"><option value="px">股價到多少</option><option value="pu">單日漲幅達到</option><option value="pd">單日跌幅達到</option><option value="vol">爆量（平常的幾倍）</option>${isUS(id) ? '' : '<option value="ma20">跌破月線</option><option value="ma60">跌破季線</option><option value="ma240">跌破年線</option>'}</select></label><label for="bp"><span id="bu">股價（元）</span><input id="bp" type="number" inputmode="decimal" step="any" min="0" value="${+price.toFixed(2)}"></label></div><p style="margin-top:14px"><button class="main">加入提醒</button></p><small>每次更新收盤資料後檢查，打開網頁就會看到。想收到手機通知，到<a href="#set/push">設定</a>打開推播，價位和漲跌幅盤中也會檢查。</small>`, d => {
+  const label = isUS(id) ? '股價（美元）' : '股價（元）';
+  const d = modal(`${name}的提醒`, `<div class="fields" style="margin-top:12px;align-items:end"><label for="bo">什麼情況要提醒<select id="bo"><option value="px">股價到多少</option><option value="pu">單日漲幅達到</option><option value="pd">單日跌幅達到</option><option value="vol">爆量（平常的幾倍）</option>${isUS(id) ? '' : '<option value="ma20">跌破月線</option><option value="ma60">跌破季線</option><option value="ma240">跌破年線</option>'}</select></label><label for="bp"><span id="bu">${label}</span><input id="bp" aria-describedby="bpHint" type="number" inputmode="decimal" step="any" min="0" value="${+price.toFixed(2)}"></label></div><p id="bpHint" role="status" style="margin-top:10px;overflow-wrap:anywhere"></p><p style="margin-top:14px"><button class="main">加入提醒</button></p><small>每次更新收盤資料後檢查，打開網頁就會看到。想收到手機通知，到<a href="#set/push">設定</a>打開推播，價位和漲跌幅盤中也會檢查。</small>`, d => {
     const k = $('#bo', d).value, ma = /^ma/.test(k), p = ma ? +k.slice(2) : +$('#bp', d).value, op = ma ? 'ma' : k === 'px' ? (p >= price ? 'up' : 'dn') : k; if (!(p > 0)) return '請填大於 0 的數字';
     const a = { id, op, p, at: asOf }; const no = alarms.add(a); if (no) return no; toast(`已加入提醒：${name}${alarms.say(a)}`); done?.();
   });
-  $('#bo', d).onchange = e => { const k = e.target.value, ma = /^ma/.test(k); $('#bp', d).parentNode.hidden = ma; $('#bu', d).textContent = k === 'px' ? '股價（元）' : k === 'vol' ? '幾倍' : '幾 %'; if (!ma) $('#bp', d).value = k === 'px' ? +price.toFixed(2) : alarms.OPS[k].v; };
+  const field = $('#bp', d), preview = () => {
+    const p = +field.value, hint = $('#bpHint', d);
+    hint.hidden = $('#bo', d).value !== 'px' || !(p > 0);
+    hint.textContent = hint.hidden ? '' : `${p >= price ? '漲到' : '跌到'} ${p.toLocaleString('en-US', { maximumFractionDigits: 20 })} 時提醒${p === price ? '（與收盤同價）' : ''}`;
+  };
+  field.oninput = preview;
+  $('#bo', d).onchange = e => { const k = e.target.value, ma = /^ma/.test(k); field.parentNode.hidden = ma; $('#bu', d).textContent = k === 'px' ? label : k === 'vol' ? '幾倍' : '幾 %'; if (!ma) field.value = k === 'px' ? +price.toFixed(2) : alarms.OPS[k].v; preview(); };
+  preview();
 }
 
 // 先用最新庫存重算。另一頁已補記、選了不用或更正了參加配息的股數，就請使用者重新確認。
