@@ -27,8 +27,29 @@ function toList(name, selected) {
   const total = selected.length > MAX ? `符合條件共 ${n(selected.length)} 檔，這次只存前 ${MAX} 檔` : `這次選到 ${ids.length} 檔`;
   modal('要怎麼存？', `<p style="margin-top:12px">自選群組「${esc(name)}」已經有 ${g.ids.length} 檔。${total}，${add.length ? `其中 ${add.length} 檔是新的` : '都已經在群組裡'}。原群組有 ${gone.length} 檔不在這次要存的清單裡。</p><p class="row" style="gap:8px;margin-top:14px"><button class="main" style="white-space:normal" value="keep">${add.length ? `保留原有，加 ${add.length} 檔` : '維持原樣'}</button><button style="white-space:normal" value="swap">只留這次，移除 ${gone.length} 檔</button></p>`, (_, b) => { if (b?.value === 'swap') save(true); else if (add.length) save(false); });
 }
+
+// 同一份行情只展開一次。每隔 32 檔看時間，讓慢裝置有機會先處理操作。
+const expanded = new WeakMap();
+async function stocksFor(rows, box) {
+  if (expanded.has(rows)) return expanded.get(rows);
+  const out = [];
+  let start = window.performance.now();
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].ind !== 'ETF') out.push(widen(rows[i]));
+    if ((i + 1) % 32 === 0 && window.performance.now() - start >= 12) {
+      if (window.scheduler?.yield) await window.scheduler.yield();
+      else await new Promise(done => setTimeout(done, 0));
+      if (!box.isConnected) return null;
+      start = window.performance.now();
+    }
+  }
+  expanded.set(rows, out);
+  return out;
+}
+
 export default async function (box) {
-  const [S, T, G] = await Promise.all([load('stocks'), load('themes'), know('tags').catch(() => ({ rows: [] }))]), groups = Object.fromEntries([...T.themes.map(t => [t.id, new Set(t.members.map(m => m.id))]), ...G.rows.map((x, i) => ['g:' + i, new Set(x.core)])]), any = new Set(T.themes.flatMap(t => t.members.map(m => m.id))), rows = S.rows.filter(r => r.ind !== 'ETF').map(widen);
+  const [S, T, G] = await Promise.all([load('stocks'), load('themes'), know('tags').catch(() => ({ rows: [] }))]), groups = Object.fromEntries([...T.themes.map(t => [t.id, new Set(t.members.map(m => m.id))]), ...G.rows.map((x, i) => ['g:' + i, new Set(x.core)])]), any = new Set(T.themes.flatMap(t => t.members.map(m => m.id))), rows = await stocksFor(S.rows, box);
+  if (!rows || !box.isConnected) return;
   const st = { set: 'safe', th: 'mkt', sort: 'risk', dir: 1, c: SETS[0][2], ...store.get('pick3', {}) }; st.c = cleanConds(st.c); let count = 50, edit = false, selected = [];
   const scope = [['mkt', '全市場'], ['all', '追蹤的族群'], ['watch', '我的自選'], ['hold', '我的持股'], ...[...T.themes].sort((a, b) => a.order - b.order).filter(t => t.id !== 'etf').map(t => [t.id, t.name]), ...G.rows.map((x, i) => ['g:' + i, x.n]), ...[...new Set(S.rows.map(r => r.ind))].filter(x => x && x !== 'ETF').sort((a, b) => a.localeCompare(b, 'zh-Hant')).map(x => ['i:' + x, x])], part = [['範圍', s => ['mkt', 'all', 'watch', 'hold'].includes(s)], ['族群', s => !!groups[s] && !s.startsWith('g:')], ['題材', s => s.startsWith('g:')], ['產業', s => s.startsWith('i:')]]; if (!scope.some(s => s[0] === st.th)) st.th = 'mkt';
   const saved = () => store.get('scr', []).filter(x => !x.x), put = o => { const l = store.get('scr', []), i = l.findIndex(x => x.i === o.i), v = { ...o, u: Date.now() }; if (i < 0) l.push(v); else l[i] = v; return store.set('scr', l); };
