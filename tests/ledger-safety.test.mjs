@@ -390,3 +390,36 @@ test('正常手動分筆交易即使同日同額，也能刪除後復原', async
     assert.deepEqual(mine.calc(), book(tx));
   }
 });
+
+test('自動換算整數併股保留完整比例，合法賣出不會因為差一股被整筆排除', async () => {
+  const { missing, saleConflict } = await import('../web/core/ledger.js');
+  for (const m of [3, 4, 5, 6, 7, 9, 10]) {
+    const entry = row('buy01', 0, 'buy', 1000 * m, 30), price = 30 * m;
+    const K = { 2330: line([price, price, price + 1, price + 2], [[dates[1], m]]) };
+    const sale = row('sell01', 2, 'sell', 1000, price + 1);
+    const cuts = missing([entry], {}, dates[3], [], K);
+    const before = withCuts([entry], cuts);
+    assert.equal(book(before).hold[0].shares, 1000, m + ' 股併 1 股');
+    assert.equal(saleConflict(before, sale), null);
+    assert.equal(saleConflict(before, { ...sale, q: 1001 }).have, 1000);
+    const b = book([...before, sale]);
+    assert.deepEqual(b.bad, []);
+    assert.deepEqual(b.hold, []);
+    near(b.closed[0].pnl, 1000);
+    near(versus([entry, sale], K, base).gain, 1000);
+    const dividend = missing([entry], { 2330: [[dates[2], 2, 0]] }, dates[3], [], K);
+    assert.equal(dividend.find(x => x.t === 'div').q, 1000);
+    assert.equal(book(JSON.parse(JSON.stringify(before))).hold[0].shares, 1000);
+  }
+});
+
+test('併股後不足一股的尾數仍捨去，舊帳本或手填的比例不推算成整數併股', async () => {
+  const { missing } = await import('../web/core/ledger.js');
+  const entry = row('buy01', 0, 'buy', 2999, 30);
+  const K = { 2330: line([90, 90, 91, 92], [[dates[1], 3.0001]]) };
+  const cuts = missing([entry], {}, dates[3], [], K);
+  assert.equal(book(withCuts([entry], cuts)).hold[0].shares, 999);
+  const manual = row('cut01', 1, 'split', 0.333333, 0);
+  assert.equal(book([{ ...entry, q: 3000 }, manual]).hold[0].shares, 999);
+  assert.deepEqual(missing([entry, manual], {}, dates[3], [], K), []);
+});

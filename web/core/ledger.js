@@ -109,7 +109,8 @@ export const sameCut = (t, id, d) => t.id === id && t.t === 'split' && Math.abs(
 // 漏記的股利、配股與分割：前一天還持有、卻沒有對應紀錄。divs[id] = [[除息日, 每股現金, 每股配股, 殖利率, 換算成現在每股的倍數], …]；K[id] = { bars, sp }
 export function missing(tx, divs, asOf, skip = [], K = {}) {
   // 1 拆 4 用參考價回推會變成 4.0002，靠近整數就用整數
-  const even = q => { const near = v => Math.abs(v / Math.round(v) - 1) < 0.004; return q >= 1.5 && near(q) ? Math.round(q) : q < 0.7 && near(1 / q) ? +(1 / Math.round(1 / q)).toFixed(6) : +q.toFixed(6); };
+  // 判定整數併股後保留完整倒數。3,000 股乘以 0.333333 會少算一股，連帶把賣出 1,000 股誤判為超賣。
+  const even = q => { const near = v => Math.abs(v / Math.round(v) - 1) < 0.004; return q >= 1.5 && near(q) ? Math.round(q) : q < 0.7 && near(1 / q) ? 1 / Math.round(1 / q) : +q.toFixed(6); };
   let T = live(tx); const out = [], no = new Set(skip), ids = new Set(T.filter(t => t.t === 'buy').map(t => t.id)), held = (id, d) => { const b = T.filter(t => t.id === id && t.d < d); return b.length ? book(b).hold[0] : null; };
   // 分割前買的、價格也是分割前的，卻沒有記分割：股數和損益會差好幾倍，排最前面。記過的、使用者說不用的，不再拿來比
   for (const id of ids) {
