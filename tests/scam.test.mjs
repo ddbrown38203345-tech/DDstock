@@ -101,6 +101,88 @@ test('名單本身用外文字母時，反向核對近似網域和名稱，不�
   }
 });
 
+test('瀏覽器複製的 xn-- 網域、子網域和網站名稱要和原本的近似字同樣提醒', () => {
+  // 西里爾字母 о、希臘字母 ο 和同時混用多個近似字的情形。
+  for (const name of ['m\u043erepay', 'm\u03bfrepay', '\u03bc\u043er\u0435\u0440\u0430y']) {
+    const encoded = new URL('https://' + name + '.invalid').hostname;
+    assert.match(encoded, /^xn--/);
+    for (const x of [encoded, 'https://login.' + encoded + '/login', encoded.split('.')[0]]) {
+      assert.equal(matchSite(x, parsed).kind, 'similar', x);
+    }
+    assert.equal(matchSite(encoded + '.example', parsed).kind, 'miss');
+    assert.equal(matchSite(encoded, { domains: [...groups, encoded] }).kind, 'listed');
+  }
+});
+
+test('近似字只比對網域，埠號、路徑、參數都不得干擾', () => {
+  for (const url of ['https://mоrepay.invalid:8080/a', 'http://login.mοrepay.invalid:1010/?q=0', 'https://m%D0%BErepay.invalid:8100/']) {
+    assert.equal(matchSite(url, parsed).kind, 'similar', url);
+  }
+  assert.equal(matchSite('https://trust.example:8080/mоrepay.invalid', parsed).kind, 'miss');
+  assert.equal(matchSite('https://morepay.invalid:8080/a', parsed).kind, 'listed');
+});
+
+test('舊版僅有網域和新版另附文字都可雙向比對，非形似字、損壞編碼不能誤報', () => {
+  const text = 'mоrepay.invalid', encoded = new URL('https://' + text).hostname;
+  for (const data of [{ domains: [encoded] }, { domains: [encoded], idn: [text] }]) {
+    assert.equal(matchSite('morepay.invalid', data).kind, 'similar');
+    assert.equal(matchSite('morepay', data).kind, 'similar');
+    assert.equal(matchSite('https://mοrepay.invalid:8080', data).kind, 'similar');
+    assert.equal(matchSite(text, data).kind, 'listed');
+    assert.equal(matchSite('股市.example', data).kind, 'miss');
+  }
+  for (const d of ['xn--9999999999999999.invalid', 'xn--' + 'z'.repeat(59) + '.invalid']) {
+    assert.equal(matchSite('morepay.invalid', { domains: [d] }).kind, 'miss');
+  }
+});
+
+test('常見拉丁、西里爾、希臘形似字雙向核對，網址和名稱都只報近似', () => {
+  // ɡ 是 U+0261，西里爾字母 і 是 U+0456，和 i 形似，不能當成 l。
+  for (const [plain, other] of [
+    ['growth', 'ɡrowth'], ['digital', 'dіgital'], ['signal', 'ѕіɡnal'], ['login', 'ӏοgin'],
+    ['pay', 'рɑу'], ['trade', 'traԁе'], ['fund', 'ƒυnd'], ['invest', 'ιnνest'],
+    ['help', 'һelp'], ['exchange', 'eхchange'], ['join', 'јoin'], ['web', 'ԝeb'],
+    ['台灣growth', '台灣ɡrowth'], ['more', 'мorε'], ['gold', 'g01d'],
+  ]) {
+    for (const [listed, query] of [[plain, other], [other, plain]]) {
+      const entry = new URL('https://' + listed + '.invalid').hostname;
+      const host = new URL('https://' + query + '.invalid').hostname;
+      const data = { domains: [entry] };
+      assert.notEqual(entry, host);
+      for (const x of [query, query + '.invalid', 'https://login.' + host + ':8080/a']) {
+        assert.equal(matchSite(x, data).kind, 'similar', x);
+      }
+      assert.equal(matchSite(listed + '.invalid', data).kind, 'listed');
+      assert.equal(matchSite(host, { domains: [entry, host] }).kind, 'listed');
+    }
+  }
+});
+
+test('網址轉小寫也保留常見大寫字形的近似提示，不能當作列名', () => {
+  for (const [name, other] of [['stock', 'stσck'], ['stock', 'SТOCK'], ['stock', 'SΤOСK'], ['bank', 'BANΚ'], ['bank', 'ВАNК'], ['box', 'ΒΟΧ'], ['home', 'ΗΟME'], ['home', 'НOME'], ['zone', 'ΖONE']]) {
+    const plain = name + '.invalid', text = other + '.invalid', encoded = hostOf(text);
+    assert.ok(encoded.startsWith('xn--'));
+    for (const q of [text, encoded, 'https://login.' + encoded + ':8080/pay']) {
+      assert.equal(matchSite(q, { domains: [plain] }).kind, 'similar', q);
+    }
+    assert.equal(matchSite(plain, { domains: [encoded] }).kind, 'similar');
+    assert.equal(matchSite(text, { domains: [encoded] }).kind, 'listed');
+    assert.equal(matchSite('test.' + name + '.example', { domains: [encoded] }).kind, 'miss');
+  }
+});
+
+test('一般英文字母、地區名稱、重音與不同網域不合併', () => {
+  const names = ['bill', 'modern', 'cafe', 'manana', 'munchen', '台灣投資', '東京取引所', 'growth'];
+  const data = { domains: names.map(x => hostOf(x + '.invalid')) };
+  for (const query of ['blll', 'bііl', 'modem', 'café', 'mañana', 'münchen', '台南投資', '大阪取引所', 'growthfund']) {
+    assert.equal(matchSite(query + '.invalid', data).kind, 'miss', query);
+    assert.equal(matchSite(query, data).kind, 'noName', query);
+  }
+  for (const query of ['growth.example', 'growth.invalid.example', 'https://trust.example/?q=ɡrowth.invalid']) {
+    assert.equal(matchSite(query, data).kind, 'miss', query);
+  }
+});
+
 test('不在名單上同時警示並附查證方法，無來源或輸入有誤時不能報沒列名', () => {
   for (const q of ['', 'http://', 'javascript:alert(1)', 'file:///tmp/foo', 'a..example', '.example', 'http://a b.example', '<a>危險</a>', 'ftp://morepay.invalid', 'a'.repeat(4200)]) {
     assert.equal(matchSite(q, parsed).kind, 'invalid', q.slice(0, 20));
