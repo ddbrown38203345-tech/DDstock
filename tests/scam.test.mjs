@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hostOf, matchSite, resultText } from '../web/views/trap.js';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { hostOf, matchSite, resultText } from '../web/core/scam.js';
 import { collectScam, exampleScam, fetchScam, parseScam, resourceOf, validScam } from '../lib/scam.mjs';
 
 const h = '民國年月,網域,網站性質,法律依據,聲請單位';
@@ -83,6 +88,19 @@ test('形似網域只報近似，網站名稱只提示名稱相符，不把近�
   assert.equal(matchSite('m0repay.invalid', { domains: ['morepay.invalid', 'm0repay.invalid'] }).kind, 'listed');
 });
 
+test('名單本身用外文字母時，反向核對近似網域和名稱，不能把近似當成列名', async () => {
+  const c = cache(), name = 'mоrepay.invalid', encoded = hostOf(name);
+  const doc = await c.run('2026-12-27', { fetch: async () => parseScam(sample([['11511', encoded]]), '2026-12-27') });
+  for (const current of [doc, await c.run('2026-12-28', { offline: true })]) {
+    for (const exact of [name, encoded, 'https://login.' + name]) assert.equal(matchSite(exact, current).kind, 'listed');
+    for (const other of ['morepay.invalid', 'https://login.M０REPAY.invalid/a', 'morepay']) {
+      assert.equal(matchSite(other, current).kind, 'similar', other);
+    }
+    assert.equal(matchSite('morepay.invalid.example', current).kind, 'miss');
+    assert.equal(matchSite('clean.invalid', { ...current, idn: ['сlean.invalid'] }).kind, 'miss');
+  }
+});
+
 test('不在名單上同時警示並附查證方法，無來源或輸入有誤時不能報沒列名', () => {
   for (const q of ['', 'http://', 'javascript:alert(1)', 'file:///tmp/foo', 'a..example', '.example', 'http://a b.example', '<a>危險</a>', 'ftp://morepay.invalid', 'a'.repeat(4200)]) {
     assert.equal(matchSite(q, parsed).kind, 'invalid', q.slice(0, 20));
@@ -146,4 +164,36 @@ test('網路或儲存壞掉不影響主流程，退回很舊月份或突然少�
   const fail = async () => { throw Error('磁碟無法讀寫'); };
   const x = await c.run('2027-09-01', { read: fail, write: fail });
   assert.deepEqual(x.domains, groups);
+});
+
+test('離線清單只預載 165 比對程式，不預載整份網域名單', () => {
+  const sw = readFileSync(new URL('../web/sw.js', import.meta.url), 'utf8');
+  const shell = /const SHELL = (\[[^\]]+\])/.exec(sw)[1];
+  assert.match(shell, /'core\/scam\.js'/);
+  assert.doesNotMatch(shell, /scam\.json/);
+});
+
+test('私人快照附上 165 名單和近似字資料，缺檔的舊版仍能打包', () => {
+  const root = mkdtempSync(join(tmpdir(), 'dd-165-')), dir = join(root, 'data'), out = join(root, 'out');
+  const put = (name, v) => writeFileSync(join(dir, name + '.json'), JSON.stringify(v));
+  const script = fileURLToPath(new URL('../scripts/snapshot.mjs', import.meta.url));
+  const pack = () => execFileSync(process.execPath, [script], { cwd: root, env: { OUT_DIR: dir, SNAP_DIR: out }, timeout: 30000 });
+  try {
+    // 只在暫存目錄建空的行情表和虛構網域，沒有讀取或更新使用者的快照。
+    mkdirSync(join(root, 'web')); writeFileSync(join(root, 'web/index.html'), '<title>快照測試</title>');
+    for (const d of ['s', 'k']) mkdirSync(join(dir, d), { recursive: true });
+    put('market', { asOf: '2026-12-27', industries: [] }); put('stocks', { rows: [], cols: [] }); put('lab', { rules: [], pats: [] });
+    for (const f of ['themes', 'us', 'check', 'cal', 'news', 'etf', 'macro', 'trap']) put(f, {});
+    const path = join(out, 'data/scam.json');
+    pack();
+    assert.ok(existsSync(join(out, 'data/trap.json')));
+    assert.equal(existsSync(path), false, '舊版缺檔不能拿示意名單代替');
+    const idn = ['mоrepay.invalid'], list = { asOf: '2026-11', checked: '2026-12-27', domains: idn.map(hostOf), idn, stale: false };
+    put('scam', list); pack();
+    assert.ok(existsSync(path), '有名單時必須一起打包');
+    const saved = JSON.parse(readFileSync(path, 'utf8'));
+    assert.deepEqual(saved, list);
+    assert.equal(matchSite('morepay.invalid', saved).kind, 'similar');
+    assert.equal(matchSite(idn[0], saved).kind, 'listed');
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
