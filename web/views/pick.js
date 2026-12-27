@@ -1,12 +1,12 @@
 // 選股：現成組合、自己組條件、存成我的選股。條件收成一排小標籤，結果直接接在下面
 import { $, esc, load, know, n, px, pc, delta, money, store, act, go, trail, lists, toast, twDay, RANK, chipWord } from '../util.js';
 import { FIELDS, F, SETS, make, widen, run, say, cleanConds } from '../core/screen.js';
-import { DEFAULT_RULES } from '../core/stock.js';
+import { DEFAULT_RULES, marginLabel } from '../core/stock.js';
 import { mine } from '../book.js';
 import { modal } from './forms.js';
 import { sortRows, listTable, nameCell, wideBtn, turn, subnav, easyNote, EASY } from './parts.js';
 
-const show = { act: r => act(r.act), c: r => px(r.c), chg: r => delta(r.chg), cv: r => chipWord(r.cv), pe: r => r.pe == null ? '虧損／無' : n(r.pe, 1), risk: r => r.risk == null ? '—' : (r.risk >= 65 ? '高 ' : r.risk >= 40 ? '中 ' : '低 ') + n(r.risk) }, HEAD = { act: '燈號', c: '收盤', chg: '漲跌', cv: '籌碼', score: '綜合', risk: '風險', rc: '營收年增', r20: '近 20 日', f5: '外資 5 日（億）', t5: '投信 5 日（億）' }, TONE = { c: 'a', chg: 'b', act: 'c', risk: 'c', cv: 'c' };
+const show = { mu: r => marginLabel(r.mu) ?? '—', act: r => act(r.act), c: r => px(r.c), chg: r => delta(r.chg), cv: r => chipWord(r.cv), pe: r => r.pe == null ? '虧損／無' : n(r.pe, 1), risk: r => r.risk == null ? '—' : (r.risk >= 65 ? '高 ' : r.risk >= 40 ? '中 ' : '低 ') + n(r.risk) }, HEAD = { act: '燈號', c: '收盤', chg: '漲跌', cv: '籌碼', score: '綜合', risk: '風險', rc: '營收年增', r20: '近 20 日', f5: '外資 5 日（億）', t5: '投信 5 日（億）' }, TONE = { c: 'a', chg: 'b', act: 'c', risk: 'c', cv: 'c' };
 const cell = k => show[k] || (r => { const d = F[k], v = r[k]; if (v == null) return '—'; if (/^(f|t)[15]$/.test(k)) return money(v); if (/^(r\d|d\d|off|mdd)/.test(k)) return delta(v, 1); if (/^(rc|ry)$/.test(k)) return pc(v); if (/^(fs|ts)$/.test(k)) return v ? `<span class="${v > 0 ? 'up' : 'dn'}">${v > 0 ? '買' : '賣'} ${Math.abs(v)}</span>` : '—'; return n(v, d?.dp || 0) + (d?.unit === '%' ? '%' : ''); });
 const BASE = ['c', 'chg', 'act', 'risk', 'cv', 'score', 'pe', 'rc', 'yd', 'r20', 'f5', 't5'], KEEP = ['c', 'chg', 'act', 'risk', 'cv', 'pe', 'rc'], LOW = ['risk', 'pe', 'pb', 'debt', 'vol', 'atr', 'mu', 'pl'], MAX = 100;
 
