@@ -37,3 +37,19 @@ jobs:
       - run: npm run demo
       - run: npm run ui
       - run: npm run gate
+      - run: npm run flow
+      - run: npm run draw
+  iphone:   # 同一套畫面換成 iPhone 用的瀏覽器核心（WebKit）再看一遍。不是真的手機，手感還是要拿手機試
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: bash tools/setup.sh webkit
+      - run: npm run demo
+      - run: npm run ui -- webkit
+      - run: npm run draw -- webkit

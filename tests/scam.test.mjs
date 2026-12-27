@@ -119,7 +119,7 @@ function cache() {
   return { run, count: () => count };
 }
 
-test('台北每個月最多一次，失敗也不重複抓；離線不消耗機會，重試成功解掉沿用狀態', async () => {
+test('台北每個月成功一次就好；失敗當天不重抓、隔天再試；離線不消耗機會，重試成功解掉沿用狀態', async () => {
   const c = cache(), now = await c.run('2026-12-01');
   assert.deepEqual(now.domains, groups); assert.equal(now.checked, '2026-12-01'); assert.equal(now.stale, false);
   assert.deepEqual(await c.run('2026-12-31'), now); assert.equal(c.count(), 1);
@@ -129,9 +129,12 @@ test('台北每個月最多一次，失敗也不重複抓；離線不消耗機�
   const stale = await c.run('2027-01-02', { fetch: async () => { bad++; throw Error('查不到'); } });
   assert.equal(bad, 1); assert.deepEqual(stale.domains, groups); assert.equal(stale.stale, true);
   assert.equal(stale.asOf, '2026-11'); assert.equal(stale.checked, '2026-12-01');
-  assert.deepEqual(await c.run('2027-01-05'), stale); assert.equal(c.count(), 1);
-  const back = await c.run('2027-02-01');
-  assert.equal(back.stale, false); assert.equal(back.checked, '2027-02-01'); assert.equal(c.count(), 2);
+  assert.deepEqual(await c.run('2027-01-02'), stale); assert.equal(c.count(), 1);
+  const back = await c.run('2027-01-03');
+  assert.equal(back.stale, false); assert.equal(back.checked, '2027-01-03'); assert.equal(c.count(), 2);
+  assert.deepEqual(await c.run('2027-01-31'), back); assert.equal(c.count(), 2, '這個月已經拿到就不再抓');
+  const first = cache(); await first.run('2027-01-02', { fetch: async () => { throw Error('查不到'); } });
+  assert.deepEqual((await first.run('2027-01-03')).domains, groups, '第一次就斷線，隔天要補得回來');
 });
 
 test('網路或儲存壞掉不影響主流程，退回很舊月份或突然少一半都保留完整資料', async () => {
