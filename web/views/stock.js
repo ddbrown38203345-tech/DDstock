@@ -18,7 +18,7 @@ import { stockNews } from './news.js';
 import { profile, card, kinTable } from './co.js';
 import { usWord, usTodo, vixWord } from './us.js';
 import { revenueGrowth, marginSnapshot } from '../core/open.js';
-import { companyNotes, directorNotes, revenueAmount } from './company-open.js';
+import { companyNotes, directorNotes, revenueAmount, ratioLabel, marginPair } from './company-open.js';
 import { chipsNotes, holderRows, marginUsage } from './chips-open.js';
 import { etfNotes } from './etf-open.js';
 import { statementNotes, bindEconomy } from './economy-open.js';
@@ -32,7 +32,7 @@ const prompt = (s, m) => { const f = s.fund, a = s.a; return `台股 ${s.name}�
 以下是我手上的資料（${s.asOf}），請以此為準並指出和你查到的不一致之處：
 - 產業：${s.industry || '未提供'}；族群：${s.themes.map(t => t.name).join('、') || '無'}
 - 本益比 ${f.pe == null ? '無（虧損或無資料）' : n(f.pe, 1) + ' 倍'}、股價淨值比 ${f.pb == null ? '無' : n(f.pb, 2)}、殖利率 ${pct1(f.yield, 2)}、近四季每股${f.epsTTM == null ? '盈餘無資料' : f.epsTTM > 0 ? `約賺 ${n(f.epsTTM, 2)} 元` : '虧損'}
-- 毛利率 ${pct1(f.gm)}、營業利益率 ${pct1(f.om)}、負債比 ${pct1(f.debt, 0)}
+- ${ratioLabel(f.ratioPeriod)}毛利率 ${pct1(f.gm, 2)}、營業利益率 ${pct1(f.om, 2)}、負債比 ${pct1(f.debt, 0)}
 - ${ymOf(f.ym) || '最近一個月'}營收年增 ${pc(f.revYoY)}、今年累計年增 ${pc(f.revCumYoY)}
 - 今年累計營業利益 ${yi(f.opIncome)}、稅後淨利 ${yi(f.netIncome)}
 - 近 20 日漲跌 ${pc(a.r20)}、距月線 ${pc(a.d20)}、距季線 ${pc(a.d60)}、RSI ${n(a.rsi)}
@@ -93,7 +93,7 @@ export default async function (box, id, sub) {
   const fund = () => `<section class="card">${q ? `${say(q.pass ? '兩大條件都通過' : q.failed ? `沒有通過：${esc(q.why)}` : '財報資料不齊，先當作沒通過', q.pass ? 'good' : 'serious')}<ul class="checks">${q.list.map(c => `<li><span class="${c.ok ? 'good' : c.ok == null ? 'mute' : 'serious'}" aria-hidden="true">${c.ok ? '✓' : c.ok == null ? '?' : '✕'}</span><span>${esc(c.name)}</span><span>${esc(c.detail)}</span></li>`).join('')}</ul><p class="serious" id="cy" style="margin-top:10px" ${isCyclic({ themes: s.themes.map(t => t.id), industry: s.industry, pe: f.pe, revYoY: f.revCumYoY }) ? '' : 'hidden'}>留意景氣循環：這類股票獲利到頂時本益比反而最低，看起來便宜常是陷阱。</p>` : '<p class="mute">掛牌時間太短，還不能檢查兩大條件。</p>'}</section>
     ${companyNotes(s)}<h2>和自己的過去比，貴不貴</h2><div class="card" id="rv"></div><h2>現金流健檢</h2><div class="card" id="cf"></div>
     <h2>歷年走勢</h2><div class="card" id="fd"></div>
-    <div class="pro"><h2>其他數字</h2><div class="card">${rowsTable([['殖利率', f.yield == null ? '—' : n(f.yield, 2) + '%'], ['股價淨值比', n(f.pb, 2)], ['市值', cap], ['毛利率／營益率', f.gm == null ? '—' : `${n(f.gm, 1)}%／${n(f.om, 1)}%`], ['股東權益報酬率（推算）', f.roe == null ? '—' : n(f.roe, 1) + '%']])}</div></div>
+    <div class="pro"><h2>其他數字</h2><div class="card">${rowsTable([['殖利率', f.yield == null ? '—' : n(f.yield, 2) + '%'], ['股價淨值比', n(f.pb, 2)], ['市值', cap], [ratioLabel(f.ratioPeriod) + '毛利率／營益率', marginPair(f)], ['股東權益報酬率（推算）', f.roe == null ? '—' : n(f.roe, 1) + '%']])}</div></div>
     ${s.div?.length ? '<h2>歷年配息</h2><div class="card" id="dv"></div>' : ''}${s.exdiv.length ? `<h2>即將除權息</h2><div class="card">${rowsTable(s.exdiv.map(e => [e.date, [e.pending ? '現金股利尚未公告' : e.cash ? `現金 ${+e.cash.toFixed(4)} 元` : '', e.stock ? `配股 ${n((e.stock > 5 ? e.stock / 1000 : e.stock) * 10, 2)} 元` : '', e.sub ? `現金增資，每股 ${e.price ? n(e.price, 2) + ' 元' : '價格未公告'}` : ''].filter(Boolean).join('、')]))}</div>` : ''}
     <section id="ai"></section>${a ? '<h2>拿去問 AI</h2><div class="card"><p>把下面的指令複製給任何 AI 聊天工具，它會照你習慣的問法分析，並附上這一頁的最新數字。</p><p style="margin:10px 0"><button id="cp" class="main">複製 AI 分析指令</button></p><details><summary>先看看內容</summary><pre id="pt" style="white-space:pre-wrap;font:inherit"></pre></details></div>' : ''}${easyNote('殖利率、淨值比、毛利率、負債比這些數字')}`;
   box.innerHTML = `

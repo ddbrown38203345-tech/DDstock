@@ -294,3 +294,47 @@ test('個股分析和選股保留很低的使用率，篩選時不先四捨五�
   assert.equal(check(201, 1000, 20), false);
   assert.equal(check(null, 100, 0), false);
 });
+
+test('兩市財務比率有零營收時不顯示，營益率四捨五入至零仍照原表', () => {
+  const a = { ...quarter, '營業收入(百萬元)': '0.00', 毛利率: '0.00', 營業利益率: '0.00', 稅後純益率: '0.00' };
+  const b = { SecuritiesCompanyCode: id, Year: '115', 季別: '3', 營業收入百萬元: '0.00', 毛利率: '0.00', 營業利益率: '0.00', 稅後純益率: '0.00' };
+  for (const r of [parseRatios([a], [])[id], parseRatios([], [b])[id]]) {
+    assert.deepEqual([r.gm, r.om, r.nm], [null, null, null]);
+    assert.equal(r.period, '2026-Q3');
+  }
+  const ok = parseRatios([], [{ ...b, 營業收入百萬元: '514.53', 毛利率: '-3.42', 稅後純益率: '-5.52' }])[id];
+  assert.deepEqual([ok.gm, ok.om, ok.nm], [-3.42, 0, -5.52]);
+  assert.equal(parseRatios([{ ...a, '營業收入(百萬元)': '1,100.00' }], [])[id].om, 0);
+});
+
+test('毛利率取自比率表自己的季度，跨季不與累計營收相乘', () => {
+  const eps = { year: 115, q: 1, sales: 10000 };
+  const get = q => parseRatios([{ ...quarter, 季別: q, '營業收入(百萬元)': '0.01', 毛利率: '21' }], [])[id];
+  assert.equal(mergeFin([], eps, get('1'))[0][2], 2100);
+  assert.equal(mergeFin([], eps, get('3'))[0][2], null);
+  assert.equal(mergeFin([], { ...eps, sales: 0 }, { gm: 0 })[0][2], null);
+  assert.equal(get('5'), undefined);
+});
+
+test('比率表重抓後不接受未來季度或整個市場的季度倒退', async () => {
+  const { guardTable } = await import('../lib/open-data.mjs');
+  const row = { gm: 18, om: 7, nm: 3, period: '2026-Q3' };
+  const table = period => ({ 9991: { ...row, market: '上市' }, 9992: { ...row, market: '上櫃', period } });
+  const clock = Date.parse('2026-12-01T00:00Z'), good = table('2026-Q3');
+  assert.equal(guardTable('ratios', good, null, clock), good);
+  assert.throws(() => guardTable('ratios', table('2026-Q2'), good, clock));
+  assert.throws(() => guardTable('ratios', table('2027-Q1'), null, clock));
+  assert.throws(() => guardTable('ratios', table('2026-Q7'), null, clock));
+});
+
+test('個股分開顯示毛利率和營益率的缺值，保留小數第二位及正負號', async () => {
+  const { marginPair, ratioLabel } = await import('../web/views/company-open.js');
+  assert.equal(marginPair({ gm: 10.23, om: -0.01 }), '10.23%／-0.01%');
+  assert.equal(marginPair({ gm: null, om: 0.02 }), '—／0.02%');
+  assert.equal(marginPair({ gm: 0, om: null }), '0.00%／—');
+  assert.equal(marginPair({ gm: null, om: null }), '—');
+  assert.equal(ratioLabel('2026-Q3'), '2026 年前 3 季');
+  assert.equal(ratioLabel('2026-Q4'), '2026 年全年');
+  assert.equal(ratioLabel('2026-Q1'), '2026 年第 1 季');
+  for (const s of [undefined, '2026-Q5', '<img src=x>']) assert.equal(ratioLabel(s), '');
+});

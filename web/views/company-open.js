@@ -9,6 +9,17 @@ const year = v => /^\d{2,3}$/.test(String(v)) && +v > 0 ? 1911 + +v : /^\d{4}$/.
 const month = v => { const m = /^(\d{2,4})[/-]?(0[1-9]|1[0-2])$/.exec(String(v)); return m && year(m[1]) ? `${year(m[1])} 年 ${+m[2]} 月` : ''; };
 const quarter = v => { const q = /^(\d{4})-Q([1-4])$/.exec(String(v)); return q && year(q[1]) ? `${q[1]} 年第 ${q[2]} 季末` : ''; };
 
+// 比率表是年初起累計。資料期以這張表為準，不用損益表或行情日補。
+export function ratioLabel(period) {
+  const p = /^(\d{4})-Q([1-4])$/.exec(String(period));
+  if (!p || !year(p[1])) return '';
+  return p[1] + (p[2] === '1' ? ' 年第 1 季' : p[2] === '4' ? ' 年全年' : ' 年前 ' + p[2] + ' 季');
+}
+export function marginPair({ gm, om }) {
+  const rate = v => number(v) ? n(v, 2) + '%' : '—';
+  return number(gm) || number(om) ? rate(gm) + '／' + rate(om) : '—';
+}
+
 // 交易所已提供的增減率優先。分母為零或負時不自行算年增，負基期仍可辨識官方數字。
 function growth(value, base, reported, label) {
   if (base === 0) return `${label}基期為 0，無法計算`;
