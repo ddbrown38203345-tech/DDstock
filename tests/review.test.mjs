@@ -1,7 +1,7 @@
 // 1.8.0 檢查時找到的錯誤，每一個都留一條測試，免得又壞掉
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { HELD, book, dayGain, missing, parsePaste, postings } from '../web/core/ledger.js'; import { health, stance } from '../web/core/health.js'; import { FEE, replay } from '../web/core/risk.js';
-import { parseHoldingsByWeek, parseInstOTC } from '../lib/providers.mjs'; import { payouts } from '../lib/etf-open.mjs'; import { sourceDateOK } from '../lib/open-cache.mjs'; import { weekdaysBack } from '../lib/demo.mjs'; import { applyEx, mergeEx } from '../lib/series.mjs';; import { decide } from '../scripts/notify.mjs'; import { indexTape } from '../scripts/build-data.mjs';
+import { parseHoldingsByWeek, parseInstOTC } from '../lib/providers.mjs'; import { payouts } from '../lib/etf-open.mjs'; import { sourceDateOK, whyOf } from '../lib/open-cache.mjs'; import { weekdaysBack } from '../lib/demo.mjs'; import { applyEx, mergeEx } from '../lib/series.mjs';; import { decide } from '../scripts/notify.mjs'; import { indexTape } from '../scripts/build-data.mjs';
 
 const T = (t, id, d, q, p = 0, o = {}) => ({ i: t + id + d + q, t, id, d, q, p, ...o }), near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 
@@ -52,4 +52,8 @@ test('月初提醒：報告沒產生、不是當天，或那一項查不到時�
 });
 test('大盤：已經公布的休市日，就算不在交易日曆的範圍裡，也不能多一根 K 棒', () => {
   const a = Array.from({ length: 1600 }, (_, i) => new Date(Date.UTC(2020, 0, 1) + i * 864e5).toISOString().slice(0, 10)).map(d => [d, 10, 11, 9, 10, 0]), at = new Date(Date.parse(a.at(-1)[0]) + 864e5).toISOString().slice(0, 10), extra = [...a, [at, 10, 10, 10, 10, 0]], tape = h => indexTape({ taiex: a, calendar: [], holidays: h }, { TWII: extra }).last; assert.equal(tape([]), at); assert.equal(tape([[at, '颱風', 1, '']]), a.at(-1)[0]); assert.equal(tape([[at, '開始交易日', 0, '']]), at, '有開盤的紀念日要留著');
+});
+test('來源失敗的原因：分得出被拒絕、逾時和格式不對，不會把網址或金鑰寫進公開的紀錄', () => {
+  assert.equal(whyOf(Error('HTTP 403')), 'HTTP 403'); assert.equal(whyOf(Error('被網站暫時拒絕（HTTP 302）')), 'HTTP 302'); assert.equal(whyOf(Object.assign(Error('The operation was aborted due to timeout'), { name: 'TimeoutError' })), '太久沒回應'); assert.equal(whyOf(Object.assign(Error('fetch failed'), { cause: { code: 'ENOTFOUND' } })), '連不上'); assert.equal(whyOf(Error('資料檢查未通過')), '內容沒通過檢查');
+  assert.equal(whyOf(Error('https://x.invalid/?token=abc 讀不懂')), '格式不符'); assert.equal(whyOf(null), '格式不符');
 });

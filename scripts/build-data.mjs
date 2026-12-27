@@ -110,7 +110,10 @@ async function real() {
   if (!OFFLINE || NEWS) { await writeCache('confAll', raw.conf); await writeCache('dirHist', dirs); }
   // 裁罰、經營權異動這些名單會換年度，所以自己留一年
   raw.traps = mergeTraps(await readCache('trapAll'), raw.traps, today); if (!OFFLINE) await writeCache('trapAll', raw.traps);
-  if (!FILL) raw.scam = await collectScam({ today, offline: OFFLINE });
+  if (!FILL) {
+    let why = ''; raw.scam = await collectScam({ today, offline: OFFLINE, warn: x => { why = x; } });
+    log(`  165 名單：${raw.scam ? `${raw.scam.domains.length} 個網域，資料到 ${raw.scam.asOf}` : '還沒有'}${why ? `，這次沒抓到（${why}）` : ''}`);
+  }
   // 每天留一份全市場官方行情，漏跑一兩天時可以補
   const qd = {}; for (const id of quoted) { const q = raw.quotes[id]; if (q.date) (qd[q.date] ??= {})[id] = [q.o, q.h, q.l, q.c, q.v]; } if (!OFFLINE) for (const [d, rows] of Object.entries(qd)) if (Object.keys(rows).length > 300) await writeCache(`day/${d}`, rows);
   const dayRows = {}; const dayOf = async d => dayRows[d] ??= await readCache(`day/${d}`) || {};
@@ -183,11 +186,14 @@ async function real() {
     return { bars, adj, factor: adj.map((v, i) => v / bars[i][4]), k: cut || flat || a || keep ? toK({ bars, adj }) : c.k, div, sp, off };
   }; raw.chip = id => read(`c/${id}`) || {}; raw.finHist = id => read(`fin/${id}`) || {};
   // 和現有公開資料同一輪，各自失敗時仍保留其他來源。SEC 的間隔由 http.mjs 一起控管。
+  const secWhy = {};
   [raw.open, raw.sec] = await Promise.all([
     collectOpen(raw, { offline: OFFLINE, warnings: failures }),
-    collectFilings({ ids: US.map(u => u.id), today, offline: OFFLINE })
+    collectFilings({ ids: US.map(u => u.id), today, offline: OFFLINE, warn: x => { secWhy[x] = (secWhy[x] || 0) + 1; } })
       .catch(() => Object.fromEntries(US.map(u => [u.id, { unavailable: true }]))),
   ]);
+  const sec = Object.values(raw.sec);
+  log(`  美股重要申報：${sec.filter(x => !x.unavailable).length} 檔查到，${sec.filter(x => x.unavailable).length} 檔查不到${Object.entries(secWhy).map(([k, v]) => `，${k} ${v} 次`).join('')}`);
   raw.failures = failures; return raw;
 }
 
