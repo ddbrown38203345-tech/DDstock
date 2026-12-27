@@ -348,6 +348,8 @@ pre.code{background:var(--card2);border-radius:8px;padding:12px;overflow-x:auto;
   #k .kc-bar:not(.open) .kc-more>:not([data-do=bar]){display:none}
   #k .kc-bar [data-do=bar]{order:0}
   #view .kc-ink button{min-height:46px}
+  /* 彈出的工具表、點選後的設定列：手指也要點得到 */
+  #view :is(.kc-fly,.kc-ctx,.kc-float,.kp,.kf-e) button{min-height:44px;min-width:44px}#view .kc-float{gap:2px}#view .ks button,#view .kd{min-height:44px;min-width:44px;padding:0 6px;flex:none}.ks{flex:none}
 }
 @media(max-width:699px){
   /* 從個股帶入價格才先顯示股數。沒有帶入價格時先填表單。 */
@@ -364,7 +366,7 @@ pre.code{background:var(--card2);border-radius:8px;padding:12px;overflow-x:auto;
 /* 學畫圖 */
 .ds{list-style:none;margin:0;padding:0;display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}.ds .card{margin:0}.ds h3{margin:10px 0 4px}
 .dp{display:block;width:100%;height:auto;background:var(--bg);border-radius:8px}.dp path{fill:none}.dp .p{stroke:var(--soft);stroke-width:2;stroke-linejoin:round}.dp .l{stroke:var(--mark);stroke-width:2}.dp .l.d{stroke-dasharray:5 4}.dp circle{fill:var(--bg);stroke:var(--mark);stroke-width:2}.dp text{fill:var(--ink);font-size:12px;font-weight:600}.dp .z{fill:var(--mark);opacity:.22}.dp .g{fill:var(--up);opacity:.2}.dp .r{fill:var(--dn);opacity:.25}.dp .v{fill:var(--axis);opacity:.7}.dp .v.on{fill:var(--mark);opacity:1}
-.dt{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:10px 18px;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr))}.dt li{display:flex;gap:10px;align-items:flex-start}.dt svg{flex:none;margin-top:1px;color:var(--soft)}.dt small{display:block}
+.dts{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:10px 18px;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr))}.dts li{display:flex;gap:10px;align-items:flex-start}.dts svg{flex:none;margin-top:1px;color:var(--soft)}.dts small{display:block}
 .dk{display:grid;gap:6px 18px;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));margin:10px 0 0}.dk div{display:flex;gap:10px;align-items:baseline}.dk dd{margin:0}kbd{font:inherit;font-size:.8125rem;border:1px solid var(--line);border-radius:5px;padding:1px 6px;white-space:nowrap}.plain{margin:0;padding-left:1.2em;display:grid;gap:6px}
 /* 法人與大戶 */
 .fl{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:12px}.fl>li>i{display:block;height:6px;border-radius:3px;margin:5px 0 4px;min-width:2px}.fl small{display:block}.fl .row small{display:inline}.fl.wy>li+li{border-top:1px solid var(--line);padding-top:12px}.ft{margin:4px 0 0;padding-left:1.2em;color:var(--soft);font-size:.9375rem;display:grid;gap:3px}.ft small{display:inline}.cw td:first-child{width:74%;white-space:normal}.cw td:last-child{white-space:nowrap;text-align:right}
@@ -372,4 +374,4 @@ pre.code{background:var(--card2);border-radius:8px;padding:12px;overflow-x:auto;
 .pc2{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}.pc2 .card+.card{margin-top:0}.pc2 ul{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:10px}.pc2 li{padding-left:22px;position:relative;line-height:1.6}.pc2 li::before{position:absolute;left:0;font-weight:700}.pc2 .gd li::before{content:"＋";color:var(--good)}.pc2 .bd li::before{content:"！";color:var(--serious)}
 .wt{height:10px;border-radius:5px;background:var(--card2);margin:10px 0;overflow:hidden}.wt i{display:block;height:100%;background:var(--c1);border-radius:5px}
 .hun{display:flex;gap:2px;height:34px;margin:12px 0 8px;border-radius:6px;overflow:hidden}.hun i{display:grid;place-items:center;font-style:normal;font-weight:700;min-width:2px;font-size:.875rem}.cost{background:var(--c9);color:var(--ink)}.fee{background:var(--c0);color:var(--bg)}.op{background:var(--c3);color:var(--bg)}
-.mixb.rk>div{grid-template-columns:minmax(6em,11em) minmax(0,1fr) 5em}.mixb.rk b{white-space:nowrap}@media(max-width:699px){.riv .m{display:none}}.ind{margin:10px 0 0}.ind dt{font-weight:700;margin-top:8px}.ind dd{margin:2px 0 0;line-height:1.65}.riv tr.me{background:var(--card2)}#ab .card h3:not(:first-child){margin-top:18px}
+.mixb.rk>div{grid-template-columns:minmax(6em,11em) minmax(0,1fr) 5em}.mixb.rk b{white-space:nowrap}@media(max-width:699px){.riv .m{display:none}}.trd{margin:10px 0 0}.trd dt{font-weight:700;margin-top:8px}.trd dd{margin:2px 0 0;line-height:1.65}.riv tr.me{background:var(--card2)}#ab .card h3:not(:first-child){margin-top:18px}

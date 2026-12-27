@@ -56,7 +56,8 @@ export default async function (box) {
   const saved = () => store.get('scr', []).filter(x => !x.x), put = o => { const l = store.get('scr', []), i = l.findIndex(x => x.i === o.i), v = { ...o, u: Date.now() }; if (i < 0) l.push(v); else l[i] = v; return store.set('scr', l); };
   // 自訂組合仍排最前面。內建的「成長」沿用原先的條件和排序。
   const first = s => ['safe', 'grow'].includes(s[0]), presets = [...SETS.filter(first), ...SETS.filter(s => !first(s))];
-  box.innerHTML = `${subnav('pick', 'pick')}<h1>選股</h1><section id="heat"></section><h2>用條件找股票</h2><p class="mute">先選組合再改條件。另看<a href="#learn">策略教室</a>。</p><div id="sets"></div><div id="out"><div id="pick-result" aria-live="polite"></div><div id="tags"></div><div class="card pro" id="ed" style="margin-top:12px" hidden></div><div id="pick-list"></div></div>`;
+  box.innerHTML = `${subnav('pick', 'pick')}<div class="row between"><h1>選股</h1><button type="button" id="togo">用條件找股票 ↓</button></div><section id="heat"></section><h2 id="by">用條件找股票</h2><p class="mute">先選組合再改條件。另看<a href="#learn">策略教室</a>。</p><div id="sets"></div><div id="out"><div id="pick-result" aria-live="polite"></div><div id="tags"></div><div class="card pro" id="ed" style="margin-top:12px" hidden></div><div id="pick-list"></div></div>`;
+  $('#togo', box).onclick = () => $('#by', box).scrollIntoView({ block: 'start' });
   heatBox($('#heat', box)).catch(e => console.warn('區塊圖畫不出來：', e.message));
   const change = keep => { st.set = saved().some(x => x.i === st.set) ? st.set : ''; count = 50; draw(keep); };
   const use = (id, c, sort, dir, th) => { Object.assign(st, { set: id, c: structuredClone(c), sort, dir, ...(th ? { th } : {}) }); count = 50; draw(); };

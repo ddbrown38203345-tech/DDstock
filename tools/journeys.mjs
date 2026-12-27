@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { start, layout, STATE, PAGES } from './browser.mjs';
+import { TOOLS } from '../web/core/ink.js';
 import { SETS } from '../web/core/screen.js';
 
 const widths = { 390: [844, '390'], 360: [800, '360:xx:pro:light'], 1280: [900, '1280'] };
@@ -98,12 +99,13 @@ async function measure(w, n) {
     }
     assert.ok(await visible(s), s + ' 捲動後仍被遮住');
   }
-  async function sizeCheck(s) {
-    const small = await p.locator(s).evaluateAll(es => es.filter(e => {
+  // 手指要 44px。電腦的看圖工具列照專業看圖軟體的密度，用滑鼠點 32px 就夠
+  async function sizeCheck(s, min = w === 1280 && /data-(tool|fly|ink)/.test(s) ? 32 : 44) {
+    const small = await p.locator(s).evaluateAll((es, min) => es.filter(e => {
       const b = e.getBoundingClientRect();
-      return b.width > 0 && b.height > 0 && (b.width < 44 || b.height < 44);
-    }).length);
-    check(!small, s + ' 可點範圍小於 44px');
+      return b.width > 0 && b.height > 0 && (b.width < min || b.height < min);
+    }).length, min);
+    check(!small, s + ` 可點範圍小於 ${min}px`);
   }
   async function click(s) {
     await see(s); await sizeCheck(s);
@@ -160,7 +162,7 @@ async function measure(w, n) {
       assert.equal(await p.evaluate(() => JSON.parse(localStorage['dd.tx']).filter(x => x.id === '2303' && x.t === 'buy').length), 1);
     } else if (n === 4) {
       await click('#tabs a[href="#pick"]'); await loc('#sets [data-set="grow"]').waitFor();
-      await photo('pick'); await sizeCheck('#edit');
+      await photo('pick'); await click('#togo'); await sizeCheck('#edit'); // 上面是資金區塊圖，按一下跳到條件
       const label = await loc('#sets [data-set="grow"]').innerText(), growth = SETS.find(x => x[0] === 'grow');
       check(/本益比/.test(label), '選成長組合前不清楚有本益比限制');
       check(label.includes(growth[1]), '成長組合的名稱和存入自選時不一致');
@@ -181,8 +183,9 @@ async function measure(w, n) {
       check(await loc('[data-do=bar]').isVisible(), '畫線藏在工具內');
       if (!await loc('[data-tool=p]').isVisible()) {
         if (!await loc('[data-do=bar]').isVisible()) await click('[data-do=tools]');
-        await click('[data-do=bar]');
+        await click('[data-do=bar]'); await p.waitForTimeout(160);
       }
+      if (!await loc('[data-tool=p]').isVisible()) await click(`.kc-ink [data-fly="${TOOLS.p.g}"]`); // 手機一格是一組，點開才有風險框
       await click('[data-tool=p]'); await p.waitForTimeout(160);
       const plot = loc('.kc-plot');
       const free = () => plot.evaluate(e => {

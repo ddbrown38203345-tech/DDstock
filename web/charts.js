@@ -96,17 +96,17 @@ export function treemap(el, items) {
 // 區塊圖：大框是產業，裡面一格一檔。面積是 v，顏色看 k（正的漲色、負的跌色，到 full 就是最深）。字的大小跟著格子走，寫不下就不寫
 // groups：[{ name, val 標題旁的字, items: [{ name, v, k, val 格子裡的數字, tip, href }] }]
 export function heat(el, groups, { full = 4, label = '區塊圖' } = {}) {
-  const mix = tint(full), wide = t => [...String(t)].reduce((q, c) => q + (c > '\u2e80' ? 1 : 0.58), 0);
+  const mix = tint(full), wide = t => [...String(t)].reduce((q, c) => q + (c > '\u2e80' ? 1 : c === '%' ? 0.95 : 0.6), 0), base = 13 * (parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1);
   fit(el, W => {
     const H = el.clientHeight, L = groups.map((g, i) => ({ ...g, i, v: g.items.reduce((s, x) => s + x.v, 0) }));
     el.setAttribute('role', 'group'); el.setAttribute('aria-label', label);
     el.innerHTML = squarify(L, W, H).map(({ z: g, x, y, w, h }) => {
-      const head = h > 40 && w > 44 ? 20 : 0, iw = Math.max(0, w - 2), ih = Math.max(0, h - head - 2);
+      const hs = Math.min(base, (w - 16) / Math.max(1, wide(g.name))), head = h > 40 && hs >= 9 ? 20 : 0, iw = Math.max(0, w - 2), ih = Math.max(0, h - head - 2);
       const cells = squarify(g.items, iw, ih).map(({ z, x: a, y: b, w: cw, h: ch }) => {
-        const size = Math.min(26, (cw - 6) / Math.max(2, wide(z.name)), ch * 0.42), two = size >= 9 && ch >= size * 2.15 && (cw - 4) / wide(z.val) >= 8, one = size >= 9 && ch >= size * 1.15, cutTo = !one && cw >= 24 && ch >= 14 ? [...z.name].slice(0, 2).join('') : '', small = Math.max(9, Math.min(size * 0.72, (cw - 4) / Math.max(1, wide(z.val))));
+        const size = Math.min(26, (cw - 6) / Math.max(2, wide(z.name)), ch * 0.42), two = size >= 9 && ch >= size * 2.15 && (cw - 4) / wide(z.val) >= 9, one = size >= 9 && ch >= size * 1.15, cutTo = !one && cw >= 24 && ch >= 14 ? [...z.name].slice(0, 2).join('') : '', small = Math.max(9, Math.min(size * 0.72, (cw - 4) / Math.max(1, wide(z.val))));
         return `<a ${z.href ? `href="${esc(z.href)}"` : 'tabindex="0" role="button"'} data-g="${g.i}" data-k="${g.items.indexOf(z)}" title="${esc(`${z.name}　${z.tip || z.val}`)}" style="left:${a.toFixed(1)}px;top:${(b + head).toFixed(1)}px;width:${Math.max(0, cw - 1).toFixed(1)}px;height:${Math.max(0, ch - 1).toFixed(1)}px;background:${z.dim ? 'var(--card2)' : mix(z.k)}${z.dim ? ';color:var(--soft)' : ''}">${one ? `<b style="font-size:${size.toFixed(1)}px">${esc(z.name)}</b>${two ? `<i style="font-size:${small.toFixed(1)}px">${esc(z.val)}</i>` : ''}` : cutTo ? `<b style="font-size:10px">${esc(cutTo)}</b>` : ''}</a>`;
       }).join('');
-      return `<div class="hg" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:${iw.toFixed(1)}px;height:${Math.max(0, h - 2).toFixed(1)}px">${head ? `<span>${esc(g.name)}${wide(g.name + g.val) * 12.5 + 14 < w ? ` <em>${esc(g.val)}</em>` : ''}</span>` : ''}${cells}</div>`;
+      return `<div class="hg" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:${iw.toFixed(1)}px;height:${Math.max(0, h - 2).toFixed(1)}px">${head ? `<span style="font-size:${hs.toFixed(1)}px">${esc(g.name)}${wide(g.name + ' ' + g.val) * hs + 16 < w ? ` <em>${esc(g.val)}</em>` : ''}</span>` : ''}${cells}</div>`;
     }).join('');
   });
 }

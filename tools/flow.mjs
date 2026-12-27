@@ -104,8 +104,9 @@ try {
 
   const group = el('#gs [data-g]').filter({ hasText: '測試群組' });
   const order = async ids => {
-    await el('#out tbody tr[data-go]').first().waitFor();
-    assert.deepEqual(await el('#out tbody tr[data-go]').evaluateAll(rows => rows.map(r => r.dataset.go)), ids.map(id => '#s-' + id));
+    // 牆（預設）是一格一張圖，清單是一列一檔，兩種都要照同樣的順序
+    await el('#out .wall a[data-w], #out tbody tr[data-go]').first().waitFor();
+    assert.deepEqual(await el('#out .wall a[data-w], #out tbody tr[data-go]').evaluateAll(rows => rows.map(r => r.dataset.go || '#s-' + r.dataset.w)), ids.map(id => '#s-' + id));
   };
   await step('3 加聯電到自選', async () => {
     await tab('watch');
