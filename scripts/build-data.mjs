@@ -11,7 +11,7 @@ import { collectOpen, guardTable } from '../lib/open-data.mjs';
 import { dailyMargin } from '../lib/chips-open.mjs';
 import { marketReports } from '../lib/company-open.mjs';
 import { compose, qualify } from '../lib/compose.mjs';
-import { tidy, withQuote, keepOld, applyEx, jumped, mergeRows, unsplit, still, carry, fixDiv, etfDiv, addSp, lately, ghosts } from '../lib/series.mjs';
+import { tidy, withQuote, keepOld, applyEx, mergeEx, jumped, mergeRows, unsplit, still, carry, fixDiv, etfDiv, addSp, lately, ghosts } from '../lib/series.mjs';
 import { makeFill, makeMeter, official, redo, toB, toK } from '../lib/fill.mjs';
 import { collect } from '../lib/news.mjs';
 import { unpack, later } from '../web/core/kbars.js';
@@ -71,7 +71,7 @@ async function real() {
   const live = !has('--no-fetch') && !FILL; raw.feed = await collect({ old: await readCache('newsAll') || {}, co: raw.co, today, fm, live, log, top: quoted.filter(id => /^[1-9]/.test(id)).sort((a, b) => raw.quotes[b].amt - raw.quotes[a].amt).slice(0, Math.min(40, Math.floor(meter.left / 4))) }); if (live) await writeCache('newsAll', raw.feed);
 
   // 除權息日期會從官方預告表消失，所以自己累積，之後判斷哪些股票要重抓還原價
-  const exAll = await readCache('exAll') || {}; for (const [id, l] of Object.entries(raw.exdiv)) { const m2 = new Map((exAll[id] || []).map(e => [e.date, e])); for (const e of l) m2.set(e.date, e); exAll[id] = [...m2.values()].filter(e => e.date > addDays(last, -400)); } if (!OFFLINE) await writeCache('exAll', exAll);
+  const exAll = await readCache('exAll') || {}; for (const [id, l] of Object.entries(raw.exdiv)) { exAll[id] = mergeEx(exAll[id], l, last).filter(e => e.date > addDays(last, -400)); } if (!OFFLINE) await writeCache('exAll', exAll);
   // 法說會只會在公告當天出現，所以逐日累積；董監持股每月公布一次，留下歷史才能看增減
   const conf = new Map((await readCache('confAll') || []).concat(raw.confNew).map(c => [c[0] + c[1], c])); raw.conf = [...conf.values()].filter(c => c[1] >= addDays(last, -10)).sort((a, b) => a[1] < b[1] ? -1 : 1); const dirs = await readCache('dirHist') || {}; for (const [id, v] of Object.entries(raw.directors.rows)) { const ym = raw.directors.months?.[id] ?? raw.directors.ym; if (/^\d{4,6}$/.test(ym)) (dirs[ym] ??= {})[id] = v[0]; } raw.dirHist = dirs; for (const k of Object.keys(dirs).sort((a, b) => a - b).slice(0, -13)) delete dirs[k];
   if (!OFFLINE || NEWS) { await writeCache('confAll', raw.conf); await writeCache('dirHist', dirs); }

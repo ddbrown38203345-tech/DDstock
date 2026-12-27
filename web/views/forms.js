@@ -9,19 +9,26 @@ import { isRest, lastOpen, restDays, wd } from '../core/dates.js';
 // onSubmit 回傳文字＝還不能存，原因寫在按鈕上面（寫成小提示會被視窗蓋住，手機鍵盤開著時也看不到）；回傳 false＝先不關，不用說明
 export function modal(title, html, onSubmit) {
   const d = document.createElement('dialog'); d.innerHTML = `<form method="dialog"><div class="row between"><h2 style="margin:0">${esc(title)}</h2><button type="button" data-close aria-label="關閉">關閉</button></div>${html}</form>`; document.body.append(d);
-  d.addEventListener('close', () => d.remove()); $('[data-close]', d).onclick = () => d.close(); d.addEventListener('click', e => { if (e.target === d) d.close(); });
+  d.addEventListener('close', () => d.remove()); $('[data-close]', d).onclick = () => d.close();
+  // 點旁邊的空白就關掉，但要「按下和放開都在外面、而且還沒填東西」。選字選到外面、手指碰到邊緣，都不會把打好的字弄丟
+  const out = e => { const r = d.getBoundingClientRect(); return e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); }; let from = false, typed = false, busy = false;
+  d.addEventListener('input', () => { typed = true; }); d.addEventListener('pointerdown', e => { from = out(e); }); d.addEventListener('click', e => { if (from && !typed && out(e)) d.close(); });
   const why = t => { const o = $('.oops', d); if (!t) return o?.remove(); const e = o || document.createElement('p'); e.className = 'oops'; e.setAttribute('role', 'alert'); e.textContent = t; if (!o) { const b = $$('button.main', d).at(-1); (b.closest('p') || b).before(e); } e.scrollIntoView({ block: 'nearest' }); };
   for (const k of ['input', 'change']) d.addEventListener(k, () => why(''));
-  $('form', d).onsubmit = async e => { e.preventDefault(); const r = await onSubmit(d, e.submitter); if (typeof r === 'string') why(r); else if (r !== false) d.close(); }; addEventListener('hashchange', () => d.close(), { once: true }); d.showModal(); return d;
+  // 存到一半再按一次不算，免得同一筆記兩次
+  $('form', d).onsubmit = async e => { e.preventDefault(); if (busy) return; busy = true; try { const r = await onSubmit(d, e.submitter); if (typeof r === 'string') why(r); else if (r !== false) d.close(); } finally { busy = false; } }; addEventListener('hashchange', () => d.close(), { once: true }); d.showModal(); return d;
 }
 export const today = () => twDay();
 const num = (id, label, v = '', extra = '') => `<label for="${id}">${label}<input id="${id}" type="number" inputmode="decimal" step="any" min="0" value="${esc(v ?? '')}" ${extra}></label>`;
 
 // o：要修改的紀錄或預填值 { id, t, q, p, d }；done：存好之後
+let opening = false;
 export async function txForm(o, done) {
   // 修改按鈕可能還在舊頁面，但交易已被另一頁刪除或還原備份取代。
   if (!o || o.x) { toast('這筆紀錄已刪除或找不到了，請重新確認'); done?.(); return; }
-  const by = await all(), edit = !!o.i, C = await load('cal').catch(() => null), rest = restDays(C?.events); let kind = o.t || 'buy', warned = '', K = null, kid = '';
+  // 網路慢的時候，再按一次不會開兩個；已經換到別頁就不要跳出來
+  if (opening) return; opening = true; const page = location.hash, slow = setTimeout(() => toast('讀取資料中…'), 600); let by, C; try { by = await all(); C = await load('cal').catch(() => null); } finally { opening = false; clearTimeout(slow); } if (location.hash !== page) return;
+  const edit = !!o.i, rest = restDays(C?.events); let kind = o.t || 'buy', warned = '', K = null, kid = '';
   // 和那天的股價比對，抓出填錯的日期或價格
   const odd = t => ['buy', 'sell'].includes(kind) && K && kid === stockOf($('#ti', d))?.id ? offDay(K, t.d, t.p) : null, range = x => `${md(x.d)} 的股價在 ${px(x.lo)} 到 ${px(x.hi)} 之間`;
   // 分割或減資之前買的：存的時候一起記下來，股數和成本才對得上現在的股價。k：這檔的 K 線
@@ -41,7 +48,7 @@ export async function txForm(o, done) {
     if (t.d > today()) return '日期不能是未來';
     const shut = !isUS(r.id) && ['buy', 'sell'].includes(kind) && isRest(t.d, rest); if (shut && warned !== t.d) { warned = t.d; return `${md(t.d)} 是${[0, 6].includes(wd(t.d)) ? '週末' : '休市日'}，台股沒有交易。日期沒錯的話，再按一次存起來`; }
     const x = odd(t), key = `${t.d}|${t.p}`; if (x && warned !== key) { warned = key; return `${range(x)}，和你填的 ${px(t.p)} 差很多。沒填錯的話，再按一次存起來`; }
-    const k = kid === r.id && K || await loadK(fileOf(r.id)).catch(() => null), two = twice(r.id, t, k); if (two && warned !== `x${key}`) { warned = `x${key}`; return `這檔的分割已經記過了，這筆要填分割前的數字：${n(two.q)} 股、每股 ${px(two.p)} 元。照現在這樣存會多算好幾倍`; }
+    const k = kid === r.id && K || await loadK(fileOf(r.id)).catch(() => null), two = twice(r.id, t, k); if (!d.open) return false; /* 讀取時已經按了關閉 */ if (two && warned !== `x${key}`) { warned = `x${key}`; return `這檔的分割已經記過了，這筆要填分割前的數字：${n(two.q)} 股、每股 ${px(two.p)} 元。照現在這樣存會多算好幾倍`; }
     const next = { ...t, i: edit ? o.i : newId(), t: kind, id: r.id, p: kind === 'stk' || kind === 'split' ? 0 : t.p };
     const cuts = cutsOf(r.id, t, k).map(x => ({ t: 'split', id: x.id, d: x.d, q: x.q, p: 0, n: AUTO }));
     const tx = mine.tx();
@@ -67,7 +74,7 @@ export async function txForm(o, done) {
 }
 
 // 全站的「記一筆」都走這裡：剛買進、又還沒有停損價的，接著就問計畫。這是最重要的習慣
-export const record = (o, done) => txForm(o, async (id, kind) => { done?.(id, kind); if (kind !== 'buy' || !id || mine.memo(id).stop) return; const r = (await all())[id]; planForm(id, r?.name || id, { price: r?.c, stop: o.stop || r?.stop, set: o.stop }, done); });
+export const record = (o, done) => txForm(o, async (id, kind) => { done?.(id, kind); if (kind !== 'buy' || !id || mine.memo(id).stop) return; const r = (await all())[id]; planForm(id, r?.name || id, { price: r?.c, stop: o.stop || r?.stop, set: o.stop, saved: true }, done); });
 
 // 設提醒：到價、單日漲跌、爆量、跌破均線
 export function bellForm(id, name, price, asOf, done) {
@@ -103,8 +110,8 @@ export function addDivs(list, current, done, single = false) {
 // 這檔的計畫：停損、目標、策略、為什麼買。hint：{ price, stop } 建議值；set 直接填進停損欄
 export async function planForm(id, name, hint = {}, done) {
   const m = mine.memo(id), S = mine.notes('plan'), R = mine.rules(), T = v => isUS(id) ? +v.toFixed(2) : onTick(v, /^00/.test(id)), h = mine.calc().hold.find(x => x.id === id), low = hint.price ? T(hint.price * (1 - R.stop / 100)) : null, past = (m.old || []).at(-1);
-  modal(`${name}的計畫`, `<p class="mute" style="margin-top:8px">買之前就想好什麼情況要賣，跌的時候才不會慌。</p>${past && !m.stop ? `<p class="mute" style="margin-top:8px">上一次（${esc(past.d.replaceAll('-', '/'))} 賣光）${past.stop ? `停損設在 ${px(past.stop)}` : '沒有設停損'}。這次的成本不同，請重新想一次。</p>` : ''}<div class="fields" style="margin-top:12px">${num('ps', '停損價：跌到這裡就賣', hint.set ?? m.stop ?? '')}${num('pt', '目標價（可以不填）', m.target ?? '')}<label for="pg">用哪個策略<select id="pg"><option value="">還沒分類</option>${S.map(s => `<option value="${esc(s.i)}" ${m.s === s.i ? 'selected' : ''}>${esc(s.t)}</option>`).join('')}</select></label></div>${hint.stop || hint.price ? `<div class="chips" style="margin-top:10px">${hint.stop ? `<button type="button" data-v="${+(+hint.stop).toFixed(2)}">建議停損 ${n(hint.stop, 2)}</button>` : ''}${hint.price ? `<button type="button" data-v="${low}">現價跌 ${R.stop}%：${n(low, 2)}</button>` : ''}</div>` : ''}
-  <label for="pw" style="margin-top:12px">為什麼買、什麼情況代表看錯了<textarea id="pw" rows="4" maxlength="2000">${esc(m.why || '')}</textarea></label><p style="margin-top:14px"><button class="main">存起來</button></p>`, d => { const stop = +$('#ps', d).value || null, target = +$('#pt', d).value || null; if (stop && target && target <= stop) return '目標價要高於停損價'; if (stop && hint.price && stop >= hint.price && d.dataset.ok !== String(stop)) { d.dataset.ok = stop; return '停損價比現價還高，存了會馬上變成「已跌破」。確定的話再按一次'; } if (!mine.setMemo(id, { stop, target, s: $('#pg', d).value, why: $('#pw', d).value.trim() })) return '瀏覽器不允許儲存'; toast('計畫已存好'); done?.(); }).addEventListener('click', e => { const v = e.target.dataset?.v; if (v) $('#ps', e.currentTarget).value = v; });
+  modal(`${name}的計畫`, `${hint.saved ? '<p class="good" style="margin-top:8px"><b>✓ 買進已經記好了。</b>接著寫下跌到多少要賣。</p>' : ''}<p class="mute" style="margin-top:8px">買之前就想好什麼情況要賣，跌的時候才不會慌。</p>${past && !m.stop ? `<p class="mute" style="margin-top:8px">上一次（${esc(past.d.replaceAll('-', '/'))} 賣光）${past.stop ? `停損設在 ${px(past.stop)}` : '沒有設停損'}。這次的成本不同，請重新想一次。</p>` : ''}<div class="fields" style="margin-top:12px">${num('ps', '停損價：跌到這裡就賣', hint.set ?? m.stop ?? '')}${num('pgo', '目標價（可以不填）', hint.goal ?? m.target ?? '')}<label for="pg">用哪個策略<select id="pg"><option value="">還沒分類</option>${S.map(s => `<option value="${esc(s.i)}" ${m.s === s.i ? 'selected' : ''}>${esc(s.t)}</option>`).join('')}</select></label></div>${hint.stop || hint.price ? `<div class="chips" style="margin-top:10px">${hint.stop ? `<button type="button" data-v="${+(+hint.stop).toFixed(2)}">建議停損 ${n(hint.stop, 2)}</button>` : ''}${hint.price ? `<button type="button" data-v="${low}">現價跌 ${R.stop}%：${n(low, 2)}</button>` : ''}</div>` : ''}
+  <label for="pw" style="margin-top:12px">為什麼買、什麼情況代表看錯了<textarea id="pw" rows="4" maxlength="2000">${esc(m.why || '')}</textarea></label><p style="margin-top:14px"><button class="main">存起來</button></p>`, d => { const stop = +$('#ps', d).value || null, target = +$('#pgo', d).value || null; if (stop && target && target <= stop) return '目標價要高於停損價'; if (stop && hint.price && stop >= hint.price && d.dataset.ok !== String(stop)) { d.dataset.ok = stop; return '停損價比現價還高，存了會馬上變成「已跌破」。確定的話再按一次'; } if (!mine.setMemo(id, { stop, target, s: $('#pg', d).value, why: $('#pw', d).value.trim() })) return '瀏覽器不允許儲存'; toast('計畫已存好'); done?.(); }).addEventListener('click', e => { const v = e.target.dataset?.v; if (v) $('#ps', e.currentTarget).value = v; });
 }
 
 // 範本裡的比例用使用者自己的風控規則

@@ -95,6 +95,8 @@ try {
     await submit();
     await holding('0050', /^1,000 股，成本 105\.0$/);
     await holding('2317', /^30 股，成本 1,500$/);
+    // 看不懂的那一行留在視窗裡讓人改，不能默默丟掉
+    assert.match(await el('dialog .oops').innerText(), /已加入 2 筆/); assert.match(await el('#pp').inputValue(), /2330/); await el('dialog [data-close]').click();
     await half();
     assert.equal(await el('#hl article').count(), 3);
     assert.equal(await el('#hl a[href="#s-2330/my"]').count(), 0);

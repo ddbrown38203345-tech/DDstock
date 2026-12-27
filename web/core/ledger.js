@@ -42,7 +42,7 @@ export function postings(tx, until = '9999') {
     const before = shares.get(t.id) || 0, q = +t.q || 0;
     let after = before;
     if (t.t === 'buy' || (t.t === 'stk' && before > 0)) after += q;
-    else if (t.t === 'split' && q > 0) after = whole(before * q);
+    else if (t.t === 'split' && q > 0) after = isUS(t.id) && Math.abs(before - Math.round(before)) > 1e-6 ? +(before * q).toFixed(6) : whole(before * q); // 本來就有零點幾股的美股（券商讓你買碎股），分割後照樣留著；整股換出來的零頭通常折成現金，捨去
     else if (t.t === 'sell') {
       if (q > before + 1e-6) { bad.push({ i: t.i, id: t.id, d: t.d, have: before, q }); continue; }
       if (!(q > 0 && before > 0)) continue;
@@ -71,6 +71,8 @@ export function book(tx, until = '9999') {
 }
 // 最近一個交易日賺賠多少（各股自己的幣別）：前一天就有的算「收盤 − 昨收」，當天買的算「收盤 − 買進價」，當天賣的算「賣出價 − 昨收」；資料日之後的買賣還不算。
 // 台股那一檔的報價還停在前一天（上市、上櫃公布時間不同）：今天還不知道，不能把昨天的漲跌當成今天的
+// 一次貼上的舊持股（備註是 HELD）：日期多半是貼的那天，本來就抱著，所以只算今天的漲跌
+export const HELD = '期初持股';
 export function dayGain(tx, price, asOf) {
   const out = {};
   for (const { t, after } of postings(tx).rows) {
@@ -79,7 +81,7 @@ export function dayGain(tx, price, asOf) {
     if (t.d < d || t.t === 'split' || t.t === 'stk') {
       if (after > 0) out[id] = after * (r.c - r.pv);
       else delete out[id];
-    } else if (t.t === 'buy' || t.t === 'sell') out[id] = (out[id] || 0) + (t.t === 'buy' ? 1 : -1) * t.q * (r.c - t.p);
+    } else if (t.t === 'buy' || t.t === 'sell') out[id] = (out[id] || 0) + (t.t === 'buy' ? 1 : -1) * t.q * (r.c - (t.t === 'buy' && t.n === HELD ? r.pv : t.p));
   }
   return out;
 }
@@ -126,11 +128,15 @@ export function missing(tx, divs, asOf, skip = [], K = {}) {
     }
   }
   T = live(T); // 分割之後的股利，用分割後的股數算
-  for (const id of ids) for (const [d, pay, stk, , now = 1] of divs[id] || []) {
-    if (d > asOf || no.has(`${id}|${d}`)) continue; const h = held(id, d), have = h?.shares || 0; if (!(have > 0)) continue;
+  for (const id of ids) {
+   // 記過的一筆股利只抵一次除息日：先對同一天前後的，剩下的從最早的除息日往後對（入帳通常晚一個月）
+   const rows = (divs[id] || []).filter(([d]) => d <= asOf && !no.has(`${id}|${d}`)).map(e => [e, held(id, e[0])]).filter(([, h]) => h?.shares > 0).sort(([a], [b]) => a[0].localeCompare(b[0])), paid = T.filter(x => x.id === id && x.t === 'div').sort((a, b) => a.d.localeCompare(b.d)), got = new Set(), take = (a, b) => { for (const [e] of rows) { if (!(e[1] > 0) || got.has(e[0])) continue; const i = paid.findIndex(x => gap(e[0], x.d) >= a && gap(e[0], x.d) <= b); if (i >= 0) { paid.splice(i, 1); got.add(e[0]); } } }; take(-5, 5); take(-5, 100);
+   for (const [[d, pay, stk, , now = 1], h] of rows) {
+    const have = h.shares;
     // 股數已經用分割後的記，分割前的配息也要換算成現在的每股金額
     const cash = now !== 1 && !T.some(x => x.id === id && x.t === 'split' && x.d >= d) ? pay * now : pay;
-    const near = (t, k) => T.some(x => x.id === id && x.t === t && gap(d, x.d) >= -5 && gap(d, x.d) <= k); if (cash > 0 && !near('div', 100)) out.push({ t: 'div', id, d, q: have, p: cash }); if (stk > 0 && Math.floor(have * stk) > 0 && !near('stk', 130)) out.push({ t: 'stk', id, d, q: Math.floor(have * stk), p: 0 });
+    const near = (t, k) => T.some(x => x.id === id && x.t === t && gap(d, x.d) >= -5 && gap(d, x.d) <= k); if (cash > 0 && !got.has(d)) out.push({ t: 'div', id, d, q: have, p: cash }); if (stk > 0 && Math.floor(have * stk) > 0 && !near('stk', 130)) out.push({ t: 'stk', id, d, q: Math.floor(have * stk), p: 0 });
+   }
   }
   return out.sort((a, b) => (b.t === 'split') - (a.t === 'split') || (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));
 }
@@ -140,7 +146,7 @@ function commas(s) { const c = s.split(/[,，、]/).map(x => x.trim()), out = []
 export function parsePaste(text, find) {
   const ok = [], bad = [];
   for (const raw of String(text).split(/\n/)) {
-    const s = raw.trim(); if (!s) continue; const c = /\s/.test(s) ? s.replace(/(\d),(?=\d{3}(\D|$))/g, '$1').split(/[\s,，、\t]+/).filter(Boolean) : commas(s), r = find(c[0]), rest = r && !/^\d/.test(c[1] || '') && c.length > 3 ? c.slice(2) : c.slice(1), lot = /張$/.test(rest[0] || ''), q = parseFloat(rest[0]) * (lot ? 1000 : 1), p = parseFloat(rest[1]);
+    const s = raw.trim(); if (!s) continue; const c = /\s/.test(s) ? s.replace(/(\d),(?=\d{3}(\D|$))/g, '$1').split(/[\s,，、\t]+/).filter(Boolean) : commas(s), r = find(c[0]), rest = r && (c[1] === r.id /* 「台積電 2330 1000 1850」：第二欄是代號，不是股數 */ || !/^\d/.test(c[1] || '')) && c.length > 3 ? c.slice(2) : c.slice(1), lot = /張$/.test(rest[0] || ''), q = parseFloat(rest[0]) * (lot ? 1000 : 1), p = parseFloat(rest[1]);
     if (!r) bad.push([s, '找不到這個代號或名稱']); else if (!(q > 0) || !(p > 0)) bad.push([s, '股數或成本看不懂']); else ok.push({ id: r.id, name: r.name, q, p });
   }
   return { ok, bad };

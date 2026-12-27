@@ -1,5 +1,5 @@
 // 風控：該買多少、何時出場、部位有沒有過度集中。金額單位：元。
-import { feeOf } from './ledger.js';
+import { feeOf, isUS, taxRate } from './ledger.js';
 import { atr, sma } from './indicators.js';
 import { traded } from './kbars.js';
 
@@ -71,7 +71,8 @@ export const EXITS = [
   { id: 'ma60', name: '跌破季線就賣' },
 ];
 // 回放：同一筆買進，換不同出場規則結果差多少。固定停損碰到就賣（跳空跌破用開盤價，跌停鎖死就等打開）；其他以收盤價判斷、隔日開盤價成交，不偷看未來。
-export function replay(bars, buyDate, entry) {
+export function replay(bars, buyDate, entry, { id = '0', us = 0 } = {}) { // id：算手續費和稅用，美股和 ETF 不一樣；us：美股手續費 %
+  const fee = isUS(id) ? us / 100 : FEE;
   const s = bars.findIndex(b => b[0] >= buyDate); if (s < 0 || s >= bars.length - 1) return null;
   const px = entry > 0 ? entry : bars[s][4], C = bars.map(b => b[4]), H = bars.map(b => b[2]), A = atr(H, bars.map(b => b[3]), C), m20 = sma(C, 20), m60 = sma(C, 60);
   let top = px, topI = s; for (let i = s; i < bars.length; i++) if (C[i] > top) { top = C[i]; topI = i; }
@@ -88,7 +89,7 @@ export function replay(bars, buyDate, entry) {
     }
     return { exit: bars.at(-1)[0], price: C.at(-1), held: true };
   };
-  return { start: bars[s][0], entry: px, peak: { date: bars[topI][0], price: top, pct: (top / px - 1) * 100 }, results: EXITS.map(e => { const r = run(e.id); return { ...e, ...r, pct: (r.price * (1 - FEE - TAX) / (px * (1 + FEE)) - 1) * 100 }; }) };
+  return { start: bars[s][0], entry: px, peak: { date: bars[topI][0], price: top, pct: (top / px - 1) * 100 }, results: EXITS.map(e => { const r = run(e.id); return { ...e, ...r, pct: (r.price * (1 - fee - taxRate(id, r.exit) / 100) / (px * (1 + fee)) - 1) * 100 }; }) };
 }
 
 const ret = c => c.map((v, i) => i ? Math.log(v / c[i - 1]) : 0);

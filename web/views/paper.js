@@ -1,5 +1,5 @@
 // 模擬帳戶：用假錢照真的行情練習。收盤後下單，下一個交易日開盤成交，碰到停損自動賣；最後和「全部買 0050」比
-import { $, $$, esc, all, load, loadK, n, pc, px, cls, act, go, md, store, toast, ACT } from '../util.js';
+import { $, $$, esc, all, load, loadK, n, pc, px, cls, act, go, md, store, toast, ACT, settings } from '../util.js';
 import { mine } from '../book.js';
 import { newId, stats, isETF } from '../core/ledger.js';
 import { run, openDay, dueDay, buyExposure, START } from '../core/paper.js';
@@ -25,7 +25,7 @@ export default async function (box, _, sub) {
 
   function start() {
     res = null; const now = cash(), amt = [...new Set([now, 1e5, 5e5, 1e6, 3e6])].sort((a, b) => a - b);
-    out.innerHTML = `<div class="card" style="margin-top:14px"><h2 class="h3">不花真錢，先練習兩個月</h2><ol class="steps"><li><b>下單。</b>收盤後選一檔、寫好停損價，會照你的風控規則算出最多買幾股。</li><li><b>成交。</b>下一個交易日用開盤價買進。跌到停損價就自動賣掉，和真的一樣會跳空，也會買不到。</li><li><b>比一比。</b>隨時看得到：同樣的錢全部買 0050，會不會比較好。</li></ol><p><b>要用多少假錢？</b>和你真的打算投入的一樣多，最有感覺。</p><div class="chips" id="amt" role="group" aria-label="要用多少假錢" style="margin:10px 0 14px">${amt.map(v => `<button type="button" data-c="${v}" aria-pressed="${v === now}">${wan(v)}</button>`).join('')}</div><button class="main" id="go">買進第一檔</button></div>`;
+    out.innerHTML = `<div class="card" style="margin-top:14px"><h2 class="h3">不花真錢，先練習兩個月</h2><ol class="steps"><li><b>下單。</b>收盤後選一檔、寫好停損價，會照你的風控規則算出最多買幾股。</li><li><b>成交。</b>下一個交易日用開盤價買進。跌到停損價就自動賣掉，和真的一樣會跳空，也會買不到。</li><li><b>比一比。</b>隨時看得到：同樣的錢全部買 0050，會不會比較好。</li></ol><p><b>要用多少假錢？</b>和你真的打算投入的一樣多，最有感覺。</p><div class="chips" id="amt" role="group" aria-label="要用多少假錢" style="margin:10px 0 14px">${amt.map(v => `<button type="button" data-c="${v}" aria-pressed="${v === now}">${v === mine.cap() && settings().veil === '1' ? '和我的總資金一樣' : wan(v)}</button>`).join('')}</div><button class="main" id="go">買進第一檔</button></div>`;
     $('#amt', out).onclick = e => { const b = e.target.closest('button'); if (b) { store.set('simc', +b.dataset.c); $$('#amt button', out).forEach(x => x.setAttribute('aria-pressed', x === b)); } }; $('#go', out).onclick = () => buyForm();
   }
   async function draw() {

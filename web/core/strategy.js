@@ -149,6 +149,20 @@ export function trades(x, r, { from = START, stop = 'app', cap = 0.095, buy = BU
 // 這檔現在的狀態：buy 今天出現買進訊號、sell 今天出現賣出訊號、hold 照規則還抱著、none 空手
 export function stateOf(list, x) { const t = list.at(-1); return !t ? { k: 'none' } : t.wait ? { k: 'buy', d: x.d[t.sig], stop: t.k } : t.open ? { k: t.leave ? 'sell' : 'hold', d: x.d[t.i], r: t.r } : { k: 'none', d: x.d[t.x], r: t.r }; }
 
+// 明天收盤到哪個價位，這個規則就會出現訊號。假設明天的成交量和最近平均一樣、開在今天收盤價，一格一格試出來，不是預測。
+// 只算「看收盤價」的規則；要看整根 K 棒形狀的回 null。side：'sell' 抱著時看賣出、'buy' 空手時看買進。回傳 { p, up: 往上碰到還是往下碰到 }；明天一天之內碰不到回 null
+const BY_CLOSE = new Set(['bull', 'ma20', 'gc60', 'gc20', 'y240', 'macd', 'rsi', 'rsi2', 'bb']);
+export function edge(bars, r, side, cap = 0.1) {
+  if (bars.length < START + 5 || side === 'buy' && !BY_CLOSE.has(r.id) || side === 'sell' && r.out === never) return null;
+  const B = bars.slice(-520), last = B.at(-1), c = last[4], vol = mean(B.slice(-20).map(b => b[5] || 0)), room = cap || 0.15, f = side === 'buy' ? r.in : r.out;
+  const on = p => { const x = prep([...B, ['9999-12-31', c, Math.max(c, p), Math.min(c, p), p, vol]]); return !!f(x, x.n - 1); };
+  if (on(c)) return { p: c, now: true }; const STEP = 12;
+  for (let k = 1; k <= STEP; k++) for (const s of side === 'sell' && r.type !== '反彈' ? [-1, 1] : [1, -1]) {
+    let a = c * (1 + s * room * (k - 1) / STEP), b = c * (1 + s * room * k / STEP); if (!on(b)) continue;
+    for (let i = 0; i < 9; i++) { const m = (a + b) / 2; if (on(m)) b = m; else a = m; } return { p: b, up: s > 0 };
+  }
+  return null;
+}
 // 這檔照規則從頭做到現在：做幾次、贏幾次、連續做下來的報酬（賺賠都滾進去），和同一天起一直抱著比
 export function recap(list, x, { from = START, buy = BUY, sell = SELL } = {}) { const t = list.filter(t => !t.wait), k = t.filter(t => !t.open), i = Math.max(from, START) + 1; return { n: k.length, win: k.filter(t => t.r > 0).length, sum: t.reduce((s, t) => s * (1 + t.r), 1) - 1, hold: i < x.n ? x.c[x.n - 1] * (1 - sell) / (x.o[i] * (1 + buy)) - 1 : null, from: x.d[i] ?? null }; }
 

@@ -1,11 +1,12 @@
 // 備份與還原：只收認得的欄位，並逐項檢查格式，避免壞掉或惡意的備份檔弄壞畫面。
 import { cleanConds } from './screen.js';
 import { clean as cleanAlarm } from './alarm.js';
+import { MOST, tidy as tidyInk } from './ink.js';
 export const ID = /^[\w.^=-]{1,12}$/;
 const num = v => Number.isFinite(+v) && +v > 0, str = (v, n) => String(v ?? '').slice(0, n), isObj = v => v && typeof v === 'object' && !Array.isArray(v), day = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
 const flat = (v, depth = 0) => typeof v === 'number' ? (Number.isFinite(v) ? v : 0) : typeof v === 'boolean' ? v : typeof v === 'string' ? (/^[\w.\- ]{0,40}$/.test(v) ? v : '') : Array.isArray(v) && depth < 2 ? v.slice(0, 60).map(x => flat(x, depth + 1)) : isObj(v) && depth < 2 ? Object.fromEntries(Object.entries(v).slice(0, 40).filter(([k]) => /^[\w.]{1,20}$/.test(k)).map(([k, x]) => [k, flat(x, depth + 1)])) : null;
 const point = p => isObj(p) && day(p.d) && num(p.p) ? { d: p.d, p: +p.p } : null;
-const ink = a => Array.isArray(a) ? a.slice(0, 40).map(s => { const p = point(s?.a), q = s?.t === 'h' ? undefined : point(s?.b); return ['h', 'l', 'f'].includes(s?.t) && p && q !== null ? { id: str(s.id, 20).replace(/\W/g, '') || 'x', t: s.t, a: p, ...(q ? { b: q } : {}) } : null; }).filter(Boolean) : [];
+const ink = a => Array.isArray(a) ? a.slice(0, MOST).map(s => tidyInk(s, point, str(s?.id, 20).replace(/\W/g, '') || 'x')).filter(Boolean) : [];
 // 舊清單也可能用數字存代號。先檢查型別，避免把空值或陣列轉成看似有效的代號。
 const stockCode = x => (typeof x === 'string' || Number.isSafeInteger(x) && x > 0) && ID.test(x);
 const ids = a => Array.isArray(a) ? [...new Set(a.filter(stockCode).map(String))] : [];

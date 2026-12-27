@@ -50,6 +50,7 @@ export default async function (box) {
   }
   const draw = () => { io?.disconnect(); ({ mk: market, my, co: company })[st.tab](); };
   box.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset; if (d.t) { st.tab = d.t; press(b.parentNode, b); count = 60; keep(); draw(); } else if (d.g) { st.g = d.g; keep(); draw(); } else if (d.k != null) { st.k = d.k; count = 60; keep(); draw(); } else if (d.more) { count += 100; draw(); } });
-  box.addEventListener('input', e => { if (e.target.id !== 'nq') return; q = e.target.value.trim().toUpperCase(); count = 60; const p = e.target.selectionStart; draw(); const i = $('#nq', box); i.focus(); try { i.setSelectionRange(p, p); } catch { /* 有些瀏覽器的搜尋框不支援 */ } });
+  // 注音還在組字的時候不能重畫，不然會變成「ㄊㄊㄞ台」
+  const find = e => { if (e.target.id !== 'nq' || e.isComposing) return; q = e.target.value.trim().toUpperCase(); count = 60; const p = e.target.selectionStart; draw(); const i = $('#nq', box); i.focus(); try { i.setSelectionRange(p, p); } catch { /* 有些瀏覽器的搜尋框不支援 */ } }; box.addEventListener('input', find); box.addEventListener('compositionend', find);
   if (!({ mk: 1, my: 1, co: 1 })[st.tab]) st.tab = 'mk'; draw(); return () => { gone = true; io?.disconnect(); };
 }

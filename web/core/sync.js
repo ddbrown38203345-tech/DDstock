@@ -108,7 +108,7 @@ export async function syncOnce({ store, P, uid, choice, review, auto = false }) 
     else r = merge(local, cloud, linked ? last.base : {});
     if (!cur && P.lazy && !Object.keys(r.out.data).length) return { state: 'ok', down: [] };
     if (r.up || !cur) {
-      const text = encode(r.out); if (new TextEncoder().encode(text).length > 95e4) throw new Error('資料太多，超過雲端單一帳號的上限，請刪掉一些不需要的筆記');
+      const text = encode(r.out); if (text.length >= 9e5 /* 和雲端規則同一個上限 */ || new TextEncoder().encode(text).length > 95e4) throw new Error('資料太多，超過雲端單一帳號的上限，請刪掉一些不需要的筆記');
       try { await P.write(text, cur?.rev); } catch (e) { if (!e.conflict) throw e; if (choice) review = stamp; await wait(150 * (i + 1)); continue; }
     }
     // 上傳要時間，這段時間使用者可能又改了東西，所以寫回前再和現在的內容合併一次

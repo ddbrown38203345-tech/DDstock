@@ -136,7 +136,9 @@ test('備份的筆記、模擬單、舊持股及其他清單不會悄悄截短',
   assert.equal(backup({ memo: Object.fromEntries(ids(1001).map(id => [id, {}])) }).ok, false);
   const labels = n => Array.from({ length: n }, (_, i) => ({ id: 'x' + i }));
   assert.throws(() => merge(state({ 'ink.2330': labels(40) }), state({ 'ink.2330': [{ id: 'y' }] })), /40/);
-  assert.throws(() => merge(state({ skip: ids(300) }), state({ skip: ['2330'] })), /300/);
+  // 略過的股利沒有畫面可以整理，超過時留最新的，不能讓整個同步停掉
+  const skips = (y, n) => Array.from({ length: n }, (_, i) => `2330|${y}-${String(1 + i % 12).padStart(2, '0')}-${String(1 + Math.floor(i / 12)).padStart(2, '0')}`), both = merge(state({ skip: skips(2025, 200) }), state({ skip: skips(2026, 200) })).out.data.skip;
+  assert.equal(both.length, 300); assert.ok(skips(2026, 200).every(x => both.includes(x)), '新的一筆都不能少');
 });
 test('同步前遇到讀不完整的紀錄或尚未轉入的舊版持股，兩邊都不改', async () => {
   const good = { tx: [trade(0)] }, bad = { tx: [{ ...trade(1), i: 'a1' }] };

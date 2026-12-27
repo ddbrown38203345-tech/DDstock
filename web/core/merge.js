@@ -19,8 +19,10 @@ function groups(o, a, b) {
 // 畫線：兩邊各自多畫的都留，刪掉的跟著刪；同一條只有一邊改過就用改過的，兩邊都改過用比較新的那份
 function inks(o, a, b) { const M = l => new Map((l || []).map(x => [x.id, x])), O = M(o), A = M(a), B = M(b); return three([...O.keys()], [...A.keys()], [...B.keys()]).map(i => !A.has(i) || B.has(i) && O.has(i) && same(A.get(i), O.get(i)) ? B.get(i) : A.get(i)); }
 const key = x => `${x.id}|${x.op}|${x.p}`;
+// 略過的除權息日：只留最新的 300 筆。太舊的不會再提醒，不值得為它停掉整個同步
+const newest = l => l.length > 300 ? [...l].sort((a, b) => String(a).split('|')[1] < String(b).split('|')[1] ? -1 : 1).slice(-300) : l;
 const HOW = {
-  tx: byItem, notes: byItem, scr: byItem, sim: byItem, wls: groups, skip: (o, a, b) => three(o || [], a, b),
+  tx: byItem, notes: byItem, scr: byItem, sim: byItem, wls: groups, skip: (o, a, b) => newest(three(o || [], a, b)),
   al: (o, a, b) => { const m = new Map([...b, ...a].map(x => [key(x), x])); return three((o || []).map(key), a.map(key), b.map(key)).map(k => m.get(k)); },
   memo: (o, a, b) => { const r = { ...a }; for (const [k, v] of Object.entries(b)) if (!r[k] || (v.u || 0) > (r[k].u || 0)) r[k] = v; return r; },
 };
