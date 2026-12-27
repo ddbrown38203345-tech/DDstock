@@ -1,7 +1,7 @@
 node_modules/
 cache/
 web/data*/
-web/data.lock
+web/data.lock*
 dist/
 site/
 shots/

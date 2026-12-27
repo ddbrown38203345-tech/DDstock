@@ -483,14 +483,14 @@ npm test、npm run lint、npm run know 要通過。開一個 PR，不要合併�
 
 **這一輪的規則**（和前面不一樣的地方，以這裡為準）
 
-1. 1.8.0 還沒合併到 main。**分支從 `claude/eager-keller-n7zub4` 開始，PR 的目標也選 `claude/eager-keller-n7zub4`。** 不要從 main 開始，也不要推到那個分支。1.8.0 合併之後改回 main。
+1. **1.8.0 合併了，分支從 `main` 開始，PR 的目標也選 `main`。**（這一輪進行時是對 `claude/eager-keller-n7zub4`。）
 2. 一項一個分支、一個 PR，分支名稱用 `codex/g編號-`開頭。可以同時開好幾個工作，互相會改到的只有這幾組，請照順序做：G24 → G27 → G28（都會動 `scripts/build-data.mjs`、`lib/compose.mjs`），G32 → G29（都會動 `web/kchart.js`），G4 → G31（都會動 `web/styles.css`）。
 3. 建議的先後：**先 G33、G30、G32、G4、G26**，再 G24、G31、G5，最後 G27、G28、G29。
 4. 每個 PR 寫清楚：跑了什麼、結果、哪些沒驗證。找到錯誤要先寫一個會失敗的測試，再修。
 5. 每做完一項就推上去、開 PR，不要等全部做完。Claude 會逐項重跑，只收驗得過的。
 6. 版本號、`所有歷史紀錄修改.md`、`web/know/ver.json`、`Team/claude/` 不要改，Claude 合併時一起寫。
 7. 為了讓那一項完整，要在沒列的檔案補幾行（離線清單、快照清單、檔案表、原文連結），可以直接改，不用停下來問使用者，在 PR 說明列出來就好。仍然不能動的：第 6 條那幾樣、GitHub 流程的權限、`firebase/firestore.rules`、放寬 `scripts/verify-data.mjs`。
-8. PR 併進來後會自動關掉。之後才找到的問題，從最新的 `claude/eager-keller-n7zub4` 開新分支，一項一個新 PR。
+8. PR 併進來後會自動關掉。之後才找到的問題，從最新的 `main` 開新分支，一項一個新 PR。
 
 **結果（2026/12/27）**：11 項都交了，Claude 逐項重跑後併進 1.8.0，細節在 [Claude 的回覆](Team/claude/README.md)。
 
