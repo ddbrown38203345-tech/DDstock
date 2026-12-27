@@ -6,7 +6,12 @@ import { traded } from './kbars.js';
 export const FEE = 0.001425, TAX = 0.003;
 // 掛單的跳動單位：股票越貴跳越大，ETF 50 元以下 0.01、以上 0.05
 export const tick = (p, etf = false) => etf ? (p < 50 ? 0.01 : 0.05) : p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5;
-export const onTick = (p, etf = false) => { if (!(p > 0)) return p; const t = tick(p, etf); return Math.round(Math.round(p / t) * t * 100) / 100; };
+// 用整數分找相鄰兩檔的中點，剛好一半往上，避免 50.05 ÷ 0.1 低於 500.5。
+export const onTick = (p, etf = false) => {
+  if (!(p > 0)) return p;
+  const step = Math.round(tick(p, etf) * 100), low = Math.floor(p * 100 / step) * step;
+  return (p >= (low + step / 2) / 100 ? low + step : low) / 100;
+};
 export const cost = (buy, sell, shares) => Math.round(buy * shares * FEE) + Math.round(sell * shares * (FEE + TAX));
 
 // 試算與模擬下單都用帳本的每筆費稅。沒選代號時按一般台股算，不能把空字串當成美股。

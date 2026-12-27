@@ -11,43 +11,80 @@ const DAY = 864e5, gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 
 export const taxRate = (id, d = '') => isUS(id) ? 0 : !isETF(id) ? 0.3 : /B$/.test(id) || (/D$/.test(id) && d >= '2027-01-01') ? 0 : 0.1;
 // 小數運算會差一點點（例如 284.9999999），先補回來再捨去
 const whole = v => Math.floor(v + 1e-6);
+// 手續費率用百分比填，所以「股數 × 價格 × 費率」就是美分。貼近半美分時才用輸入的小數精算。
+function usCents(q, p, rate) {
+  const cents = q * p * rate;
+  if (!(cents > 0) || !Number.isFinite(cents) || Math.abs(cents % 1 - 0.5) > 4 * Number.EPSILON * cents) return Math.round(cents);
+  let product = 1n, places = 0;
+  for (const x of [q, p, rate]) {
+    const [v, exp = 0] = String(+x).split('e'), [integer, frac = ''] = v.split('.');
+    product *= BigInt(integer + frac);
+    places += frac.length - exp;
+  }
+  if (places <= 0) return Math.round(cents);
+  const unit = 10n ** BigInt(places);
+  return Number((product + unit / 2n) / unit);
+}
 // 沒有自己填時，用費率估手續費與交易稅
 export function feeOf({ t, id, q, p, d }, s = {}) {
-  const f = { ...FEES, ...s }, amt = q * p; if (!(amt > 0) || !['buy', 'sell'].includes(t)) return { fee: 0, tax: 0 }; if (isUS(id)) return { fee: Math.round(amt * f.us) / 100, tax: 0 };
+  const f = { ...FEES, ...s }, amt = q * p; if (!(amt > 0) || !['buy', 'sell'].includes(t)) return { fee: 0, tax: 0 }; if (isUS(id)) return { fee: usCents(q, p, f.us) / 100, tax: 0 };
   return { fee: Math.max(f.min, whole(amt * f.rate / 100 * f.off)), tax: t === 'sell' ? whole(amt * taxRate(id, d) / 100) : 0 };
 }
 export const newId = (now = Date.now()) => now.toString(36).padStart(9, '0') + Math.random().toString(36).slice(2, 6).padEnd(4, '0');
 // 沒有刪除的紀錄，照日期排；同一天依「分割、配股、買、賣、股利」，再依輸入順序
 export const live = tx => (tx || []).filter(t => !t.x).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : (a.t === 'sell' || b.t === 'sell') && ['buy', 'sell'].includes(a.t) && ['buy', 'sell'].includes(b.t) ? (a.i < b.i ? -1 : 1) : (rank[a.t] - rank[b.t]) || (a.i < b.i ? -1 : 1));
 
+// 帳本、當日損益和績效共用同一份逐筆庫存。超賣保留原紀錄供修正，整筆（含費稅）先不入帳。
+export function postings(tx, until = '9999') {
+  const shares = new Map(), rows = [], bad = [];
+  for (const t of live(tx)) {
+    if (t.d > until) break;
+    const before = shares.get(t.id) || 0, q = +t.q || 0;
+    let after = before;
+    if (t.t === 'buy' || (t.t === 'stk' && before > 0)) after += q;
+    else if (t.t === 'split' && q > 0) after = whole(before * q);
+    else if (t.t === 'sell') {
+      if (q > before + 1e-6) { bad.push({ i: t.i, id: t.id, d: t.d, have: before, q }); continue; }
+      if (!(q > 0 && before > 0)) continue;
+      after = before - q < 1e-6 ? 0 : before - q;
+    }
+    shares.set(t.id, after);
+    rows.push({ t, before, after });
+  }
+  return { rows, bad };
+}
 // 算出目前持股、已結束的買賣與股利。成本用移動平均，買進手續費算進成本
 export function book(tx, until = '9999') {
-  const P = {}, closed = [], divs = [], bad = [];
-  for (const t of live(tx)) {
-    if (t.d > until) break; const h = P[t.id] ??= { id: t.id, shares: 0, amt: 0, first: null, last: null, buys: [], div: 0, real: 0, down: 0 }, q = +t.q || 0, p = +t.p || 0, fee = +t.fee || 0, tax = +t.tax || 0;
-    if (t.t === 'buy') { if (!h.shares) { h.first = t.d; h.buys = []; h.div = 0; h.down = 0; } else if (p < h.amt / h.shares * 0.97) h.down++; h.shares += q; h.amt += q * p + fee; h.last = t.d; h.buys.push([t.d, q, p]); }
+  const P = {}, closed = [], divs = [], { rows, bad } = postings(tx, until);
+  for (const { t, before, after } of rows) {
+    const h = P[t.id] ??= { id: t.id, shares: 0, amt: 0, first: null, last: null, buys: [], div: 0, real: 0, down: 0 }, q = +t.q || 0, p = +t.p || 0, fee = +t.fee || 0, tax = +t.tax || 0;
+    if (t.t === 'buy') { if (!before) { h.first = t.d; h.buys = []; h.div = 0; h.down = 0; } else if (p < h.amt / before * 0.97) h.down++; h.amt += q * p + fee; h.last = t.d; h.buys.push([t.d, q, p]); }
     else if (t.t === 'sell') {
-      if (q > h.shares + 1e-6) bad.push({ i: t.i, id: t.id, d: t.d, have: h.shares, q }); const k = Math.min(q, h.shares); if (!(k > 0)) continue;
+      const k = Math.min(q, before);
       const avg = h.amt / h.shares, base = avg * k, pnl = k * p - fee - tax - base; closed.push({ i: t.i, id: t.id, d: t.d, q: k, p, cost: avg, pnl, pct: base ? pnl / base * 100 : 0, days: gap(h.first, t.d) });
-      h.real += pnl; h.shares -= k; h.amt -= base; if (h.shares < 1e-6) { closed.at(-1).end = true; h.shares = 0; h.amt = 0; h.first = null; h.buys = []; }
+      h.real += pnl; h.amt -= base; if (!after) { closed.at(-1).end = true; h.amt = 0; h.first = null; h.buys = []; }
     } else if (t.t === 'div') { const a = q * p - fee - tax; h.div += a; divs.push({ i: t.i, id: t.id, d: t.d, a }); }
-    else if (t.t === 'stk') h.shares += h.shares > 0 ? q : 0;
-    else if (t.t === 'split' && q > 0) { h.shares = Math.floor(h.shares * q + 1e-6); h.buys = h.buys.map(([d, n, c]) => [d, n * q, c / q]); }
+    else if (t.t === 'split' && q > 0) h.buys = h.buys.map(([d, n, c]) => [d, n * q, c / q]);
+    h.shares = after;
   }
   return { hold: Object.values(P).filter(h => h.shares > 0).map(h => ({ ...h, cost: h.amt / h.shares })), closed, divs, bad };
 }
 // 最近一個交易日賺賠多少（各股自己的幣別）：前一天就有的算「收盤 − 昨收」，當天買的算「收盤 − 買進價」，當天賣的算「賣出價 − 昨收」；資料日之後的買賣還不算
 export function dayGain(tx, price, asOf) {
-  const T = live(tx), out = {};
-  for (const id of new Set(T.map(t => t.id))) {
-    const r = price[id], d = r?.asOf || asOf; if (r?.c == null || r.pv == null) continue; const L = T.filter(t => t.id === id), had = book(L.filter(t => t.d < d || t.d === d && t.t === 'split')).hold[0]?.shares || 0; let v = had * (r.c - r.pv), any = had > 0;
-    for (const t of L) if (t.d === d) { const k = +t.q * (r.c - t.p); if (t.t === 'buy') { v += k; any = true; } else if (t.t === 'sell') v -= k; } if (any) out[id] = v;
+  const out = {};
+  for (const { t, after } of postings(tx).rows) {
+    const id = t.id, r = price[id], d = r?.asOf || asOf;
+    if (!d || t.d > d || r?.c == null || r.pv == null) continue;
+    if (t.d < d || t.t === 'split' || t.t === 'stk') {
+      if (after > 0) out[id] = after * (r.c - r.pv);
+      else delete out[id];
+    } else if (t.t === 'buy' || t.t === 'sell') out[id] = (out[id] || 0) + (t.t === 'buy' ? 1 : -1) * t.q * (r.c - t.p);
   }
   return out;
 }
 // 用現價替每檔估值。price[id] = { c 收盤, chg 今日漲跌 %, pv 昨收 }；fx：美元換台幣；gain：dayGain 的結果
-export function value(hold, price, { fx = 1, fees, gain = {} } = {}) {
-  return hold.map(h => { const r = price[h.id], c = r?.c ?? h.cost, k = isUS(h.id) ? fx : 1, v = h.shares * c, f = feeOf({ t: 'sell', id: h.id, q: h.shares, p: c, d: '9999' }, fees), pnl = v - f.fee - f.tax - h.amt; return { ...h, price: c, known: !!r, k, value: v * k, paid: h.amt * k, pnl: pnl * k, pnlPct: h.amt ? pnl / h.amt * 100 : 0, today: (gain[h.id] || 0) * k, chg: r?.chg ?? null, gain: (pnl + h.div) * k }; });
+export function value(hold, price, { fx = 1, fees, gain = {}, asOf } = {}) {
+  return hold.map(h => { const r = price[h.id], c = r?.c ?? h.cost, k = isUS(h.id) ? fx : 1, v = h.shares * c, f = feeOf({ t: 'sell', id: h.id, q: h.shares, p: c, d: r?.asOf || asOf || '9999' }, fees), pnl = v - f.fee - f.tax - h.amt; return { ...h, price: c, known: !!r, k, value: v * k, paid: h.amt * k, pnl: pnl * k, pnlPct: h.amt ? pnl / h.amt * 100 : 0, today: (gain[h.id] || 0) * k, chg: r?.chg ?? null, gain: (pnl + h.div) * k }; });
 }
 // 買進以來最多曾經賺幾 %、現在剩幾 %（含息）。bars：未還原 K 線；factor：還原係數；sp：分割與減資
 export function peak(h, bars, factor, sp = []) {
@@ -68,17 +105,26 @@ export function offDay(K, d, p, room = 0.03) {
 }
 // 還沒補記的分割與減資（missing 找到的），計算時先當作已經記了：股數、成本和損益才對得上現在的股價。只用來算，不會寫進使用者的紀錄
 export const withCuts = (tx, cuts) => cuts.length ? [...tx, ...cuts.map((x, k) => ({ i: `cut${k}`, t: 'split', id: x.id, d: x.d, q: x.q, p: 0 }))] : tx;
+export const sameCut = (t, id, d) => t.id === id && t.t === 'split' && Math.abs(gap(d, t.d)) <= 40;
 // 漏記的股利、配股與分割：前一天還持有、卻沒有對應紀錄。divs[id] = [[除息日, 每股現金, 每股配股, 殖利率, 換算成現在每股的倍數], …]；K[id] = { bars, sp }
 export function missing(tx, divs, asOf, skip = [], K = {}) {
   // 1 拆 4 用參考價回推會變成 4.0002，靠近整數就用整數
-  const even = q => { const near = v => Math.abs(v / Math.round(v) - 1) < 0.004; return q >= 1.5 && near(q) ? Math.round(q) : q < 0.7 && near(1 / q) ? +(1 / Math.round(1 / q)).toFixed(6) : +q.toFixed(6); };
+  // 判定整數併股後保留完整倒數。3,000 股乘以 0.333333 會少算一股，連帶把賣出 1,000 股誤判為超賣。
+  const even = q => { const near = v => Math.abs(v / Math.round(v) - 1) < 0.004; return q >= 1.5 && near(q) ? Math.round(q) : q < 0.7 && near(1 / q) ? 1 / Math.round(1 / q) : +q.toFixed(6); };
   let T = live(tx); const out = [], no = new Set(skip), ids = new Set(T.filter(t => t.t === 'buy').map(t => t.id)), held = (id, d) => { const b = T.filter(t => t.id === id && t.d < d); return b.length ? book(b).hold[0] : null; };
   // 分割前買的、價格也是分割前的，卻沒有記分割：股數和損益會差好幾倍，排最前面。記過的、使用者說不用的，不再拿來比
   for (const id of ids) {
-    const left = (K[id]?.sp || []).filter(([d]) => d <= asOf && !no.has(`${id}|${d}`) && !T.some(x => x.id === id && x.t === 'split' && Math.abs(gap(d, x.d)) <= 40)), now = { bars: K[id]?.bars, sp: left };
-    for (const [d, m] of left) { const h = held(id, d); if (h?.shares > 0 && h.buys.some(([b, , p]) => asNow(now, b, p) !== 1)) out.push({ t: 'split', id, d, q: even(1 / m), p: 0 }); }
+    const left = (K[id]?.sp || []).filter(([d]) => d <= asOf && !no.has(`${id}|${d}`) && !T.some(x => sameCut(x, id, d))).sort(([a], [b]) => a.localeCompare(b));
+    for (const [i, [d, m]] of left.entries()) {
+      // 兩次分割之間可能先賣掉一部分。前一次已換算的股數和買進價，要接著用在下一次。
+      const h = held(id, d), now = { bars: K[id]?.bars, sp: left.slice(i) };
+      if (!h?.shares || !h.buys.some(([b, , p]) => asNow(now, b, p) !== 1)) continue;
+      const cut = { t: 'split', id, d, q: even(1 / m), p: 0 };
+      out.push(cut);
+      T = withCuts(T, [cut]);
+    }
   }
-  T = live(withCuts(T, out)); // 分割之後的股利，用分割後的股數算
+  T = live(T); // 分割之後的股利，用分割後的股數算
   for (const id of ids) for (const [d, pay, stk, , now = 1] of divs[id] || []) {
     if (d > asOf || no.has(`${id}|${d}`)) continue; const h = held(id, d), have = h?.shares || 0; if (!(have > 0)) continue;
     // 股數已經用分割後的記，分割前的配息也要換算成現在的每股金額
@@ -102,4 +148,24 @@ export function parsePaste(text, find) {
 export function toCSV(tx, name = id => id) {
   const cell = v => { let s = String(v ?? ''); if (/^[=+\-@\t]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   return '\ufeff' + [['日期', '種類', '代號', '名稱', '股數', '價格', '手續費', '交易稅', '備註'], ...live(tx).map(t => [t.d, TYPES[t.t], t.id, name(t.id), t.q, t.p, t.fee || 0, t.tax || 0, t.n])].map(r => r.map(cell).join(',')).join('\r\n');
+}
+
+// 補登或修改時，依實際交易當天的股數核對，且不能讓已記好的另一筆賣出變成超賣。
+// 不相關的舊錯誤仍可逐筆修正。預計一起補記的分割也要按日期排入。
+export function saleConflict(tx, next, cuts = []) {
+  const old = tx.find(t => t.i === next.i);
+  // 補買、配股也可能讓原先超賣的舊交易恢復入帳，反而讓後面的賣出缺股。
+  if (next.t === 'div' && !old && !cuts.length) return null;
+  const rows = tx.filter(t => t.id === next.id || t.id === old?.id);
+  const after = withCuts([...rows.filter(t => t.i !== next.i), next], cuts);
+  return oversoldAfter(rows, after, next.i);
+}
+
+// 表單更正和整批復原都不能新增超賣，或讓先前已超賣的交易更缺股數。
+export function oversoldAfter(before, after, edited) {
+  const previous = new Map(postings(before).bad.map(b => [b.i, b.have]));
+  const invalid = postings(after).bad;
+  return invalid.find(b => edited != null && b.i === edited)
+    || invalid.find(b => !previous.has(b.i) || b.have < previous.get(b.i) - 1e-6)
+    || null;
 }
