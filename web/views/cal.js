@@ -6,8 +6,28 @@ import { subnav, tm } from './parts.js';
 
 const WHY = {
   ex: '除息當天股價會先扣掉股利，看起來下跌不是真的跌。想領股利要在前一天收盤前買進，但不要只為了領股利追高。', conf: '公司說明營運狀況，前後幾天波動常會變大。持股太多的話，先減到睡得著的數量。', meet: '股東臨時會多半有重要議案，改選董監事時股價可能波動。',
-  punish: '被處置的股票隔幾分鐘才成交一次，想賣不一定賣得掉。處置結束前先不要買。', halt: '借券賣出的人要先買回，股價可能短暫上漲。這種上漲跟公司好不好無關，不要追。', settle: '每月第三個星期三，大戶會調整期貨部位，尾盤容易突然拉高或殺低。', due: '每月 10 日前公布上月營收，季報有固定期限。最後幾天常有好壞消息一起出來。', hol: '休市期間國外還在交易，開盤可能一次補漲或補跌。連假前先把水位降到燈號上限以下。',
+  punish: '處置期間可能改為分段撮合，買賣雙方的價格和數量合得來才會成交。公告迄日可能順延，請先確認交易條件。', halt: '借券賣出的人要先買回，股價可能短暫上漲。這種上漲跟公司好不好無關，不要追。', settle: '每月第三個星期三，大戶會調整期貨部位，尾盤容易突然拉高或殺低。', due: '每月 10 日前公布上月營收，季報有固定期限。最後幾天常有好壞消息一起出來。', hol: '休市期間國外還在交易，開盤可能一次補漲或補跌。連假前先把水位降到燈號上限以下。',
 }, LABEL = { ex: '除權息', conf: '法說會', punish: '處置', halt: '停止融券' };
+
+// 總覽、風險和行事曆共用同一份明細，日期各自保留。上櫃表的撮合循環沒有標單位。
+export function tradingDetail(C, id, named = false) {
+  const entry = C?.trading?.[id]; if (!entry) return '';
+  const { mode, periods } = entry, name = named ? [id, C.names[id] !== id && C.names[id]].filter(Boolean).join(' ') : '上櫃';
+  const title = [name, mode?.flags.join('、'), periods.length && periods.length + ' 筆處置公告'].filter(Boolean).join(' · ');
+  const conditions = mode ? `<p><b>${esc(mode.date)} 交易條件</b><br>${esc(mode.flags.join('、'))}。${mode.frequency ? `撮合循環原值 ${esc(mode.frequency)}（原表未標單位）。` : ''}</p>` : '';
+  const list = periods.map(p => `<section><b>${esc(p.date)} 公告</b><p>${esc(p.from)} 至 ${esc(p.to)}${p.min ? `，約每 ${esc(p.min)} 分鐘撮合一次` : ''}。</p>
+    ${p.terms ? `<details class="fold"><summary>查看這次的處置條件</summary><p>${esc(p.terms)}</p></details>` : ''}</section>`).join('');
+  return `<details class="fold"><summary>${esc(title)}</summary><div class="card" style="display:grid;gap:12px">
+    ${conditions}${periods.length ? '<small>下列是公告期間。遇休市或暫停交易可能順延，請向櫃買中心確認實際迄日。</small>' : ''}${list}
+    <small>撮合是把買單和賣單配對，不保證成交。交易前請先向券商核對。</small></div></details>`;
+}
+
+function allTrading(C) {
+  const ids = Object.keys(C.trading || {}).sort();
+  return ids.length ? `<details class="fold"><summary>上櫃交易條件與處置公告（全部 ${ids.length} 檔）</summary>
+    <p class="mute">櫃買中心公布的交易條件和各期公告，包含未開始及可能已結束的紀錄。</p>
+    ${ids.map(id => tradingDetail(C, id, true)).join('')}</details>` : '';
+}
 
 // 一個事件一行：[種類] 股票　說明
 export const line = (e, C, name = true) => `<li><span class="tag ${e[1] === 'punish' ? 'bad' : e[1] === 'halt' ? 'warn' : ''}">${esc(C.kinds[e[1]])}</span> ${name && e[2] ? `<a href="${go(e[2])}"><b>${esc(C.names[e[2]] || e[2])}</b></a> <small>${esc(e[2])}</small>　` : ''}${esc(e[3])}</li>`;
@@ -20,6 +40,7 @@ export default async function (box) {
   box.innerHTML = `${subnav('home', 'cal')}<h1>行事曆</h1><p class="mute" style="margin-top:6px">先知道哪幾天容易波動，就不會被突然的漲跌嚇到。</p>
   <div class="row between" style="margin-top:12px"><span class="seg" id="sc" role="group" aria-label="看哪些事件">${[['mine', '我的股票'], ['mk', '只看大盤'], ['all', '全部公司']].map(([k, t]) => `<button data-s="${k}">${t}</button>`).join('')}</span><button id="ics">加到手機行事曆</button></div>
   <div class="calg"><section class="card" id="mon"></section><section class="card" id="dl" aria-live="polite"></section></div>
+  ${allTrading(C)}
   <h2>接下來</h2><div id="out"></div>
   <details class="fold"><summary>只看某幾種事件</summary><div class="chips" id="kd" role="group" aria-label="事件種類"></div></details>
   <details class="fold"><summary>這些日子為什麼重要</summary><div class="card"><dl class="kv2">${Object.entries(C.kinds).map(([k, t]) => `<dt>${LABEL[k] ? tm(LABEL[k]) : esc(t)}</dt><dd>${WHY[k]}</dd>`).join('')}</dl></div></details>

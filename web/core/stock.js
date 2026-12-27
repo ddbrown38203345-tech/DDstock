@@ -69,7 +69,7 @@ export function cautions({ flags = [], traps = [], fund = {}, exdiv = [], asOf =
   if (RISKY[kind]) o.push(['critical', kind === 'inv' ? '反向型 ETF，和大盤相反' : '槓桿型 ETF，漲跌放大', RISKY[kind][1]]); if (kind === 'fut') o.push(['warning', '期貨型 ETF', '買的是期貨，每個月換約都有成本，長期會比現貨的價格少賺。']);
   if (get('stop')) o.push(['critical', '停止交易', '目前暫停買賣，買不到也賣不掉。']);
   if (get('alter')) o.push(['critical', '變更交易（全額交割）', '買進前要先付清全額現金，通常是財務或資訊揭露出問題的公司。']);
-  const p = get('punish'); if (p) o.push(['critical', '處置股票', `${md(p.from)}～${md(p.to)} 期間${p.min ? `大約每 ${p.min} 分鐘才成交一次` : '改成分盤交易'}，想停損時很可能賣不掉。`]);
+  const p = get('punish'); if (p) o.push(['critical', '處置股票', `${md(p.from)}～${md(p.to)} 期間${p.min ? `大約每 ${p.min} 分鐘撮合一次` : '交易受限'}，想停損時很可能賣不掉。`]);
   if (get('near')) o.push(['serious', '快被列為處置股', '再符合一次異常標準就會被處置，之後會很難進出。']);
   const t = get('notice'); if (t) o.push(['serious', '注意股票', `交易所公告：${t.note || '近期漲跌或成交量異常'}`]);
   const nw = get('fresh'); if (nw) o.push(['serious', '剛掛牌不久', `${md(nw.from)} 才在目前的市場掛牌。之前如果是興櫃，那段 K 線沒有漲跌幅限制、成交也少，所以均線、支撐和大跌機率都比較不準。`]);
