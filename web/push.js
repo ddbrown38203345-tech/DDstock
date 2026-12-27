@@ -1,13 +1,15 @@
 // 手機推播：打開一次就好。之後改提醒、停損或自選，會自動送一份加密的設定，GitHub 下一次執行時取回。
 // 只有上鎖的網站（GitHub Pages）才有：要用網站密碼的金鑰加密，也要有 GitHub 每天在跑。
-// 只有網站主人能開：用的是輸入密碼才有的那把鑰匙，名單上的家人朋友沒有，也解不開主人的設定
-import { store, alarms, lists } from './util.js';
-import { ownKey } from './lock.js';
+// 要輸入過網站密碼的裝置才能開：用的是另一把鑰匙，不放上雲端
+import { store, alarms, lists, PACK } from './util.js';
+import { GUEST, ownKey } from './lock.js';
 import { mine } from './book.js';
 import { topicOf, box, pack, readBox } from './core/push.js';
 
 const BASE = 'https://ntfy.sh', day = t => new Date((t || Date.now()) + 288e5).toISOString().slice(0, 10);
 export const isOn = () => !!ownKey() && !!store.get('push', 0);
+// 訪客和私人快照沒有這個功能，畫面上就不提
+export const can = () => !PACK && !GUEST;
 export const topic = () => topicOf(ownKey());
 
 // 要盯的內容：自己設的提醒、持股的停損和目標；自選和持股另外讓 GitHub 優先補歷史

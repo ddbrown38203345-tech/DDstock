@@ -6,6 +6,7 @@ import { lookHTML } from './prefs.js';
 import { finderOf, seen } from './lookup.js';
 import { SUBS, NEST } from './views/parts.js';
 import { install } from './pwa.js';
+import * as push from './push.js';
 
 const NAME = Object.fromEntries(Object.values(SUBS).flat()), MAX = 30;
 // 現在這一頁的網址和名稱。個股和指數的分頁不分開收藏
@@ -16,7 +17,7 @@ export function here() {
 export const favs = { get: () => store.get('fav', []), has(h) { return this.get().some(x => x.h === h); }, set: l => store.set('fav', l.slice(0, MAX)) || toast('瀏覽器不允許儲存') };
 const who = () => {
   if (GUEST) return ['客', '你現在是訪客', '看到的是示意資料。按這裡登入', './']; const n = account.claude ? '我' : account.who?.name || account.who?.email || '';
-  return account.kind === 'in' ? [[...n][0] || '我', n || '我的帳號', account.ask ? '需要你選擇怎麼合併' : account.err ? '同步沒有成功，點進去看' : account.sync ? (account.busy ? '同步中' : '已同步') : '已登入，紀錄只留在這台', '#acct'] : ['？', account.kind === 'off' ? '帳號與家人名單' : '登入與同步', '換手機也看得到自己的紀錄', '#acct'];
+  return account.kind === 'in' ? [[...n][0] || '我', n || '我的帳號', account.ask ? '需要你選擇怎麼合併' : account.err ? '同步沒有成功，點進去看' : account.sync ? (account.busy ? '同步中' : '已同步') : '已登入，紀錄只留在這台', '#acct'] : ['？', account.kind === 'off' ? '帳號與同步' : '登入與同步', '換手機也看得到自己的紀錄', '#acct'];
 };
 const rows = l => `<nav class="ml">${l.filter(Boolean).map(([h, t, d]) => `<a href="#${h}"><b>${t}</b>${d ? `<small>${d}</small>` : ''}</a>`).join('')}</nav>`;
 export function openMenu(anchor) {
@@ -25,7 +26,7 @@ export function openMenu(anchor) {
   <section><h2>收藏</h2><div id="dwf"></div></section><section id="dws" hidden><h2>最近看過</h2><div class="chips"></div></section>
   <section><h2>畫面</h2><div class="lks">${lookHTML(['size', 'theme', 'mode', 'veil'], false)}</div><p><a href="#set">更多可以調的選項</a></p></section>
   <section><h2>學習</h2><div class="mg">${L.map(([k, n]) => `<a class="btn" href="#${k}">${NEST[k] ? `${NEST[k][0]}<small>${{ learn: '有沒有用', quiz: '不用真錢' }[k]}</small>` : n}</a>`).join('')}</div></section>
-  <section><h2>設定與說明</h2>${rows([['set', '設定與備份', `打開先看哪一頁、速報放什麼${PACK || GUEST ? '' : '、手機通知'}`], ['more', '全部功能', '不知道在哪裡的時候，從這裡找'], ['check', '這些判斷準不準'], ['about/data', '資料多久更新、從哪裡來'], ['ver', '更新紀錄'], ['about', '關於和免責聲明']])}</section><div id="dwi"></div>`;
+  <section><h2>設定與說明</h2>${rows([['set', '設定與備份', `打開先看哪一頁、速報放什麼${push.can() ? '、手機通知' : ''}`], ['more', '全部功能', '不知道在哪裡的時候，從這裡找'], ['check', '這些判斷準不準'], ['about/data', '資料多久更新、從哪裡來'], ['ver', '更新紀錄'], ['about', '關於和免責聲明']])}</section><div id="dwi"></div>`;
   const star = () => {
     const l = favs.get(), me = here(), on = favs.has(me.h);
     $('#dwf', d).innerHTML = `${l.length ? `<ul class="fv">${l.map((x, i) => `<li><a href="#${esc(x.h)}">${esc(x.t)}</a><button type="button" data-x="${i}" aria-label="把${esc(x.t)}移出收藏">移除</button></li>`).join('')}</ul>` : '<p class="mute">常看的頁面或個股放在這裡，一點就到。</p>'}${on ? '' : `<button type="button" class="wide" data-fav>☆ 收藏「${esc(me.t)}」</button>`}`;

@@ -2,7 +2,7 @@
 import { $, $$, esc, store, settings, applySettings, copy, toast, twDay, md, PACK, saveFile } from '../util.js';
 import { makeBackup, readBackup } from '../core/backup.js';
 import { install } from '../pwa.js';
-import { S as account, boss, signOut } from '../cloud.js';
+import { S as account, signOut } from '../cloud.js';
 import { lookHTML } from '../prefs.js';
 import { HOMES, homeOrder, sorter, tabBar, panel, tabs } from './parts.js';
 import { GUEST, LOCKED, forget, how, ownKey } from '../lock.js';
@@ -13,7 +13,7 @@ const clock = t => { const d = new Date(t + 288e5).toISOString(); return `${md(d
 const START = [['home', '速報'], ['watch', '自選股'], ['index', '大盤 K 線'], ['hold', '我的持股'], ['pick', '選股'], ['news', '新聞']];
 export default function (box, _, sub) {
   const s = settings(), set = o => { if (!store.set('set', { ...settings(), ...o })) toast('瀏覽器不允許儲存設定'); applySettings(); }, inn = account.kind === 'in' && account.sync; let dead = false;
-  const TABS = [['view', '畫面'], ['home', '速報'], ...(PACK || GUEST ? [] : [['push', '手機通知']]), ['data', '備份與資料']], start = TABS.some(x => x[0] === sub) ? sub : 'view', P = (k, h) => panel(k, start, h);
+  const TABS = [['view', '畫面'], ['home', '速報'], ...(push.can() ? [['push', '手機通知']] : []), ['data', '備份與資料']], start = TABS.some(x => x[0] === sub) ? sub : 'view', P = (k, h) => panel(k, start, h);
   box.innerHTML = `<h1>設定</h1>${tabBar(TABS, start, '設定的分頁')}
   ${P('view', `<div class="card" style="margin-top:14px">${lookHTML()}</div><div class="card" style="margin-top:10px"><label for="st"><b>打開網站時先看</b><select id="st">${START.map(([k, t]) => `<option value="${k}" ${(s.start || 'home') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div><div id="ins" style="margin-top:14px"></div>`)}
   ${P('home', `<p class="mute" style="margin-top:14px">選速報要放什麼、照什麼順序。按住 ≡ 上下拉就能換位置。紅綠燈、你設的提醒和風控警告固定放在最上面，不能關。</p><ul class="card ed" id="hs" style="margin-top:10px"></ul><p class="row" style="margin-top:12px;gap:8px"><a class="btn" href="#home">看速報</a><button id="hr">恢復原本的樣子</button></p>`)}
@@ -35,8 +35,7 @@ export default function (box, _, sub) {
   async function pushCard() {
     const el = $('#ps', box); if (!LOCKED) { el.innerHTML = '<p>手機推播要在你自己的網站上打開：先在 GitHub 設好網站密碼（SITE_PASSWORD），等第一次發布完成，再用手機打開那個網站的這一頁。</p><small>現在看的是自己電腦上的版本，沒有固定在跑的主機，所以不能推播。</small>'; return; }
     // 推播用的是網站主人的 GitHub，只有輸入過密碼的裝置才有那把鑰匙
-    if (!ownKey()) { el.innerHTML = how() === 'google' ? '<p>手機推播目前只有網站主人能用，因為是他的 GitHub 在盯盤。</p><small>你可以在個股頁設提醒和停損，打開網站時會告訴你有沒有碰到。想要一碰到就通知，請用券商 App 的到價提醒或智慧單。</small><p id="pm" style="margin-top:10px" hidden><button id="pb">我是管理員，輸入網站密碼</button></p>' : '<p>推播設定改用另一把鑰匙保護，要再輸入一次密碼才能打開。</p><p style="margin-top:10px"><button id="pk">重新輸入密碼</button></p><small>你的紀錄不會消失。</small>'; for (const b of $$('#pk,#pb', el)) b.onclick = async () => { await forget(); location.assign('./?pw'); };
-      const mine = $('#pm', el); if (mine) boss().then(ok => { mine.hidden = !ok; }); return; }
+    if (!ownKey()) { el.innerHTML = '<p>手機通知用另一把鑰匙保護，要輸入一次網站密碼才能打開。</p><p style="margin-top:10px"><button id="pk">輸入網站密碼</button></p><small>你的紀錄不會消失。</small>'; $('#pk', el).onclick = async () => { await forget(); location.assign('./?pw'); }; return; }
     const T = await push.topic(), W = push.what(), on = push.isOn(); if (dead) return;
     el.innerHTML = `<p>把今天的燈號、你的提醒和碰到停損的持股送到手機。免費，設定一次就好，之後改提醒或停損會自動跟上。</p>
     <ol class="steps"><li><b>手機安裝 ntfy。</b>在 App Store 或 Google Play 搜尋「ntfy」，按加號，訂閱下面這個主題。<span class="row" style="margin-top:8px;gap:8px"><code>${T}</code><button data-p="cp">複製主題名稱</button></span></li><li><b>按「打開推播」。</b>手機馬上會收到一則測試訊息。</li></ol>

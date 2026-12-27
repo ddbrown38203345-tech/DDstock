@@ -22,7 +22,7 @@ function brokenWatch({ wls, wl }) {
 }
 export const MAX_GROUPS = 12, MAX_STOCKS = 300, MAX_ALARMS = 100;
 // 新增、還原和同步要用同一個上限。舊裝置已經超額時，仍准許逐步移出、調整順序。
-const caps = {
+export const caps = {
   tx: [5000, '買賣與股利紀錄'], pos: [200, '舊版持股'], notes: [1000, '筆記與策略'],
   sim: [2000, '模擬單'], scr: [60, '選股條件'], skip: [300, '略過的股利'],
 };

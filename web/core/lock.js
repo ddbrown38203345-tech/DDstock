@@ -8,14 +8,14 @@ export const toB64 = b => btoa(String.fromCharCode(...b)), fromB64 = s => Uint8A
 const clean = s => String(s ?? '').normalize('NFKC').trim();
 // 密碼哪裡不行；可以用就回傳空字串
 export const weak = s => { const p = clean(s); return [...p].length < 12 ? '太短，至少要 12 個字' : /[^\x20-\x7e]/.test(p) ? '只能用英文、數字和符號，因為密碼欄通常打不出中文' : /^[\d\s-]+$/.test(p) ? '不能只有數字，太容易猜' : new Set(p).size < 6 ? '重複的字太多，太容易猜' : ''; };
-// 金鑰的內容（32 個位元組）。只有網站主人要把「看盤的鑰匙」交給名單上的人時才需要，平常用下面的 keyOf，拿到的金鑰讀不出內容
+// 金鑰的內容（32 個位元組）。只有要把「看盤的鑰匙」放上雲端時才需要，平常用下面的 keyOf，拿到的金鑰讀不出內容
 export async function bitsOf(password, salt, rounds = ROUNDS) {
   const raw = await crypto.subtle.importKey('raw', enc.encode(clean(password)), 'PBKDF2', false, ['deriveBits']);
   return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: rounds }, raw, 256));
 }
 export const toKey = bits => crypto.subtle.importKey('raw', bits, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
 export const keyOf = async (password, salt, rounds) => toKey(await bitsOf(password, salt, rounds));
-// 同一個密碼有兩把鑰匙：一把打開看盤資料，可以分給家人朋友；另一把鎖手機推播的設定（裡面有停損和持股），用不同的鹽算，拿到第一把的人推不出來
+// 同一個密碼有兩把鑰匙：一把打開看盤資料，會放上自己的雲端；另一把鎖手機推播的設定（裡面有停損和持股），用不同的鹽算，拿到第一把的人推不出來
 export const ownSalt = async salt => new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array([...enc.encode('ddstock-own:'), ...salt]))).slice(0, 16);
 // name：檔名也一起核對，檔案被調換或改過都打不開
 export async function seal(key, text, name) {

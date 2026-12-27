@@ -6,6 +6,7 @@ import { mine } from '../book.js';
 import { stockField, bindStock, stockOf } from '../lookup.js';
 import { listTable, nameCell, sortRows, wideBtn, easyNote, subnav, sorter } from './parts.js';
 import { bellForm } from './forms.js';
+import * as push from '../push.js';
 
 const COLS = [['c', '收盤', r => px(r.c), null, 'a'], ['chg', '漲跌', r => delta(r.chg), null, 'b'], ['act', '燈號', r => act(r.act), r => RANK[r.act], 'c'], ['cv', '籌碼', r => chipWord(r.cv), null, 'c'], ['score', '綜合', r => n(r.score), null, 'pro'], ['risk', '風險', r => n(r.risk), null, 'pro'], ['r20', '近 20 日', r => delta(r.r20, 1), null, 'pro'], ['f5', '外資 5 日（億）', r => money(r.f5), null, 'pro m'], ['t5', '投信 5 日（億）', r => money(r.t5), null, 'pro m'], ['pe', '本益比', r => n(r.pe, 1), null, 'pro m']];
 
@@ -18,7 +19,7 @@ export default async function (box, _, sub) {
   <div class="chips slide" id="gs" style="margin-top:14px"></div>
   <form class="row addf" id="add">${stockField('ai', '加入股票')}<button class="main">加入</button></form>
   <div class="row" id="gt" style="margin:12px 0;gap:8px"></div><div id="out"></div>
-  <section id="alh"><h2>提醒</h2><p class="mute">每天收盤資料更新後檢查，打開網頁就會看到。想收到手機通知，到<a href="#set/push">設定</a>打開推播，價位和漲跌幅盤中也會檢查。</p><form class="row addf" id="alf">${stockField('ax', '要提醒哪一檔')}<button>設提醒</button></form><div id="al" style="margin-top:12px"></div></section>${easyNote('綜合分數、風險、本益比、法人買賣這些欄位')}`;
+  <section id="alh"><h2>提醒</h2><p class="mute">每天收盤資料更新後檢查，打開網頁就會看到。${push.can() ? '想收到手機通知，到<a href="#set/push">設定</a>打開推播，價位和漲跌幅盤中也會檢查。' : ''}</p><form class="row addf" id="alf">${stockField('ax', '要提醒哪一檔')}<button>設提醒</button></form><div id="al" style="margin-top:12px"></div></section>${easyNote('綜合分數、風險、本益比、法人買賣這些欄位')}`;
 
   // 一個群組裡可以兩種都有，但一次只看一種；只有其中一種的時候就直接看那一種
   const side = g => { const has = MK.filter(([k]) => g.ids.some(id => isUS(id) === (k === 'us'))).map(x => x[0]); return has.length === 1 ? has[0] : st.mk; }, only = (g, k = side(g)) => g.ids.filter(id => isUS(id) === (k === 'us'));

@@ -47,6 +47,8 @@ function put(store, out, keys, sync, sent) {
   entries.push(['tm', tm], ['sync', sync]);
   writeBatch(store, entries, (sent ? '已上傳到雲端。' : '') + '這台無法儲存，沒有同步完成。請檢查儲存空間後再同步');
 }
+// 一個帳號在雲端最多放多少（位元組），比規則裡的上限（字數）嚴一點，不會傳到一半才被擋
+export const ROOM = 9e5, bytes = text => new TextEncoder().encode(text).length;
 const size = d => { const c = count(d); return c.tx + c.notes + c.scr + c.watch + c.al + c.memo; }, wait = ms => new Promise(ok => setTimeout(ok, ms));
 
 // 已連結的兩台也可能各自離線補記同一次配息。只比較兩邊各自新增、編號不同的股利或分割，不碰正常的分批買賣。
@@ -108,7 +110,7 @@ export async function syncOnce({ store, P, uid, choice, review, auto = false }) 
     else r = merge(local, cloud, linked ? last.base : {});
     if (!cur && P.lazy && !Object.keys(r.out.data).length) return { state: 'ok', down: [] };
     if (r.up || !cur) {
-      const text = encode(r.out); if (text.length >= 9e5 /* 和雲端規則同一個上限 */ || new TextEncoder().encode(text).length > 95e4) throw new Error('資料太多，超過雲端單一帳號的上限，請刪掉一些不需要的筆記');
+      const text = encode(r.out); if (bytes(text) >= ROOM) throw new Error('資料太多，超過雲端單一帳號的上限，請刪掉一些不需要的筆記');
       try { await P.write(text, cur?.rev); } catch (e) { if (!e.conflict) throw e; if (choice) review = stamp; await wait(150 * (i + 1)); continue; }
     }
     // 上傳要時間，這段時間使用者可能又改了東西，所以寫回前再和現在的內容合併一次
