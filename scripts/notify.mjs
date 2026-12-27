@@ -10,7 +10,8 @@
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { hit, say, now, refit, isPrice, touched } from '../web/core/alarm.js';
+import { dayNo, dayStr } from '../web/core/kbars.js';
+import { hit, say as describe, now, refit, isPrice, isLine, linePrice, touched } from '../web/core/alarm.js';
 import { clock, dayOf } from '../web/core/live.js';
 import { quotes } from '../lib/quotes.mjs';
 import { box, pack, readBox, tidy, topicOf, unpack } from '../web/core/push.js';
@@ -22,7 +23,36 @@ const n = (v, d = 0) => (+v).toLocaleString('en-US', { minimumFractionDigits: d,
 // 讀懂使用者貼進來的提醒；格式不對的略過
 export function parseAlerts(text) { try { const o = tidy(JSON.parse(text || '{}')); return { al: o.al, st: o.st, bad: false }; } catch { return { al: [], st: [], bad: true }; } }
 
-const tag = a => `${a.id}|${a.op}|${a.p}`, some = (l, f) => l.slice(0, 12).map(f).join('\n') + (l.length > 12 ? `\n還有 ${l.length - 12} 個，請打開網頁看` : ''), px = v => (+v).toLocaleString('en-US', { maximumFractionDigits: 2 });
+// 盤中只讀快取。對每檔都留壓縮後的交易日和還原係數，不留哪些股票有人設了線。
+// 日期格式和 kbars.js 的 pack 相同，不需要把成交價與成交量再存一份。
+export function lineCalendar(source) {
+  const { k, sp } = source || {};
+  if (!k?.d0 || typeof k.g !== 'string') return null;
+  return { d0: k.d0, g: k.g, a: k.a || [], sp: sp || [] };
+}
+export function lineSeries(cal) {
+  if (!cal?.d0) return cal?.bars ? cal : null;
+  const bars = [], factor = [];
+  let d = dayNo(cal.d0), j = 0, f = 1;
+  for (let i = 0; i <= cal.g.length; i++) {
+    if (i) d += cal.g.charCodeAt(i - 1) - 48;
+    if (cal.a[j]?.[0] === i) f = cal.a[j++][1];
+    bars.push([dayStr(d)]); factor.push(f);
+  }
+  return { bars, factor, sp: cal.sp };
+}
+
+// 判斷時借用既有「到價」的一次性提醒。價位每天會變，去重和顯示仍用原來的線。
+function atClose(a, row) {
+  if (!isLine(a)) return a;
+  if (!Number.isFinite(row?.c) || row.c <= 0) return null;
+  const p = linePrice(a, row);
+  return p == null ? null : { ...a, op: a.op === 'lineDn' ? 'dn' : 'up', p, rule: a, row };
+}
+const say = a => describe(a.rule || a, a.row);
+const tag = a => { const { id, op, p } = a.rule || a; return `${id}|${op}|${p}`; };
+
+const some = (l, f) => l.slice(0, 12).map(f).join('\n') + (l.length > 12 ? `\n還有 ${l.length - 12} 個，請打開網頁看` : ''), px = v => (+v).toLocaleString('en-US', { maximumFractionDigits: 2 });
 // 存進快取的編號：主題名稱只有自己知道，別人看到編號也推不回是哪一檔
 export const marker = topic => s => createHash('sha256').update(`${topic}|${s}`).digest('hex').slice(0, 16);
 
@@ -30,7 +60,7 @@ export const marker = topic => s => createHash('sha256').update(`${topic}|${s}`)
 // todo：web/know/todo.json，不會自動更新的內容。到期的每個月提醒一次
 export function decide({ market: m, rows, al = [], st = [], sent = {}, live = {}, mark = s => s, todo = [] }) {
   // 設定之後才分割或減資的，價位先換算成現在的股數
-  const by = Object.fromEntries(rows.map(r => [r.id, r])), fit = x => ({ ...x, p: refit(x.p, x.at, by[x.id]) }); al = al.map(a => isPrice(a) ? fit(a) : a); st = st.map(fit); const L = m.light, out = [], fresh = sent.day !== m.asOf, key = a => mark(tag(a)), on = al.filter(a => hit(a, by[a.id])), told = live.day === m.asOf ? live.k || [] : [];
+  const by = Object.fromEntries(rows.map(r => [r.id, r])), fit = x => ({ ...x, p: refit(x.p, x.at, by[x.id]) }); al = al.map(a => isPrice(a) ? fit(a) : atClose(a, by[a.id])).filter(Boolean); st = st.map(fit); const L = m.light, out = [], fresh = sent.day !== m.asOf, key = a => mark(tag(a)), on = al.filter(a => hit(a, by[a.id])), told = live.day === m.asOf ? live.k || [] : [];
   if (fresh) { const risks = m.signals.filter(s => s.side === 'risk' && s.on); out.push({ pri: L.since === 1 || L.level === 0 && L.since <= 1 ? 4 : 3, text: `${L.since === 1 ? '燈號改變，現在是' : ''}${L.name}（${n(L.score)} 分）：股票最多放資金的 ${L.max}%\n${md(m.asOf)} 加權 ${n(m.index.close, 2)}（${m.index.chg > 0 ? '+' : ''}${n(m.index.chg, 2)}%）\n${risks.length ? `亮了 ${risks.length} 個下跌徵兆：${risks.slice(0, 5).map(s => s.name).join('、')}` : '沒有下跌徵兆'}` }); }
   // 價位與均線：剛發生才送；漲跌幅和爆量：每天算一次；停損：還沒處理就每天提醒。
   // 「每天」看那一檔自己的報價日：美股隔天早上才收盤，上櫃也可能晚一點公布，不能因為大盤今天送過就不說；報價沒更新的不重複說
@@ -43,14 +73,31 @@ export function decide({ market: m, rows, al = [], st = [], sent = {}, live = {}
 
 // 盤中要送什麼。q：報價；rows：上次更新時存的對照表 { 代號: [名稱, 是不是上櫃, 收盤, 分割紀錄, 下次除權息] }。
 // 停損碰到就說，一天一次；到價只在剛碰到時說，昨天收盤就已經到的不算
-export function watch({ q, rows = {}, al = [], st = [], sent = {}, live = {}, day, mark = s => s }) {
-  const k = live.day === day ? [...live.k || []] : [], was = new Set([...k, ...(sent.on || [])]), name = id => rows[id]?.[0] || id, ex = id => rows[id]?.[4]?.[0] === day ? rows[id][4] : null, fit = x => ['pu', 'pd'].includes(x.op) ? x : { ...x, p: refit(x.p, x.at, { c: rows[x.id]?.[2], sp: rows[x.id]?.[3] }, day) };
+export function watch({ q, rows = {}, lines = {}, al = [], st = [], sent = {}, live = {}, day, mark = s => s }) {
+  const k = live.day === day ? [...live.k || []] : [], was = new Set([...k, ...(sent.on || [])]), name = id => rows[id]?.[0] || id, ex = id => rows[id]?.[4]?.[0] === day ? rows[id][4] : null, fit = x => isLine(x) || ['pu', 'pd'].includes(x.op) ? x : { ...x, p: refit(x.p, x.at, { c: rows[x.id]?.[2], sp: rows[x.id]?.[3] }, day) };
   // 一天最多漲跌一成，和昨天差到三成就是分割或減資：停損還是舊股數的價位，等收盤更新後換算，現在不判斷
   const odd = Object.keys(q).filter(id => rows[id]?.[2] > 0 && Math.abs(Math.log(q[id].c / rows[id][2])) > 0.26);
   // 除權息當天，漲跌幅要用除權息後的參考價算（富果給的已經是參考價）
   const Q = Object.fromEntries(Object.entries(q).filter(([id]) => !odd.includes(id)).map(([id, x]) => { const e = ex(id); return [id, e && x.late && x.pv ? { ...x, pv: (x.pv - (e[1] || 0)) / (1 + (e[2] > 5 ? e[2] / 1000 : e[2] || 0)) } : x]; }));
-  const pick = (l, op) => l.map(x => ({ ...fit(x), op: op || x.op })).map(a => ({ ...a, v: touched(a, Q[a.id], day), t: mark(op ? `${a.id}|st|${a.p}` : tag(a)) })).filter(a => a.v != null && !was.has(a.t) && k.push(a.t));
-  const at = a => `${name(a.id)}：${a.v === Q[a.id].c ? '' : `${['up', 'pu'].includes(a.op) ? '最高' : '最低'} ${px(a.v)}，`}現在 ${px(Q[a.id].c)}`, tail = a => ex(a.id) && ['dn', 'pd'].includes(a.op) ? '（今天除權息，股價本來就會往下調）' : '', T = Math.max(0, ...Object.values(q).map(x => x.at || 0)), late = Object.values(q).some(x => x.late), foot = `\n${T ? `${clock(T).slice(0, 5)} 的報價${late ? '，慢約 20 分鐘' : ''}。` : ''}下單前先看券商的即時價`;
+  // 除息當天，新一根 K 棒還沒發布。富果用正式參考價，延遲報價只算已知的現金股利。
+  // 股票股利欄只有「有或無」，不能把 1 當成配 1 股。缺參考價時等收盤後再判斷。
+  const tracked = new Set(al.filter(isLine).map(a => a.id));
+  for (const [id, x] of Object.entries(Q)) {
+    if (!tracked.has(id)) continue;
+    const line = lineSeries(lines[id]);
+    if (!line) continue;
+    const e = ex(id), prev = rows[id]?.[2];
+    let ratio = 1;
+    if (e && day > line.bars.at(-1)[0]) {
+      if (!(prev > 0)) ratio = 0;
+      else if (!x.late && x.pv > 0) ratio = x.pv / prev;
+      else ratio = !e[2] && e[1] > 0 ? (prev - e[1]) / prev : 0;
+    }
+    Q[id] = { ...x, asOf: day, live: true, line, ratio };
+  }
+
+  const pick = (l, op) => l.map(x => ({ ...fit(x), op: op || x.op })).map(a => ({ ...a, row: Q[a.id], v: touched(a, Q[a.id], day), t: mark(op ? `${a.id}|st|${a.p}` : tag(a)) })).filter(a => a.v != null && !was.has(a.t) && k.push(a.t));
+  const at = a => `${name(a.id)}：${a.v === Q[a.id].c ? '' : `${['up', 'pu', 'lineUp'].includes(a.op) ? '最高' : '最低'} ${px(a.v)}，`}現在 ${px(Q[a.id].c)}`, tail = a => ex(a.id) && ['dn', 'pd'].includes(a.op) ? '（今天除權息，股價本來就會往下調）' : '', T = Math.max(0, ...Object.values(q).map(x => x.at || 0)), late = Object.values(q).some(x => x.late), foot = `\n${T ? `${clock(T).slice(0, 5)} 的報價${late ? '，慢約 20 分鐘' : ''}。` : ''}下單前先看券商的即時價`;
   const cut = pick(st, 'dn'), hits = pick(al), wait = odd.filter(id => !was.has(mark(`${id}|odd|${day}`)) && k.push(mark(`${id}|odd|${day}`))), out = [];
   if (cut.length) out.push({ pri: 5, text: `盤中碰到停損，照計畫賣出\n${some(cut, a => `${at(a)}，你設的停損是 ${px(a.p)}${tail(a)}`)}${foot}` });
   if (hits.length) out.push({ pri: 4, text: `盤中到價\n${some(hits, a => `${at(a)}，達到「${say(a)}」${tail(a)}`)}${foot}` });
@@ -93,12 +140,23 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (!topic && cfg?.on) topic = await topicOf(key); const a = parseAlerts(env.DD_ALERTS), mix = { al: [...(cfg?.al || []), ...a.al], st: [...(cfg?.st || []), ...a.st], sent: read(`${cache}/notify.json`, {}), live: read(`${cache}/live.json`, {}), mark: marker(topic) }; if (a.bad) console.log('::warning::DD_ALERTS 的內容不完整，請重新貼一次');
       // 盤中檢查用的對照表：名稱、市場、收盤、分割、除權息。還沒打開推播也先存，打開的當天就用得到
       const S = !has('--live') && !has('--fail') && read(`${data}/stocks.json`), rows = S ? [...S.rows.map(r => Object.fromEntries(S.cols.map((c, i) => [c, r[i]]))), ...read(`${data}/us.json`, { rows: [] }).rows] : [];
-      if (S) save('px', { day: S.asOf, rows: Object.fromEntries(rows.filter(r => /^\d/.test(r.id)).map(r => [r.id, [r.name, r.mk === '上櫃' ? 1 : 0, r.c, r.sp || null, r.ex || null]])) });
+      if (S) {
+        const lines = {}, wanted = new Set(mix.al.filter(isLine).map(a => a.id));
+        for (const r of rows) {
+          const tw = /^\d/.test(r.id);
+          if (!tw && !wanted.has(r.id)) continue;
+          const cal = lineCalendar(read(`${data}/k/${tw ? '' : 'US_'}${r.id}.json`, {}));
+          if (!cal) continue;
+          if (tw) lines[r.id] = cal;
+          if (wanted.has(r.id)) { r.line = lineSeries(cal); r.asOf ||= S.asOf; }
+        }
+        save('px', { day: S.asOf, lines, rows: Object.fromEntries(rows.filter(r => /^\d/.test(r.id)).map(r => [r.id, [r.name, r.mk === '上櫃' ? 1 : 0, r.c, r.sp || null, r.ex || null]])) });
+      }
       if (!topic) console.log('沒有打開手機推播');
       else if (has('--fail')) { const text = failText(+env.TRY || 1, env.STUCK === 'true'); if (text) await send([{ pri: 4, text }], { topic, base, click: env.RUN_URL || '' }); console.log(text ? '已送出失敗通知' : '還會自己再試，先不通知'); }
       else if (has('--live')) {
-        const day = dayOf(Date.now()), { rows = {} } = read(`${cache}/px.json`, {}), ids = [...new Set([...mix.st, ...mix.al.filter(x => ['up', 'dn', 'pu', 'pd'].includes(x.op))].map(x => x.id))].filter(id => /^\d/.test(id)), q = ids.length ? await quotes(ids, { otc: Object.fromEntries(Object.entries(rows).map(([id, r]) => [id, !!r[1]])), day, key: env.FUGLE_KEY }) : {};
-        const r = watch({ q, rows, ...mix, day }), c = await send(r.out, { topic, base, click }); if (c) { save('live', r.live); tell('changed=true'); } console.log(!ids.length ? '沒有設停損或到價提醒' : Object.keys(q).length ? `盤中檢查完成，送出 ${c} 則` : '今天還沒有報價（還沒開盤或今天休市）');
+        const day = dayOf(Date.now()), { rows = {}, lines = {} } = read(`${cache}/px.json`, {}), ids = [...new Set([...mix.st, ...mix.al.filter(x => isLine(x) || ['up', 'dn', 'pu', 'pd'].includes(x.op))].map(x => x.id))].filter(id => /^\d/.test(id)), q = ids.length ? await quotes(ids, { otc: Object.fromEntries(Object.entries(rows).map(([id, r]) => [id, !!r[1]])), day, key: env.FUGLE_KEY }) : {};
+        const r = watch({ q, rows, lines, ...mix, day }), c = await send(r.out, { topic, base, click }); if (c) { save('live', r.live); tell('changed=true'); } console.log(!ids.length ? '沒有設停損或到價提醒' : Object.keys(q).length ? `盤中檢查完成，送出 ${c} 則` : '今天還沒有報價（還沒開盤或今天休市）');
       }
       else { if (!S) throw new Error('找不到這次算好的資料'); const r = decide({ market: read(`${data}/market.json`), rows, ...mix, todo: read('web/know/todo.json', {}).rows || [] }); console.log(`已送出 ${await send(r.out, { topic, base, click })} 則推播`); save('notify', r.sent); }
     }

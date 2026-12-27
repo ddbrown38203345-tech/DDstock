@@ -63,7 +63,7 @@ const kept = {}; export const know = name => kept[name] ??= fetch(`know/${name}.
 export const load = name => memo['=' + name] ??= (async () => { const [d, id] = name.split('/'); if (id && PK[d]) { const p = (await get(`${d}-${packOf(id, PK[d])}`))[id]; if (!p) throw new Error(`讀不到 ${name}`); return p; } return widen(await get(name)); })().catch(e => { delete memo['=' + name]; throw e; });
 // K 線：解壓縮成 { bars, factor, chip, big }
 export const loadK = async id => { const r = await load('k/' + id), { k, id: _, name, index, us, theme, big, sp, ...chip } = r; r.u ??= unpack(k); return { ...r.u, chip, big: big || null, sp: sp || [], name }; };
-export const all = async () => { const [a, b] = await Promise.all([load('stocks'), load('us').catch(() => ({ rows: [] }))]); const by = Object.fromEntries([...a.rows, ...b.rows].map(r => [r.id, r])); refit(by); return by; };
+export const all = async () => { const [a, b] = await Promise.all([load('stocks'), load('us').catch(() => ({ rows: [] }))]); const by = Object.fromEntries([...a.rows, ...b.rows].map(r => [r.id, r])); refit(by); await loadLines(by, a.asOf); return by; };
 
 // ── 只存在這個瀏覽器的資料 ──
 // 訪客的紀錄用另一個字首。示意資料的分割和股價是編的，混在一起會改掉真的停損價
@@ -76,7 +76,7 @@ export const store = {
   // raw：只寫入，不算使用者的修改（同步寫回時用）
   raw(k, v) { try { const s = JSON.stringify(v); if (LS) LS.setItem(NS + k, s); else mem.set(NS + k, s); return true; } catch { return false; } },
   // set：內容真的有變才寫，並記下修改時間，登入時會自動同步
-  set(k, v) { if (JSON.stringify(v) === JSON.stringify(this.get(k, null))) return true; if (!this.raw(k, v)) return false; if (syncable(k)) { this.raw('tm', { ...this.get('tm', {}), [k]: Date.now() }); for (const f of heard) f(k); } return true; },
+  set(k, v) { const before = this.get(k, null); if (JSON.stringify(v) === JSON.stringify(before)) return true; if (!this.raw(k, v)) return false; if (syncable(k)) { this.raw('tm', { ...this.get('tm', {}), [k]: Date.now() }); for (const f of heard) f(k, before, v); } return true; },
   // 連修改時間都寫入後才通知同步與推播，失敗復原時不送出中間的資料。
   restore(data) {
     const entries = Object.entries(data).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(this.get(k, null)));
@@ -92,7 +92,7 @@ export const store = {
   del(k) { if (LS) try { LS.removeItem(NS + k); } catch { /* 無法存取時略過 */ } else mem.delete(NS + k); },
   keys() { return (LS ? Object.keys(LS) : [...mem.keys()]).filter(k => k.startsWith(NS)).map(k => k.slice(NS.length)); },
   // 使用者改了什麼就通知（雲端同步、手機推播用）
-  on(f) { heard.add(f); },
+  on(f) { heard.add(f); return () => heard.delete(f); },
 };
 export const settings = () => ({ color: 'tw', fm: true, mode: 'pro', theme: 'dark', size: 'm', ...store.get('set', {}), ...(GUEST && { fm: false } /* 真的查詢結果不和示意資料混在一起 */) });
 // 顏色、深淺、字級、簡易或專業都是換 <html> 上的標記，規則在 look.js
@@ -143,20 +143,52 @@ export const lists = {
   },
 };
 // 提醒：{ id, op, p, at }，種類見 core/alarm.js。資料一天更新幾次，所以是打開網頁時用收盤資料檢查
+// 只替有畫線提醒的個股取 K 線。缺資料時不能拿上次的線價配今天的報價。
+const lineQuotes = new Map();
+async function loadLines(by, day) {
+  // 其他頁面也會讀總表，不必為了看 ETF、帳本或選股先下載每一檔的歷史。
+  const page = location.hash.slice(1).split('/')[0];
+  if (page && page !== 'home' && page !== 'watch') return;
+  const ids = new Set(alarms.all().filter(A.isLine).map(a => a.id));
+  await Promise.all([...ids].filter(id => ID.test(id) && by[id]?.id === id).map(async id => {
+    const line = await loadK(fileOf(id)).catch(() => null);
+    lineQuotes.set(id, { line, asOf: by[id].asOf || day });
+  }));
+}
+const withLine = (a, r) => A.isLine(a) && r && !r.line ? { ...r, ...lineQuotes.get(a.id) } : r;
+function sameAlarm(a, b) {
+  if (a.id !== b.id) return false;
+  if (!A.isLine(a)) return a.op === b.op && a.p === b.p;
+  const x = A.readLine(a), y = A.readLine(b);
+  return x && y && x.key === y.key && x.edge === y.edge && x.unit === y.unit;
+}
+const sameVersion = (a, b) => a.id === b?.id && a.op === b.op && a.p === b.p && a.at === b.at && a.s === b.s;
+
 export const ALARMS = MAX_ALARMS;
 export const alarms = {
-  all: () => store.get('al', []), others(a) { return this.all().filter(x => !(x.id === a.id && x.op === a.op && x.p === a.p)); },
+  all: () => store.get('al', []), others(a) { return this.all().filter(x => !sameAlarm(a, x)); },
   // 回傳空字串＝存好了，不然就是存不進去的原因
   add(a) { const s = twDay(), L = this.others(a); if (L.length >= ALARMS) return `提醒最多 ${ALARMS} 個，已經滿了。請先到「自選」刪掉用不到的`; return store.set('al', [...L, s > a.at ? { ...a, s } : a]) ? '' : failed; },
   // 找畫面當時顯示的提醒，不能用它原本的位置去刪另一筆
   del(shown, refresh) {
-    const old = this.all(), i = old.findIndex(x => x.id === shown?.id && x.op === shown.op && x.p === shown.p && x.at === shown.at && x.s === shown.s);
+    const old = this.all(), i = old.findIndex(x => sameVersion(x, shown));
     if (i < 0) return ['提醒已有變動，請重新確認'];
     const next = old.filter((_, k) => k !== i);
     if (!store.set('al', next)) return [failed];
     return ['已刪除提醒', undo('提醒', next, () => this.all(), () => store.set('al', old), refresh)];
   },
-  hit: A.hit, say: A.say, now: A.now, gap: A.gap, OPS: A.OPS };
+  unlinked(id, before, after) {
+    const kept = new Set(after.map(x => x.id)), removed = new Set(before.filter(x => !kept.has(x.id)).map(x => x.id));
+    return this.all().filter(a => a.id === id && removed.has(A.readLine(a)?.key));
+  },
+  removeLines(shown) {
+    const old = this.all(), next = old.filter(a => !shown.some(b => sameVersion(a, b)));
+    if (old.length - next.length !== shown.length) return '提醒已有變動，請到自選重新確認';
+    return store.set('al', next) ? '' : failed;
+  },
+  hit: (a, r) => A.hit(a, withLine(a, r)),
+  say: (a, r) => A.say(a, r || lineQuotes.get(a.id)),
+  now: A.now, gap: (a, r) => A.gap(a, withLine(a, r)), OPS: A.OPS };
 // 分割或減資之前設的停損、目標與提醒價位，換算成現在的股數。by：{ 代號: { name, sp, c } }
 export function refit(by) {
   const hit = new Set(), al = alarms.all().map(a => { const p = A.isPrice(a) ? A.refit(a.p, a.at, by[a.id]) : a.p; if (p === a.p) return a; hit.add(a.id); return { ...a, p, at: by[a.id].sp.at(-1)[0] }; }), memo = store.get('memo', {});
