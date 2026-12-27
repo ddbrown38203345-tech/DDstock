@@ -1,6 +1,7 @@
 // 總經、個股、關於各用一段。歷史資料隨既有快照載入，換年份不連外。
 import { esc, n, pc } from '../util.js';
 import { revenueYoY, moneyGap } from '../core/open.js';
+import { filingLink, filingText } from '../core/health.js';
 import { rowsTable } from './parts.js';
 
 const year = label => String(label).slice(0, 4), ym = d => esc(String(d).slice(0, 7));
@@ -34,11 +35,27 @@ const growth = (r, rows) => {
   return v == null ? '沒有可比的去年同期' : '年增 ' + pc(v, 2);
 };
 
+function filingNotes(sec) {
+  if (!sec) return '';
+  const rows = sec.rows || [], items = rows.map(r => {
+    const href = filingLink(sec, r), date = esc(r.date);
+    const stamp = href ? `<a href="${esc(href)}" target="_blank" rel="noopener" referrerpolicy="no-referrer">${date} SEC 原文</a>` : date;
+    return `<p>${esc(filingText(r))}<br><small>${stamp} · ${esc(r.form)}${r.item ? ' 第 ' + esc(r.item) + ' 項' : ''}</small></p>`;
+  });
+  const note = sec.unavailable ? `這次查不到${sec.asOf ? '，上次查到 ' + esc(sec.asOf) : ''}` :
+    `${sec.demo ? '示意資料' : '查核日 ' + esc(sec.asOf)}${items.length ? '，以下是最近一年申報' : '，最近一年沒有這幾種申報'}`;
+  return `<section class="card"><h3>美股重要申報</h3>
+    <p>${note}。</p>${items.slice(0, 3).join('')}${items.length > 3 ? `<details><summary>另有 ${items.length - 3} 筆</summary>${items.slice(3).join('')}</details>` : ''}
+    <small>只看財報不能採信、上市資格、破產或接管、簽證會計師異動與年報、季報延遲申報。申報後可能已有進展。</small></section>`;
+}
+
 export function statementNotes(s) {
+  if (!s.us) return '';
+  const notes = filingNotes(s.sec);
   const rows = s.statements?.rows;
-  if (!s.us || !rows?.length || !Object.hasOwn(ciks, s.id)) return '';
+  if (!rows?.length || !Object.hasOwn(ciks, s.id)) return notes;
   const recent = ['q', 'y'].map(k => rows.find(r => r.kind === k)).filter(Boolean);
-  return `<section class="card"><h3>美國申報營收</h3>
+  return notes + `<section class="card"><h3>美國申報營收</h3>
     ${recent.map(r => `<p><b>${duration(r)} ${revenue(r)}</b>，${growth(r, rows)}<br><small>${period(r)}</small></p>`).join('')}
     <small>依 SEC 申報列出最近有單列的期間，保留後來重列的值。沒有單列的季度不推算。</small>
     ${section('statements', '歷年營收與申報日', rows)}</section>`;

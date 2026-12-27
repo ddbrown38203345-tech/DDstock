@@ -1,5 +1,46 @@
 // 持股健檢：把「我的風控規則」一條一條拿來檢查，列出盲點與該做的事。純函式。
 import { TRAP } from './trap.js';
+
+// 美國申報的項次是分類，尤其 3.01 也會公告後續進展。不要由項次推斷公司現在一定會下市。
+const topics = {
+  '4.02': '公司說以前的財報不能再採信',
+  '3.01': '上市資格或可能下市的通知，請核對後續處理',
+  '1.03': '破產或被接管的申報',
+  '4.01': '簽證會計師異動，單獨列為資訊',
+};
+export const filingText = r => /^NT 10-K(?:\/A)?$/.test(r.form) ? '年報延遲申報通知' :
+  /^NT 10-Q(?:\/A)?$/.test(r.form) ? '季報延遲申報通知' :
+    Object.hasOwn(topics, r.item) ? topics[r.item] : '請查看申報原文';
+
+export function filingLink(sec, r) {
+  if (sec?.demo || typeof sec?.cik !== 'string' || !/^\d{10}$/.test(sec.cik) || !+sec.cik ||
+    typeof r?.accn !== 'string' || !/^\d{10}-\d{2}-\d{6}$/.test(r.accn)) return '';
+  return `https://www.sec.gov/Archives/edgar/data/${+sec.cik}/${r.accn.replaceAll('-', '')}/${r.accn}-index.html`;
+}
+function usCheck(rows) {
+  const us = rows.filter(r => r.us && r.row?.sec && !r.row.sec.demo);
+  if (!us.length) return null;
+  const info = [], links = [], unknown = [], quiet = [];
+  let attention = false;
+  for (const { id, name, row: { sec } } of us) {
+    if (sec.unavailable) unknown.push(name + (sec.asOf ? '（上次查到 ' + sec.asOf + '）' : ''));
+    else if (!sec.rows?.length) quiet.push(name);
+    for (const f of sec.rows || []) {
+      if (f.item !== '4.01') attention = true;
+      const url = filingLink(sec, f);
+      if (url) links.push({ id, date: f.date, url });
+      info.push(`${name} ${f.date} ${filingText(f)}`);
+    }
+  }
+  // 績效把 ok === false 算成「沒照自己的風控規則」。公司事件只需要核對，不代表持有人違規。
+  const ok = attention || unknown.length ? null : true;
+  const summary = [...info, ...(unknown.length ? [unknown.join('、') + '這次查不到'] : []),
+    ...(quiet.length ? [quiet.join('、') + '最近一年沒有這幾種申報'] : [])];
+  return { k: 'sec', ok, attention, lv: attention ? 'warning' : null, links,
+    name: attention ? '美股有重要申報' : unknown.length ? '美股申報待確認' : '美股重要申報',
+    why: summary.join('。') + '。' + (links.length ? '到個股頁「美股重要申報」點日期看 SEC 原文。' : ''),
+    todo: attention ? '核對申報內容與後續公告。' : '' };
+}
 export const RULES = { risk: 1, one: 20, group: 40, stop: 8, all: 6, back: 50 };
 export const RULE_TEXT = {
   risk: ['一筆買進最多賠總資金的', '%', 0.25, 5, '賠錢是一定會發生的，先決定賠多少，再決定買幾股。'],
@@ -44,6 +85,7 @@ export function alike(series, w) {
 export function health({ rows, capital = 0, rules = {}, light = {}, like = null, crash = null, kin = [] }) {
   const R = { ...RULES, ...rules }, total = rows.reduce((s, r) => s + r.value, 0), base = Math.max(capital, total), list = [], add = (k, name, bad, ok, lv, why, todo, items) => list.push({ k, ...(items?.length ? { items } : {}), name: ok === false ? bad : name, ok, lv: ok === false ? lv : null, why, todo: ok === false ? todo : '' }), ask = capital > 0 ? add : (k, name) => list.push({ k, name, ok: null, lv: null, why: '填了總資金才算得出來。', todo: '' }); // name：通過時的標題，bad：沒通過時的標題
   if (!rows.length) return { list, total, base, expo: 0, groups: [], open: 0 };
+  const sec = usCheck(rows); if (sec) list.push(sec);
   const pct = v => base ? v / base * 100 : 0, by = {}; for (const r of rows) by[r.group || '其他'] = (by[r.group || '其他'] || 0) + r.value; const groups = Object.entries(by).map(([name, v]) => ({ name, value: v, pct: pct(v), of: total ? v / total * 100 : 0 })).sort((a, b) => b.value - a.value), expo = pct(total);
   const unpriced = rows.filter(r => !quoted(r)), hit = rows.filter(r => quoted(r) && r.stop > 0 && r.price <= r.stop), none = rows.filter(r => !(r.stop > 0) && !r.etf), big = rows.filter(r => pct(r.value) > (r.etf ? 60 : R.one) + 0.5), grp = groups.filter(g => g.name !== 'ETF' && g.pct > R.group + 0.5).map(g => ({ ...g, ids: rows.filter(r => (r.group || '其他') === g.name).map(r => r.id) })), flag = rows.filter(r => limits(r.w)), soft = rows.filter(r => !flag.includes(r) && /near|notice|tv/.test(r.w || ''));
   for (const k of kin) { const l = rows.filter(r => k.ids.includes(r.id)), p = pct(l.reduce((s, r) => s + r.value, 0)); if (l.length > 1 && p > R.group + 0.5 && !grp.some(g => l.every(r => g.ids.includes(r.id)))) grp.push({ name: k.name, pct: p, ids: k.ids, by: names(l) }); } // 官方分在不同產業、其實做同一種生意的
