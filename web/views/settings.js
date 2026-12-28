@@ -15,7 +15,7 @@ export default function (box, _, sub) {
   const s = settings(), set = o => { if (!store.set('set', { ...settings(), ...o })) toast('瀏覽器不允許儲存設定'); applySettings(); }, inn = account.kind === 'in' && account.sync; let dead = false;
   const TABS = [['view', '畫面'], ['home', '速報'], ...(push.can() ? [['push', '手機通知']] : []), ['data', '備份與資料']], start = TABS.some(x => x[0] === sub) ? sub : 'view', P = (k, h) => panel(k, start, h);
   box.innerHTML = `<h1>設定</h1>${tabBar(TABS, start, '設定的分頁')}
-  ${P('view', `<div class="card" style="margin-top:14px">${lookHTML()}</div><div class="card" style="margin-top:10px"><label for="st"><b>打開網站時先看</b><select id="st">${START.map(([k, t]) => `<option value="${k}" ${(s.start || 'home') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div><div id="ins" style="margin-top:14px"></div>`)}
+  ${P('view', `<div class="card" style="margin-top:14px">${lookHTML()}<p style="margin-top:12px"><button type="button" id="tpa">每一頁再帶路一次</button></p></div><div class="card" style="margin-top:10px"><label for="st"><b>打開網站時先看</b><select id="st">${START.map(([k, t]) => `<option value="${k}" ${(s.start || 'home') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div><div id="ins" style="margin-top:14px"></div>`)}
   ${P('home', `<p class="mute" style="margin-top:14px">選速報要放什麼、照什麼順序。按住 ≡ 上下拉就能換位置。紅綠燈、你設的提醒和風控警告固定放在最上面，不能關。</p><ul class="card ed" id="hs" style="margin-top:10px"></ul><p class="row" style="margin-top:12px;gap:8px"><a class="btn" href="#home">看速報</a><button id="hr">恢復原本的樣子</button></p>`)}
   ${PACK || GUEST ? '' : P('push', '<div class="card" id="ps" style="margin-top:14px"></div>')}
   ${P('data', `<h2 style="margin-top:14px">備份</h2><div class="card"><p>自選、持股紀錄、筆記、選股條件、提醒、畫線、收藏和設定都存在這個瀏覽器。${inn ? '你已經登入，雲端也有一份；想自己多留一份就下載備份。' : `換手機、換瀏覽器或清除瀏覽資料前，先備份一次${account.kind === 'off' || GUEST ? '' : '，或打開<a href="#acct">雲端同步</a>'}。`}</p><div class="row" style="margin-top:12px"><button id="dl" class="main">下載備份檔</button><button id="cp">複製備份文字</button></div></div>
@@ -25,6 +25,7 @@ export default function (box, _, sub) {
   <h2>清除資料</h2><div class="card"><p>刪除這個瀏覽器裡${inn ? '這個 Gmail ' : ''}的自選、持股紀錄、筆記、選股條件、提醒、畫線、收藏和設定。${inn ? '會一起登出，其他 Gmail 的紀錄不受影響，雲端那份不會刪；要刪雲端的請到<a href="#acct">帳號與同步</a>。' : '刪掉後救不回來，建議先備份。'}</p><p style="margin-top:12px"><button id="cl">清除全部</button></p></div>`)}`;
   tabs(box, start, k => history.replaceState(history.state, '', `#set${k === 'view' ? '' : '/' + k}`));
   $('#st', box).onchange = e => { set({ start: e.target.value }); toast('下次直接打開網站時，會先看這一頁'); };
+  $('#tpa', box).onclick = () => { store.raw('tips', []); toast('好了。打開每一頁時，小精靈會再說明一次'); };
   // 速報的區塊：打勾才顯示，照清單的順序放
   const ul = $('#hs', box), keep = () => set({ seq: [...ul.children].map(x => x.dataset.id), off: $$('input:not(:checked)', ul).map(x => x.closest('li').dataset.id) }), names = Object.fromEntries(HOMES);
   const listHome = () => { ul.innerHTML = homeOrder(settings()).map(([k, on]) => `<li data-id="${k}"><button type="button" data-grip aria-label="調整${names[k]}的位置：按住上下拉，或按上下鍵">≡</button><span><b>${names[k]}</b></span><label class="ck"><input type="checkbox" ${on ? 'checked' : ''} aria-label="顯示${names[k]}">顯示</label></li>`).join(''); };

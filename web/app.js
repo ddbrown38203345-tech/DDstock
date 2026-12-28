@@ -9,6 +9,8 @@ import * as push from './push.js';
 import { SUBS, showTab } from './views/parts.js';
 import { finderOf, hitRow, seen as looked } from './lookup.js';
 import { setLook } from './prefs.js';
+import { TIPS } from './core/guide.js';
+import { pal } from './sprite.js';
 
 applySettings();
 // 從 Google 登入回來：憑證先收起來，立刻從網址列拿掉
@@ -29,11 +31,16 @@ function parse() {
   // 台積電 ADR 有完整的個股頁，指數那一頁不重複；「大盤」就是加權指數那一頁
   const same = { 'i-TSM': 's-us-TSM', index: 'i-TWII' }[h]; if (same) { h = same; history.replaceState(history.state, '', '#' + h); }
   // 個股比較：#vs/2330,2454
-  const w = /^vs\/([\w.,-]{1,60})$/.exec(h); if (w) return { load: V.vs, sub: w[1], tab: 'pick' };
+  const w = /^vs\/([\w.,-]{1,60})$/.exec(h); if (w) return { load: V.vs, sub: w[1], tab: 'pick', key: 'vs' };
   const s = /^s-(us-)?([\w.^=-]+)$/.exec(h), i = INDEX.find(x => h === 'i-' + x.k), t = /^t-([a-z]{2,10})$/.exec(h), r = /^r-([a-z0-9]{2,8})$/.exec(h), g = /^tag-(\d{1,3})$/.exec(h);
-  if (s) return { load: () => import('./views/stock.js'), arg: (s[1] ? 'US_' : '') + s[2], sub, tab }; if (i) return { load: () => import('./views/indexpage.js'), arg: i.k, sub, tab: 'market' };
+  if (s) return { load: () => import('./views/stock.js'), arg: (s[1] ? 'US_' : '') + s[2], sub, tab }; if (i) return { load: () => import('./views/indexpage.js'), arg: i.k, sub, tab: 'market', key: i.k === 'TWII' ? 'i' : '' };
   if (t) return { load: () => import('./views/theme.js'), arg: t[1], tab: 'market' }; if (g) return { load: V.tag, arg: g[1], tab: 'market' }; if (r) return { load: () => import('./views/rule.js'), arg: r[1], tab: 'menu' };
-  const k = Object.hasOwn(V, h) ? h : 'home'; return { load: V[k], sub, tab: SUB[k] || k, lost: k === h ? '' : h };
+  const k = Object.hasOwn(V, h) ? h : 'home'; return { load: V[k], sub, key: k, tab: SUB[k] || k, lost: k === h ? '' : h };
+}
+// 第一次打開某一頁，小精靈在標題下面帶路。按 ✕ 就不再出現，整台共用，換 Gmail 也不會重來。直接連到某個分頁的不帶
+function lead(box, key) {
+  const tip = Object.hasOwn(TIPS, key || '') && TIPS[key], h = tip && !store.get('tips', []).includes(key) && $('h1', box); if (!h) return; let at = h; while (at.parentElement !== box) at = at.parentElement;
+  const e = document.createElement('div'), [who, t, d] = tip; at.after(e); pal(e, who, { pose: '', tag: '帶路', lines: [{ t, d }] }, () => { store.raw('tips', [...new Set([...store.get('tips', []), key])]); e.remove(); });
 }
 async function route() {
   const me = ++seq, r = parse(), view = $('#view'); stale = false; notice(); hush(); if (last != null) seen.set(last, scrollY);
@@ -41,7 +48,7 @@ async function route() {
   const back = history.state?.n != null; if (!back) history.replaceState({ n: ++stamp }, ''); last = history.state.n; stamp = Math.max(stamp, last);
   tab = r.tab; $$('#tabs a').forEach(a => a.dataset.t === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); $('#menu').classList.toggle('on', tab === 'menu');
   clean?.(); clean = null; const box = document.createElement('div'); box.innerHTML = '<p class="loading" role="status">讀取資料中…</p>'; view.replaceChildren(box); scrollTo(0, 0);
-  try { const c = await (await r.load()).default(box, r.arg, r.sub); if (me !== seq) { c?.(); return; } clean = c || null; showTab(box); if (back && seen.get(last)) scrollTo(0, seen.get(last)); if (r.lost) toast(`沒有「${r.lost.slice(0, 20)}」這一頁，先帶你回速報`); }
+  try { const c = await (await r.load()).default(box, r.arg, r.sub); if (me !== seq) { c?.(); return; } clean = c || null; if (!r.sub) lead(box, r.key); showTab(box); if (back && seen.get(last)) scrollTo(0, seen.get(last)); if (r.lost) toast(`沒有「${r.lost.slice(0, 20)}」這一頁，先帶你回速報`); }
   catch (e) { console.error(e); if (me !== seq) return; box.innerHTML = `<div class="card"><h1>這一頁讀不到</h1><p style="margin-top:8px">${navigator.onLine ? '資料檔讀取失敗，可能正在更新，請稍後再試。' : '目前沒有網路，而且這一頁之前沒有開過，所以沒有存檔可以看。'}</p>${/[\u4e00-\u9fff]/.test(e.message) ? `<p class="mute">${esc(e.message)}</p>` : ''}<p class="row" style="margin-top:10px"><button class="main">再試一次</button><a class="btn" href="#home">回速報</a></p></div>`; $('button', box).onclick = route; }
   const h = $('h1', box); document.title = `${h ? h.textContent.replace(/\s+/g, ' ').trim() : '速報'}｜DDstock`;
 }

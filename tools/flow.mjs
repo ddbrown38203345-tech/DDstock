@@ -335,9 +335,20 @@ try {
     await dialog.waitFor({ state: 'detached' });
     await el('#many:focus').waitFor();
   });
+  await step('11 速報的小K 說市場情緒，點牠換一句；小盾說持股的狀況', async () => {
+    await tab('home'); await visible('#pal-k', '市場情緒'); assert.match(await el('#pal-d .tag').textContent(), /^(危險|小心|還差一步|留意|目前沒事)$/); const was = await el('#pal-k .pal-t b').textContent();
+    await click('#pal-k .sp'); assert.notEqual(await el('#pal-k .pal-t b').textContent(), was, '點了沒有換一句'); await click('#pal-k [data-nx]'); assert.equal(await p.evaluate(() => document.activeElement?.matches('[data-nx]')), true, '換一句之後，鍵盤的位置跑掉了');
+  });
+  await step('11 第一次打開的頁面會帶路，收起來就不再出現，設定可以再來一次', async () => {
+    await more('trap'); await visible('.pal', '帶路'); await click('.pal [data-ok]'); await el('.pal').waitFor({ state: 'detached' }); await p.reload(); await visible('#view h1', '避雷名單'); await p.waitForTimeout(300); assert.equal(await el('.pal').count(), 0, '重新整理後又出現了');
+    await more('set'); await click('#tpa'); await more('trap'); await visible('.pal', '帶路');
+  });
+  await step('11 在設定關掉小精靈，每一頁都不出現，也不留空白', async () => {
+    await more('set'); await click('[data-look="pal:off"]'); await tab('home'); await visible('.lamp h1', '燈'); assert.equal(await el('.pal:visible, .pals:visible, .perch:visible').count(), 0, '關掉之後還看得到'); await more('set'); await click('[data-look="pal:"]'); await tab('home'); await visible('#pal-k', '市場情緒');
+  });
 } finally {
   await stop();
 }
 const seconds = (Date.now() - t0) / 1000;
 assert.ok(seconds <= 90, `操作測試用了 ${seconds} 秒，超過 90 秒`);
-console.log(`390 寬度：10 個流程全部通過（${seconds.toFixed(2)} 秒）`);
+console.log(`390 寬度：11 個流程全部通過（${seconds.toFixed(2)} 秒）`);

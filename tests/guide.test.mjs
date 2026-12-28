@@ -1,0 +1,38 @@
+// 小精靈說的話：照數字說，不猜漲跌；危險的先講
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { TIPS, guard, liveGuard, mood, moodNow, stand, tall } from '../web/core/guide.js';
+
+const M = (score, o = {}) => ({ asOf: '2026-12-28', light: { score, level: 1, hist: [60, 1, 2, 3, 4, score].map((s, i) => ['2026-12-2' + i, 1, s]) }, updown: [500, 500], index: { chg: 0.1 }, indices: [], signals: [], ...o });
+test('市場情緒：分界和市場溫度一樣，說得出和五天前差多少', () => {
+  assert.deepEqual([70, 65, 64.9, 50, 49.9, 35, 34.9, 0].map(s => mood(M(s), '').pose), ['hot', 'hot', 'warm', 'warm', 'cool', 'cool', 'cold', 'cold']);
+  const a = mood(M(40.3), '2026-12-28'); assert.equal(a.lines[0].t, '今天的市場情緒：偏冷'); assert.match(a.lines[0].d, /市場溫度 40 分（0 冷、100 熱），比 5 個交易日前低 20 分。漲 500 檔、跌 500 檔。/); assert.equal(mood(M(40), '2026-12-29').lines[0].t, '12/28 的市場情緒：偏冷');
+  assert.equal(mood({ ...M(1), light: {} }, ''), null, '沒有溫度就不說'); assert.doesNotMatch(mood(M(40, { light: { score: 40 }, updown: null, index: null, signals: null }), '').lines[0].d, /NaN|undefined|null|交易日前/, '缺資料的那一段不寫');
+});
+test('市場情緒：指數和多數股票走不同方向、一面倒、VIX 偏高，才多說一句', () => {
+  const second = o => mood(M(55, o), '').lines.map(x => x.t); assert.equal(second({ updown: [300, 700], index: { chg: 0.8 } })[1], '指數漲，跌的股票卻比較多'); assert.equal(second({ updown: [700, 300], index: { chg: -0.8 } })[1], '指數跌，漲的股票卻比較多');
+  assert.equal(second({ updown: [800, 200], index: { chg: 2 } })[1], '四檔裡有三檔以上在漲'); assert.equal(second({ updown: [200, 800], index: { chg: -2 } })[1], '四檔裡有三檔以上在跌'); assert.equal(second({}).length, 2); assert.equal(second({ indices: [{ k: 'VIX', c: 25 }] }).length, 2); assert.equal(second({ indices: [{ k: 'VIX', c: 27.3 }] })[1], '國外也在緊張：VIX 27.3');
+  const s = mood(M(55, { signals: [{ side: 'risk', on: true, name: '甲' }, { side: 'bull', on: true, name: '乙' }, { side: 'risk', on: false, name: '丙' }] }), '').lines.at(-1); assert.deepEqual([s.t, s.d], ['亮著 1 個下跌徵兆、1 個轉強徵兆', '甲、乙。']);
+  assert.deepEqual([tall(null), tall(0), tall(1), tall(9), tall(-9)], [1, 1, 1.06, 1.16, 0.8]); assert.equal(moodNow('今天 10:20 的報價', null), null); assert.match(moodNow('今天 10:20 的報價，慢約 20 分鐘', -0.84).line.t, /現在加權指數 −0\.8%/);
+});
+const bad = (lv, k = 'x', items) => ({ k, ok: false, lv, name: `${lv}的事`, why: '原因', todo: '要做的事', items });
+test('小盾：最嚴重的先講；沒事也不保證不會跌', () => {
+  const o = { count: 2, cap: 1e6, light: { level: 2, name: '黃燈', max: 60, act: '看' } }, a = guard([bad('warning'), bad('serious'), bad('critical', 'hit', [{ id: '2330', name: '台積電' }])], o);
+  assert.deepEqual([a.pose, a.tag, a.tone, a.lines[0].t, a.lines[0].to, a.lines.length], ['stop', '危險', 'critical', 'critical的事', 's-2330/my', 2]); assert.equal(a.lines[0].d, '台積電。要做的事');
+  assert.deepEqual([guard([bad('serious')], o).pose, guard([bad('warning')], o).pose, guard([], { ...o, cap: null }).tag], ['care', 'ok', '還差一步']); const fine = guard([], o); assert.equal(fine.tag, '目前沒事'); assert.match(fine.lines[0].d, /不代表不會跌/); assert.equal(fine.lines[1].t, '黃燈：股票最多放資金的 60%'); assert.match(guard([], { ...o, busy: true }).lines[0].d, /正在檢查/);
+  assert.equal(guard([bad('critical', 'risk', [{ id: 'NVDA', name: '輝達' }])], o).lines[0].to, 's-us-NVDA/risk'); assert.equal(guard([bad('critical', 'risk', [{ id: '1', name: 'a' }, { id: '2', name: 'b' }])], o).lines[0].to, 'hold');
+  assert.deepEqual([0, 1, 2, 3].map(level => guard([], { light: { level, name: '燈', max: 1, act: 'x' } }).pose), ['stop', 'care', 'ok', 'ok']); assert.equal(guard([], {}).lines.length, 1);
+});
+test('個股旁邊的表情：碰到停損、避開、有嚴重警示的都要舉紅牌，缺報價不能說沒事', () => {
+  assert.deepEqual([{ held: { k: 'out' } }, { held: { k: 'cut' } }, { held: { k: 'unknown' } }, { held: { k: 'keep' }, shut: true }, { held: { k: 'keep' } }, { act: 'avoid' }, { act: 'buy', shut: true }, { act: 'hot' }, { act: 'buy' }, { act: 'watch', fail: true }, { act: 'hold' }, {}].map(x => stand(x)[0]), ['stop', 'care', 'care', 'care', 'ok', 'stop', 'stop', 'care', 'ok', 'care', 'care', 'care']);
+});
+test('盤中：低於停損 > 快碰到 > 沒設停損 > 還沒碰到；沒有價格的不算', () => {
+  const r = (name, p, stop) => ({ name, p, stop }); assert.equal(liveGuard([]), null); assert.equal(liveGuard([r('甲', null, 90)]), null, '缺報價不能說沒事');
+  const a = liveGuard([r('甲', 90, 90), r('乙', 100, 99), r('丙', 100, null)]); assert.deepEqual([a.pose, a.lines[0].t, a.lines[1].t], ['stop', '1 檔低於停損價', '1 檔還沒設停損']); assert.equal(liveGuard([r('乙', 100, 98.5)]).lines[0].d, '乙再跌 1.5%就到。先想好要不要賣。'); assert.equal(liveGuard([r('乙', 100, 90), r('丙', 1, 0)]).pose, 'care'); assert.equal(liveGuard([r('乙', 100, 90)]).pose, 'ok');
+});
+test('帶路：每一頁都存在，說的話不保證賺錢、不預測', () => {
+  const app = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8'), all = readFileSync(new URL('../web/core/guide.js', import.meta.url), 'utf8');
+  for (const [k, [who, t, d]] of Object.entries(TIPS)) { assert.ok(k === 'i' || new RegExp(`\\b${k}: \\(\\) => import`).test(app), `沒有 ${k} 這一頁`); assert.ok('kd'.includes(who) && t.length <= 24 && d.length <= 60, `${k} 的話太長`); }
+  assert.doesNotMatch(all.replace(/^\s*\/\/.*$/gm, ''), /一定會漲|穩賺|保證(?!會漲)|必漲|明天會|安全/);
+});

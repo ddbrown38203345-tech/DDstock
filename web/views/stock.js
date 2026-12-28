@@ -22,6 +22,8 @@ import { place } from '../core/company.js';
 import { usWord, usTodo, vixWord } from './us.js';
 import { ticks } from '../board.js';
 import { crowdCard } from './crowd.js';
+import { stand } from '../core/guide.js';
+import { perch } from '../sprite.js';
 import { costLine } from '../core/over.js';
 import { revenueGrowth, marginSnapshot } from '../core/open.js';
 import { companyNotes, directorNotes, revenueAmount, ratioLabel, marginPair } from './company-open.js';
@@ -125,7 +127,8 @@ export default async function (box, id, sub) {
     const broad = BROAD.has(code) ? '<p class="info" style="margin-top:8px">市值型 ETF 分開看：一次大買先看燈號；每個月定期定額的照常扣，不用停。</p>' : '', to = v => `<small>${pc((v / close - 1) * 100)}</small>`;
     if (h) {
       const v = value([h], { [code]: { c: close, chg } }, { fees: mine.fees(), asOf: s.asOf || last[0] })[0], g = stance({ price: close, stop: p.stop, target: p.target, trail: L.trail, act: a.act, w, etf, kind: s.kind, peak: peak(h, K.bars, K.factor, K.sp), pnlPct: v.pnlPct, limit: mine.rules().stop });
-      vd.innerHTML = `<section class="verdict"><div class="row between"><span class="tag ${g.k}">${g.name}</span><b class="num ${cls(v.pnl)}">${pc(v.pnlPct)}</b></div><h2>${esc(g.why)}</h2><p class="mute">你有 ${amt(n(h.shares))} 股，平均成本 ${amt(px(h.cost))}，報酬率已扣掉手續費和稅。</p><p class="mute">給還沒買的人：${ACT[a.act]}，${esc(a.title)}。</p>${broad}</section>`;
+      vd.innerHTML = `<section class="verdict"><div class="perch"></div><div class="row between"><span class="tag ${g.k}">${g.name}</span><b class="num ${cls(v.pnl)}">${pc(v.pnlPct)}</b></div><h2>${esc(g.why)}</h2><p class="mute">你有 ${amt(n(h.shares))} 股，平均成本 ${amt(px(h.cost))}，報酬率已扣掉手續費和稅。</p><p class="mute">給還沒買的人：${ACT[a.act]}，${esc(a.title)}。</p>${broad}</section>`;
+      perch($('.perch', vd), 'd', stand({ held: g, shut: hard.length > 0 }));
       const low = v => close <= v ? '<small class="serious">已跌破</small>' : to(v);
       pv.innerHTML = `<section class="card"><h3>要記住的價位</h3>${rowsTable([['停損', p.stop ? `${dp(p.stop)} ${low(p.stop)}` : '<span class="serious">還沒設</span>'], ['移動停利', `${dp(L.trail)} ${low(L.trail)}`], ...(p.target ? [['目標', `${dp(p.target)} ${close >= p.target ? '<small class="good">已經到了</small>' : to(p.target)}`]] : []), ['平均成本', amt(px(h.cost))]])}<p class="row" style="margin-top:12px;gap:8px"><button type="button" class="${p.stop ? '' : 'main'}" data-m="plan">${p.stop ? '改計畫' : '設停損價'}</button><button type="button" data-m="sell">${['out', 'cut'].includes(g.k) ? '賣了，記下來' : '記賣出'}</button></p></section>`; return;
     }
@@ -133,7 +136,8 @@ export default async function (box, id, sub) {
     const fail = full && q && !q.pass && a.act === 'watch', bad = fail || ['avoid', 'hot'].includes(a.act), rows = rowsTable([['停損', `${dp(L.stop)} ${to(L.stop)}`], ...(L.buyLow == null ? [] : [['買進區', `${dp(L.buyLow)} – ${dp(L.buyHigh)}`]]), ['目標', `${dp(L.target)} ${to(L.target)}`]]) + `<p class="mute" style="margin-top:10px">先用收盤價 ${dp(close)} 試算，可改買進價。</p>${L.buyLow != null && L.stop >= L.buyLow ? `<p class="serious">買進區下緣不高於停損價，兩者無法一起試算。請重新確認買進價和停損價。</p>` : ''}` + how('買進區是月線附近；停損是現價減 2.5 倍日常震幅，限制在 4% 到 12%；目標是停損距離的兩倍。都已經對到能掛單的價位。');
     // 沒有持股時，先說明為何要等回檔。其他燈號保留原本的警示和原因。
     const title = a.act !== 'hold' ? a.title : Number.isFinite(a.d20) && a.d20 >= 0.1 ? `${ACT.hold}，股價比月線高 ${n(a.d20, 1)}%` : '先等回檔再評估';
-    vd.innerHTML = `<section class="verdict"><div class="row">${act(a.act)}<small>給還沒買的人看</small></div><h2>${esc(title)}</h2><p class="row" style="gap:8px;margin:8px 0"><button type="button" id="calc"${a.act === 'buy' ? ' class="main"' : ''}>試算股數</button>${bad ? '<small class="serious">先不要買，只看額度</small>' : '<small>用收盤價，可改價</small>'}</p><p>${esc(a.why)}</p>${broad}</section>`;
+    vd.innerHTML = `<section class="verdict"><div class="perch"></div><div class="row">${act(a.act)}<small>給還沒買的人看</small></div><h2>${esc(title)}</h2><p class="row" style="gap:8px;margin:8px 0"><button type="button" id="calc"${a.act === 'buy' ? ' class="main"' : ''}>試算股數</button>${bad ? '<small class="serious">先不要買，只看額度</small>' : '<small>用收盤價，可改價</small>'}</p><p>${esc(a.why)}</p>${broad}</section>`;
+    perch($('.perch', vd), 'd', stand({ act: a.act, shut: hard.length > 0, fail }));
     pv.innerHTML = bad ? `<details class="fold"${innerWidth > 760 ? ' open' : ''}><summary>${fail ? '通過兩大條件之後再看的價位' : a.act === 'hot' ? '拉回之後再看的價位' : '轉強之後再看的價位'}</summary><section class="card">${rows}</section></details>` : `<section class="card"><h3>要買的話，先看這幾個價位</h3>${rows}</section>`;
   }
 
