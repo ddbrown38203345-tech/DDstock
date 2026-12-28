@@ -20,11 +20,13 @@ export function shiftOf(ms) {
   const m = minOf(ms), w = new Date(ms + 288e5).getUTCDay(); if (w === 0) return null;
   return Object.keys(SHIFTS).find(k => (w < 6 || k === 'dawn') && m >= SHIFTS[k].from - 60 && m + EVERY <= SHIFTS[k].until) || null;
 }
-const OTC = 'https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes', TSE = 'https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL', roc = d => `${+d.slice(0, 4) - 1911}${d.slice(5, 7)}${d.slice(8, 10)}`;
+const OTC = 'https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes', TSE = ['STOCK_DAY_ALL', 'BWIBBU_ALL'].map(f => 'https://openapi.twse.com.tw/v1/exchangeReport/' + f), ASK = 6, roc = d => `${+d.slice(0, 4) - 1911}${d.slice(5, 7)}${d.slice(8, 10)}`;
 // 現在有哪些：open 今天有沒有開盤（清晨還沒開盤，不看這個），其他照那一段要等的。查不到就當作還沒有
 export async function look(day, { shift = 'close', get = getJSON, inst = totalInst, margin = totalMargin } = {}) {
   const has = p => p.then(Boolean, () => false), last = await dayOfAll([['TWII', '^TWII'], ['2330', '2330.TW']], { get }).then(q => Object.values(q).map(x => x.day.d).sort().at(-1) || null, () => null), file = (url, d) => has(get(url, { tries: 2, timeout: 150000 }).then(l => Array.isArray(l) && l.some(r => String(r.Date) >= roc(d))));
-  if (shift === 'dawn') return { open: null, tse: !!last && await file(TSE, last) }; const o = { open: last && last === day };
+  // 證交所有好幾台伺服器，不是同時換檔（2026/12/29 05:20 換檔，05:27 問六次還有三次是舊的）。收盤和本益比各連問六次都是新的才算，不然更新時會拿到舊檔
+  const all = async () => { for (const u of TSE) for (let i = 0; i < ASK; i++) if (!await file(u, last)) return false; return true; };
+  if (shift === 'dawn') return { open: null, tse: !!last && await all() }; const o = { open: last && last === day };
   if (shift === 'night') return { ...o, margin: o.open !== false && await has(margin(day).then(r => r?.[day])) };
   o.otc = await file(OTC, day); o.inst = o.otc && await has(inst(day).then(r => r?.[day])); return o; // 上櫃還沒到，就先不用 FinMind 的次數
 }
