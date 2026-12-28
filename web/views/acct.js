@@ -38,7 +38,7 @@ service cloud.firestore {
     }
     // 盤中快照：GitHub 在開盤日放上來，內容和看盤資料一樣上了鎖。只能讀，網頁改不了
     match /site/{id} {
-      allow get: if id in ['live', 'tick'] && member();
+      allow get: if id in ['live', 'tick', 'us'] && member();
     }
     // 富果行情金鑰：在網頁貼一次，每個進得來的 Gmail 都能用。內容用看盤資料的鑰匙上了鎖
     match /site/fg {

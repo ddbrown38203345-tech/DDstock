@@ -20,7 +20,7 @@ import { tradingDetail } from './cal.js';
 import { profile, basic, brief } from './co.js';
 import { place } from '../core/company.js';
 import { usWord, usTodo, vixWord } from './us.js';
-import { ticks } from '../board.js';
+import { ticks, usNow } from '../board.js';
 import { crowdCard } from './crowd.js';
 import { stand } from '../core/guide.js';
 import { perch } from '../sprite.js';
@@ -293,10 +293,10 @@ export default async function (box, id, sub) {
   const open = { k: () => { note(chipOK ? lag(s.instDate) : ''); openK(); needChip(); }, chip: () => { drawChip(); all().then(a => { row = a[code]; if (row && !gone) drawChip(); }, () => {}); needChip(); openShort(); }, fund: openFund, co: () => openCo().catch(e => { if (!gone) $('#ab', box).innerHTML = `<p class="card">這次讀不到公司介紹：${esc(e.message)}。重新整理再試一次。</p>`; }), news: () => { off = stockNews($('#nw', box), { code, co: s.news, hl: s.hl || [] }); }, my: drawMy }; let off = null;
   drawTop(); const told = drawCo().catch(() => { /* 讀不到就留著原本的一句話 */ }); if (etf) drawEtf(); mini($('#mk', box), adjust(K.bars, K.factor), { h: 190, count: 80, label: `${s.name}近四個月的 K 線，點一下看大張`, lines: L ? [{ p: mine.memo(code).stop || L.stop, text: `${mine.memo(code).stop ? '停損' : '建議停損'} ${dp(mine.memo(code).stop || L.stop)}` }] : [] });
   // 當天從開盤到收盤的走勢；官方資料還沒到之前，登入的人看得到今天的（慢約 20 分鐘）
-  const today = (day, when) => { if (!day || gone) return; const c = day.p.findLast(v => v != null); $('#dc', box).hidden = false; $('#dd', box).textContent = when ? when >= '13:30' ? '今天走勢' : `今天走勢（到 ${when}）` : `${md(day.d)} 當天走勢`; $('#dn', box).innerHTML = delta((c / day.pv - 1) * 100); dayline($('#dl', box), day, { h: 150, label: `${s.name}當天走勢` }); };
-  today(K.day); if (!usd) ticks(m.asOf).then(T => {
+  const today = (day, when) => { if (!day || gone) return; const c = day.p.findLast(v => v != null); $('#dc', box).hidden = false; $('#dd', box).textContent = when ? !usd && when >= '13:30' ? '今天走勢' : `今天走勢（到${usd ? '台灣時間' : ''} ${when}）` : `${md(day.d)} 當天走勢`; $('#dn', box).innerHTML = delta((c / day.pv - 1) * 100); dayline($('#dl', box), day, { h: 150, label: `${s.name}當天走勢` }); };
+  today(K.day); (usd ? usNow(s.asOf || last[0]) : ticks(m.asOf)).then(T => {
     const d = T?.of(code), c = d?.p.findLast(v => v != null); if (!c || gone) return; today(d, T.when); const g = (c / d.pv - 1) * 100;
-    $('#pn', box).innerHTML = `<span class="price num ${cls(g)}">${dp(c)}</span><br>${delta(g)} <small>${T.when >= '13:30' ? '今天收盤' : `今天 ${T.when}</small><br><small>報價慢約 20 分鐘`}</small><br><small>${md(s.asOf)} 收盤 ${dp(close)}</small>`;
+    $('#pn', box).innerHTML = `<span class="price num ${cls(g)}">${dp(c)}</span><br>${delta(g)} <small>${usd ? `台灣時間 ${T.when}</small><br><small>美股還在交易` : T.when >= '13:30' ? '今天收盤' : `今天 ${T.when}</small><br><small>報價慢約 20 分鐘`}</small><br><small>${md(s.asOf || last[0])} 收盤 ${dp(close)}</small>`;
   });
   const show = tabs(box, start, (k, first) => { tab = k; if (first) open[k]?.(); history.replaceState(history.state, '', go(code) + (k === 'top' ? '' : '/' + k)); });
   box.addEventListener('click', e => {

@@ -35,11 +35,13 @@ const METHODS = [
 ];
 // 每種資料什麼時候自動更新（和 .github/workflows 的排程一致）
 const WHEN = [
-  ['盤中的價格和當天走勢（登入後）', '開盤日 09:22 到 14:00，每 10 分鐘，報價慢約 20 分鐘'],
-  ['收盤價、三大法人、燈號、選股、策略訊號', '週一到週五收盤後，官方資料一到齊就更新，最晚 17:43 再更新一次'],
-  ['融資融券', '週一到週五 21:23'],
-  ['美股與國際指數', '週二到週六 06:47'],
-  ['財經新聞、公司公告', '上面每次都會抓，週一到週五 12:37 再多抓一次'],
+  ['台股盤中的價格和當天走勢（登入後）', '開盤日 09:22 到 14:00，每 10 分鐘，報價慢約 20 分鐘。接上自己的富果金鑰就是即時'],
+  ['台股收盤價、三大法人、燈號、選股、策略訊號', '開盤日 15:07 起盯著，官方資料一到齊就更新，多半在 16:00 到 17:00。17:43 固定再更新一次'],
+  ['融資融券', '開盤日 20:30 起盯著，一公布就更新。上市個股先補自選、持股和成交大的，其他隔天清晨補齊。21:23 固定再更新一次'],
+  ['證交所官方的收盤、本益比、注意與處置股', '隔天清晨 05:25 起盯著，一換檔就更新。06:47 固定再更新一次，都在開盤前'],
+  ['美股盤中的價格（登入後）', '美股開盤日 21:35 到隔天 00:45，每 10 分鐘'],
+  ['美股收盤與國際指數', '隔天清晨，和證交所的官方收盤一起'],
+  ['財經新聞、公司公告', '上面每次更新都會抓，週一到週五 09:37、12:37，週末 13:17、20:17 再多抓一次'],
   ['碰到停損、到價的手機通知', '開盤日盤中每 5 分鐘檢查一次，要先打開推播'],
   ['營收、財報、除權息、行事曆', '公司公布後的下一次更新'],
   ['大戶持股', '集保每週公布一次，公布後的下一次更新'],
@@ -74,7 +76,7 @@ export default async function (box, _, sub) {
   ${P('me', `<section class="card creed" style="margin-top:14px"><img src="icon.svg" alt="" width="64" height="64"><div><h2>不一定賺很多，但風險控制一定做好</h2><p>先想會賠多少，再想能賺多少。這裡只幫你看盤、選股和記錄，不連證券帳戶，也不能下單。</p></div></section>
   <h2>這句話怎麼做到</h2><div class="card"><ol class="steps" style="margin:0"><li><b>先看燈號，決定最多放多少錢。</b>${m ? m.levels.map(x => `${esc(x.name)} ${x.max}%`).join('、') : '燈號越差，上限越低'}。</li><li><b>先定停損，再算能買幾股。</b>預設每一筆最多賠總資金的 1%。</li><li><b>不把錢壓在同一個地方。</b>預設單一個股最多 20%，同一族群最多 40%。</li><li><b>先刷掉不該碰的公司。</b>本益比過高、虧損、沒有營收或還在轉型的，選股時預設排除。</li><li><b>買了以後每天檢查。</b>持股只要違反一條規則，封面和持股頁就會直接說出來。</li><li><b>做不到的就說做不到。</b>每條規則都用歷史檢驗，成績好壞都放在<a href="#check">這些判斷準不準</a>。</li></ol><p class="mute" style="margin-top:10px">這些規則能限制每次賠多少，不能保證不賠。遇到跳空或跌停，實際賣出的價格可能比停損價差很多。</p></div>
   <h2>使用的開放原始碼</h2><div class="card"><p>K 線圖使用 ${link('TradingView Lightweight Charts™', 'https://www.tradingview.com/')}，Copyright (с) 2025 TradingView, Inc.，以 Apache License 2.0 授權。<a href="vendor/lightweight-charts.LICENSE.txt" target="_blank" rel="noopener">授權全文</a></p><p style="margin-top:8px">最初的想法參考 ${link('wakin61043/tw-trading-dashboard', 'https://github.com/wakin61043/tw-trading-dashboard')}，程式碼為重新撰寫。</p></div><p class="mute" style="margin-top:16px">版本 ${VERSION}　<a href="#ver">更新紀錄</a></p>`)}
-  ${P('data', `<h2 style="margin-top:14px">資料多久更新</h2><div class="card"><p>${PACK ? '<b>這是私人快照，不會自己更新</b>，要重新做一份才有新的資料。放到自己的網站後，會照下面的時間自動更新，' : '照下面的時間自動更新（台灣時間），'}更新完成後會先檢查資料。</p><table class="wrap" style="margin-top:8px"><tbody>${WHEN.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</tbody></table><p style="margin-top:10px">GitHub 的排程通常會晚 30 到 50 分鐘才開始，忙的時候更久。上市股票當天的收盤價先用 Yahoo 的，證交所隔天清晨公布後換成官方的。${PACK ? '想看盤中的價格，按個股頁的「盤中即時價（證交所）」。' : '想看每秒跳動的即時價，可以在<a href="#live">盤中看盤</a>接上自己的富果金鑰，或按個股頁的「盤中即時價（證交所）」。'}${m ? `收盤資料日為 ${esc(m.asOf)}。${Number.isFinite(Date.parse(m.generatedAt)) ? `本次更新於台北時間 ${esc(new Date(m.generatedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }))} 開始。` : ''}` : ''}</p></div>
+  ${P('data', `<h2 style="margin-top:14px">資料多久更新</h2><div class="card"><p>${PACK ? '<b>這是私人快照，不會自己更新</b>，要重新做一份才有新的資料。放到自己的網站後，會照下面的時間自動更新，' : '照下面的時間自動更新（台灣時間），'}更新完成後會先檢查資料。</p><table class="wrap" style="margin-top:8px"><tbody>${WHEN.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</tbody></table><p style="margin-top:10px">「固定」的時間是 GitHub 的排程，2026 年 12 月底量了 8 次，都晚 27 到 60 分鐘才開始，忙的時候更久。上市股票當天的收盤價先用 Yahoo 的，證交所隔天清晨公布後換成官方的。${PACK ? '想看盤中的價格，按個股頁的「盤中即時價（證交所）」。' : '想看每秒跳動的即時價，可以在<a href="#live">盤中看盤</a>接上自己的富果金鑰，或按個股頁的「盤中即時價（證交所）」。'}${m ? `收盤資料日為 ${esc(m.asOf)}。${Number.isFinite(Date.parse(m.generatedAt)) ? `本次更新於台北時間 ${esc(new Date(m.generatedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }))} 開始。` : ''}` : ''}</p></div>
   <h2>資料錯了怎麼辦</h2><div class="card"><ul class="brief"><li><b>每次更新都先檢查。</b>${H ? `這次檢查了 ${H.n} 項，沒有不合格的。` : '收盤價、漲跌幅、還原股價、財報加總都會核對。'}有一項不合格就不發布，網站維持前一次的內容。</li><li><b>抓不到就再試。</b>更新失敗會隔 10 分鐘重跑，最多三遍；超過 30 小時沒有成功也會自己補跑。</li><li><b>股價歷史有異常，自己向官方重抓。</b>近一年有不合理的跳動、中間漏了交易日，或除權息對不起來的，排在最前面先修。</li><li><b>程式的錯不會自己改。</b>要有人修好、測試通過才會上線。會自己改程式的網站，風險比錯一天大。</li></ul>${H?.warn.length ? `<details style="margin-top:8px"><summary>這次有 ${H.warn.length} 項要留意</summary><ul class="brief">${H.warn.map(([a, b]) => `<li>${esc(a)}${b ? `：<span class="mute">${esc(b)}</span>` : ''}</li>`).join('')}</ul><small>這些不影響發布。有的是真的有特殊情況（例如現金增資那天的漲跌），有的要等來源補齊；對不起來的數字不會顯示。</small></details>` : ''}</div>
   <h2>哪些不會自動更新</h2><div class="card"><p><b>股價、籌碼、財報、新聞、行事曆和所有判斷，每天自己更新。</b>下面這些是查過才寫的，要有人定期看。晚一點更新，不會影響每天的股價和風控。</p><table class="wrap" style="margin-top:8px"><thead><tr><th>內容</th><th>沒更新會怎樣</th><th>下次該看</th></tr></thead><tbody>${K.rows.map(x => `<tr><td>${esc(x.t)}</td><td>${esc(x.lag)}${x.see.length ? `<br><small>到這裡查：${x.see.map(([k, u]) => out(u, k)).join('、')}</small>` : ''}</td><td>${x.next <= ym ? '<b class="serious">該看了</b>' : `${Y(x.next)} 再看`}<small>（上次 ${Y(x.last)}）</small></td></tr>`).join('')}</tbody></table>${H?.blank ? `<p style="margin-top:10px">目前有 ${H.blank} 家公司還沒有簡介，個股頁先放官方登記的基本資料。</p>` : ''}</div>
   ${GUEST ? '' : `<div class="card" style="margin-top:10px"><h3>${due.length ? `有 ${due.length} 項該更新了` : '之後要更新時'}</h3><p style="margin-top:4px">只複製專案網址、檢查項目、月份、來源與維護步驟，不含個人資料。${due.length ? '這次只列到期項目。' : K.rows.length ? '目前沒有到期，先列前四項供預查。' : '這次沒有資料，請先確認清單。'}</p><p style="margin-top:10px"><button id="ask" class="${due.length ? 'main' : ''}">複製給 AI 的指令</button></p></div>

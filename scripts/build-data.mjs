@@ -78,7 +78,7 @@ async function real() {
   const world = (async () => { for (const { k, sym } of INDEX) if (sym) idx[k] = (await use(`index2/${k}`, 3, () => P.yahoo(sym, 27)))?.bars; raw.extra = {}; for (const [k, sym] of Object.entries(EXTRA)) raw.extra[k] = (await use(`index2/${k}`, 3, () => P.yahoo(sym, 27)))?.bars; })();
   const tw = (async () => {
     raw.taiex = [...await fin('taiex', 3, () => P.taiex('2000-01-01')) || [], ...await use('indexMonth', 2, P.indexMonth) || []]; raw.otc = await fin('otcIndex', 3, () => P.otcIndex('2005-01-01')) || [];
-    raw.totalInst = await fin('totalInst', 3, () => P.totalInst('2004-01-01')); raw.margin = await fin('totalMargin', 3, () => P.totalMargin('2001-01-01')); raw.futOI = await fin('futures', 3, () => P.futures('2018-06-05'));
+    raw.totalInst = await fin('totalInst', 3, () => P.totalInst('2004-01-01')); raw.margin = await fin('totalMargin', 1, /* 融資晚上才公布，傍晚抓過的不能一直沿用 */ () => P.totalMargin('2001-01-01')); raw.futOI = await fin('futures', 3, () => P.futures('2018-06-05'));
     raw.calendar = await fin('tradingDates', 24, P.tradingDates) || []; raw.splits = await fin('splits', 160, P.splits) || [];
   })();
   const all = (async () => {
@@ -87,7 +87,7 @@ async function real() {
     raw.meetings = await use('meetings', 24, P.meetings) || []; raw.halts = await P.halts(use, {
       old: (await readCache('halts'))?.data || [], market: Object.fromEntries(raw.list.map(r => [r.id, r.market])),
     }); raw.holidays = await use('holidays', 72, P.holidays) || []; raw.etf = await report('etf', 72, P.etf) || {}; raw.directors = await report('directors', 72, P.directors) || { rows: {} };
-    raw.marginStock = await use('marginStock', 3, P.marginStock) || {}; raw.instOTC = await use('instOTC', 2, P.instOTC) || { rows: {} };
+    raw.marginStock = await use('marginStock', 1, P.marginStock) || {}; raw.instOTC = await use('instOTC', 2, P.instOTC) || { rows: {} };
   })();
   await Promise.all([world, tw, all]);
 
@@ -159,11 +159,12 @@ async function real() {
   };
 
   // ── 法人與融資融券：每檔一個檔案，逐日累積 ──
+  let mgAt = null; // FinMind 的個股融資出到哪一天
   const chipDaily = async () => {
     const otc = raw.instOTC, prev = cal[cal.indexOf(otc.date) - 1];
     // 上市融資表沒附日期，用既有的台積電餘額比對。上櫃另外採用櫃買中心資料日。
     const tradingDays = new Set(cal);
-    const ref = await fm(() => P.marginHist('2330', addDays(last, -14))), bal = raw.marginStock['2330']?.bal, md = ref?.findLast(r => r[1] === bal)?.[0] || null;
+    const ref = await fm(() => P.marginHist('2330', addDays(last, -14))), bal = raw.marginStock['2330']?.bal, md = ref?.findLast(r => r[1] === bal)?.[0] || null; mgAt = ref?.at(-1)?.[0] || null;
     for (const id of ids) {
       const c = await readCache(`c/${id}`) || {}, r = otc.rows[id], g = reports.marginStock[id], e = c.inst?.at(-1)?.[0]; let w = false;
       // 已有完整歷史的，中間不能有缺口（有缺口就留給 FinMind 補）；其他的有一天算一天
@@ -186,7 +187,7 @@ async function real() {
     // 兩輪靠得太近時，免費次數還沒恢復：先等，才問得到法人資料出到哪一天。--fill 後面沒有寫小時的不等
     const end = Date.now() + Number(FILL?.split('=')[1] || 0) * 36e5, pause = () => meter.pause(end, sleep, log); if (FILL) await pause();
     const [upto, T] = FILL ? [await F.ready()] : (await Promise.all([daily(), price().then(usa), big()]))[0], H = await F.history(top, rest);
-    const queue = [...H.urgent, ...(T || await F.chips(top, upto)), ...H.top, ...await F.chips(rest.filter(id => !/^00/.test(id)), upto), ...H.rest], n0 = queue.length;
+    const queue = [...H.urgent, ...(T || await F.chips(top, upto)), ...await F.margins(top.filter(id => (raw.quotes[id]?.mk || mk[id]) !== '上櫃'), mgAt), ...H.top, ...await F.chips(rest.filter(id => !/^00/.test(id)), upto), ...H.rest], n0 = queue.length;
     do { await F.run(queue); await writeCache('fm-used', meter.book); } while (queue.length && await pause());
     // 給 GitHub 的流程判斷：什麼都沒補到就不用再存一份快取
     if (FILL) { log(queue.length ? `還有 ${queue.length} 件沒補，下次接著補` : '歷史都補齊了'); if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `changed=${queue.length < n0}\n`); return null; }

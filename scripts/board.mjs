@@ -1,6 +1,7 @@
 // 盤中快照（選用）：把全市場現在的漲跌、成交金額和當天走勢，上鎖後放到自己的 Firebase，網頁的區塊圖和 K 線牆就不用等到傍晚更新。
 // 由 watch.yml 在開盤日執行，不使用 AI。價格來自 Yahoo，慢約 20 分鐘；沒有設 FIREBASE_KEY 就略過。執行紀錄是公開的，只印檔數
 // 用法：node scripts/board.mjs         抓、上鎖、放上去
+//       node scripts/board.mjs --us    美股和美國指數，晚上開盤時放
 //       node scripts/board.mjs --try   只抓幾檔，確認來源沒有改格式
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +9,8 @@ import { dayOfAll, symOf } from '../lib/intraday.mjs';
 import { firebase, readKey } from '../lib/firebase.mjs';
 import { packBoard } from '../web/core/day.js';
 import { dayOf } from '../web/core/live.js';
+import { INDEX as WORLD } from '../web/core/indices.js';
+import { US } from '../lib/universe.mjs';
 import { keyOf, seal, toB64, weak } from '../web/core/lock.js';
 import { saltOf } from './lock.mjs';
 
@@ -28,12 +31,24 @@ export async function put(F, key, b, day) {
   for (const k of ['tick', 'live']) await F.patch('site/' + k, { d: toB64(await seal(key, JSON.stringify({ day, at: b.at, rows: b[k], ...(k === 'live' && { ix: b.ix }) }), k)), at: Math.floor(b.at / 1e3) });
 }
 
+// 美股：追蹤的個股和美國的指數放在同一份。標普 500 最近 40 分鐘有成交才算開盤中，不然回傳 null（還沒開盤、休市、已經收盤）
+const SPX = '^GSPC';
+export async function boardUS({ now = Date.now(), get, list = US } = {}) {
+  const ix = WORLD.filter(x => x.group === '美國'), q = await dayOfAll([...ix.map(x => [x.k, x.sym]), ...list.map(u => [u.id, u.id])], { get }), s = q[SPX]; if (!usOpen(s, now)) return null;
+  const day = s.day.d, out = {}, X = {}; let at = 0; for (const [id, x] of Object.entries(q)) { if (x.day.d !== day || !(x.pv > 0)) continue; const i = ix.find(o => o.sym === id); if (i) X[i.k] = [+x.c.toFixed(2), +x.pv.toFixed(2)]; if (id[0] !== '^') { out[id] = x; at = Math.max(at, x.at); } }
+  return { day, at, n: Object.keys(out).length, ix: X, ...packBoard(out) };
+}
+export const usOpen = (spx, now) => !!spx && now - spx.at < 24e5;
+export const putUS = async (F, key, b) => F.patch('site/us', { d: toB64(await seal(key, JSON.stringify({ day: b.day, at: b.at, ix: b.ix, rows: b.live, tick: b.tick }), 'us')), at: Math.floor(b.at / 1e3) });
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const env = process.env, day = env.TRY_DAY || dayOf(Date.now());
   try {
-    if (process.argv.includes('--try')) { const q = await dayOfAll([['2330', '2330.TW'], ['6488', '6488.TWO'], ['0050', '0050.TW']]); console.log(`抓到 ${Object.keys(q).length} 檔的走勢，各 ${Object.values(q).map(x => x.day.p.length).join('、')} 點`); if (!Object.keys(q).length) process.exitCode = 1; }
+    if (process.argv.includes('--try')) { const q = await dayOfAll([['2330', '2330.TW'], ['6488', '6488.TWO'], ['0050', '0050.TW'], ['NVDA', 'NVDA']]); console.log(`抓到 ${Object.keys(q).length} 檔的走勢，各 ${Object.values(q).map(x => x.day.p.length).join('、')} 點`); if (!Object.keys(q).length) process.exitCode = 1; }
     else {
-      const acc = readKey(env.FIREBASE_KEY), pass = env.SITE_PASSWORD || ''; if (!acc || weak(pass)) console.log('沒有設定 FIREBASE_KEY 或網站密碼，略過'); else {
+      const acc = readKey(env.FIREBASE_KEY), pass = env.SITE_PASSWORD || ''; if (!acc || weak(pass)) console.log('沒有設定 FIREBASE_KEY 或網站密碼，略過'); else if (process.argv.includes('--us')) {
+        const b = await boardUS(); if (!b) console.log('美股現在沒有交易，不換快照'); else { await putUS(firebase(acc), await keyOf(pass, saltOf(env.GITHUB_REPOSITORY || 'ddstock')), b); console.log(`美股快照放好了：${b.n} 檔`); }
+      } else {
         let rows = {}; try { rows = JSON.parse(readFileSync(`${env.CACHE_DIR || 'cache'}/px.json`, 'utf8')).rows || {}; } catch { /* 還沒有更新過 */ }
         const b = await board(rows, { day }); if (b.n < 300) console.log(`今天只有 ${b.n} 檔有報價（還沒開盤或休市），不換快照`); else { await put(firebase(acc), await keyOf(pass, saltOf(env.GITHUB_REPOSITORY || 'ddstock')), b, day); console.log(`盤中快照放好了：${b.n} 檔`); }
       }

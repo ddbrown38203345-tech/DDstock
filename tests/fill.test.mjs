@@ -62,6 +62,15 @@ test('法人資料還沒出來那天，只補更早的缺口，把次數留給�
   const upto = await F.ready(); assert.equal(upto, CAL[198]); const T = await F.chips(['2330', '3333', '4444'], upto); assert.deepEqual(T, [['chips', '4444'], ['chips', '3333']]); await F.run(T);
   assert.equal(mem['c/3333'].inst.at(-1)[0], CAL[198]); assert.equal(calls.find(c => c[1] === '3333')[2], plus(CAL[189], 1)); assert.equal(mem['c/4444'].full, true);
 });
+test('那天沒有法人買賣的，問過兩次就不再問；換了一天會再問', async () => {
+  const inst = n => CAL.slice(0, n).map(d => [d, 1, 1, 1]), { F, mem, calls } = setup({ 'c/3333': { full: true, inst: inst(190) }, 'c/4444': { full: true, inst: [] } }, { inst: { 2330: inst(200), 3333: inst(190), 4444: [] } }), upto = await F.ready(); assert.equal(upto, LAST);
+  for (let i = 0; i < 4; i++) await F.run(await F.chips(['3333', '4444'], upto)); assert.equal(calls.filter(c => c[1] === '3333').length, 2); assert.equal(calls.filter(c => c[1] === '4444').length, 2); assert.deepEqual(mem['c/3333'].ask, [LAST, 2]);
+  assert.equal((await F.chips(['3333'], plus(LAST, 1))).length, 1, '下一個交易日');
+});
+test('當天融資：公布了、自己還沒有的才補；只問缺的那幾天', async () => {
+  const row = d => [d, 5, 1], { F, mem, calls } = setup({ 'c/1111': { mg: [row(CAL.at(-2))] }, 'c/2222': { mg: [row(LAST)] }, 'c/3333': {} }, { margin: { 1111: [row(LAST)] } });
+  assert.deepEqual(await F.margins(['1111'], CAL.at(-2)), [], '還沒公布'); assert.deepEqual(await F.margins(['1111'], null), []); const T = await F.margins(['1111', '2222', '3333', '0050'], LAST); assert.deepEqual(T, [['mg', '1111']]); await F.run(T); assert.deepEqual(mem['c/1111'].mg.map(r => r[0]), CAL.slice(-2)); assert.equal(calls.at(-1)[2], plus(CAL.at(-2), 1));
+});
 test('用舊方法換過的：掛牌前就有資料、或還原係數往回變大的，要重抓來源重做一次；做過就不再做', async () => {
   const real = bars(100), on = CAL[100], wrong = real.map((r, i) => r[4] * (i < 50 ? 1.08 : 1)), c = { k: kOf(real, wrong), dv: [], sp: [], off: TODAY, fm: TODAY, xq: TODAY, xr: {} }, ctx = { listed: { 1111: on } }, b = toB(c.k);
   assert.equal(redo('1111', c, b, { 1111: on }), true); assert.equal(redo('1111', c, b, {}), true, '係數往回變大'); assert.equal(redo('1111', { ...c, k: kOf(real) }, { bars: real, adj: real.map(r => r[4]) }, {}), false, '掛牌前沒有資料、係數正常的不用'); assert.equal(redo('1111', { k: c.k }, b, { 1111: on }), false, '還沒換過的照一般流程');

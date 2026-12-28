@@ -11,11 +11,13 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '37 4 * * 1-5'    # 台灣 12:37，盤中只更新新聞和公司公告
+    - cron: '37 1 * * 1-5'    # 台灣 09:37，盤中只更新新聞和公司公告
+    - cron: '37 4 * * 1-5'    # 台灣 12:37，同上
     - cron: '43 9 * * 1-5'    # 台灣 17:43，收盤價與三大法人公布後
     - cron: '23 13 * * 1-5'   # 台灣 21:23，融資融券公布後
-    - cron: '47 22 * * 1-5'   # 台灣隔天 06:47，美股收盤後
-    - cron: '17 5 * * 6,0'    # 週末把平日補好的歷史算進來（補歷史在 fill.yml）
+    - cron: '47 22 * * 0-5'   # 台灣隔天 06:47（週一到週六），美股收盤後；週一把週末的新聞和公告帶進來
+    - cron: '17 5 * * 6,0'    # 週末 13:17，新聞和平日補好的歷史（補歷史在 fill.yml）
+    - cron: '17 12 * * 6,0'   # 週末 20:17，同上
 permissions:
   contents: read
   pages: read
@@ -28,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
-      NEWS: ${{ inputs.news || github.event.schedule == '37 4 * * 1-5' }}   # 這一次是不是只更新新聞
+      NEWS: ${{ inputs.news || github.event.schedule == '37 1 * * 1-5' || github.event.schedule == '37 4 * * 1-5' }}   # 這一次是不是只更新新聞
     outputs:
       publish: ${{ steps.pages.outputs.on }}
       record: ${{ steps.record.outputs.out }}
