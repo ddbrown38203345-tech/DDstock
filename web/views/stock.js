@@ -296,7 +296,7 @@ export default async function (box, id, sub) {
   const today = (day, when) => { if (!day || gone) return; const c = day.p.findLast(v => v != null); $('#dc', box).hidden = false; $('#dd', box).textContent = when ? !usd && when >= '13:30' ? '今天走勢' : `今天走勢（到${usd ? '台灣時間' : ''} ${when}）` : `${md(day.d)} 當天走勢`; $('#dn', box).innerHTML = delta((c / day.pv - 1) * 100); dayline($('#dl', box), day, { h: 150, label: `${s.name}當天走勢` }); };
   today(K.day); (usd ? usNow(s.asOf || last[0]) : ticks(m.asOf)).then(T => {
     const d = T?.of(code), c = d?.p.findLast(v => v != null); if (!c || gone) return; today(d, T.when); const g = (c / d.pv - 1) * 100;
-    $('#pn', box).innerHTML = `<span class="price num ${cls(g)}">${dp(c)}</span><br>${delta(g)} <small>${usd ? `台灣時間 ${T.when}</small><br><small>美股還在交易` : T.when >= '13:30' ? '今天收盤' : `今天 ${T.when}</small><br><small>報價慢約 20 分鐘`}</small><br><small>${md(s.asOf || last[0])} 收盤 ${dp(close)}</small>`;
+    $('#pn', box).innerHTML = `<span class="price num ${cls(g)}">${dp(c)}</span><br>${delta(g)} <small>${usd ? `台灣時間 ${T.when}</small><br><small>美股開盤中的報價` : T.when >= '13:30' ? '今天收盤' : `今天 ${T.when}</small><br><small>報價慢約 20 分鐘`}</small><br><small>${md(s.asOf || last[0])} 收盤 ${dp(close)}</small>`;
   });
   const show = tabs(box, start, (k, first) => { tab = k; if (first) open[k]?.(); history.replaceState(history.state, '', go(code) + (k === 'top' ? '' : '/' + k)); });
   box.addEventListener('click', e => {
