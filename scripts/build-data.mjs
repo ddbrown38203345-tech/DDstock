@@ -21,6 +21,7 @@ import { collect } from '../lib/news.mjs';
 import { unpack, later } from '../web/core/kbars.js';
 import { collectFilings } from '../lib/sec-filings.mjs';
 import { dayOfAll, symOf } from '../lib/intraday.mjs';
+import { early, lagging, mergeEarly, settled } from '../lib/early.mjs';
 import { THEMES, US } from '../lib/universe.mjs';
 import { INDEX } from '../web/core/indices.js';
 import { mergeTraps } from '../web/core/trap.js';
@@ -94,8 +95,16 @@ async function real() {
   raw.us = idx; raw.amount = Object.fromEntries(raw.taiex.filter(r => r[5] > 0).map(r => [r[0], r[5]]));
   log(`加權指數 ${raw.twii[0][0]} ～ ${last}，共 ${raw.twii.length} 日；櫃買指數 ${raw.otc.length} 日`);
 
+  // 證交所的公開資料隔天清晨才換成當天的。大盤已經有今天、上市個股還沒有時，先用 Yahoo 當天的收盤，隔天早上會換回官方的
+  let E = await readCache('early'); const exNow = await readCache('exAll') || {}, exOn = id => [...raw.exdiv[id] || [], ...exNow[id] || []].some(e => e.date === last) || raw.splits.some(s => s[1] === id && s[0] === last);
+  if (!OFFLINE && !settled(E, last) && lagging(raw.quotes, last).length) {
+    log('證交所還沒換成當天的，上市股票先用 Yahoo 的收盤'); const t0 = Date.now(); E = await early({ quotes: raw.quotes, last, prev: cal.at(-2), ex: exOn, stop: () => Date.now() - t0 > 15 * 60e3 }); const n = Object.keys(E.rows).length; log(`  補好 ${n} 檔，${E.bad} 檔沒有`);
+    if (E.bad > n) failures.push({ name: 'early', error: `上市當天收盤只補到 ${n} 檔`, stale: null }); await writeCache('early', E);
+  }
+  if (E?.date === last) Object.assign(raw, mergeEarly(raw, E)); const got = E?.date === last ? E.days : {};
+
   // 當天每 5 分鐘的走勢，給自選的 K 線牆用。全市場約一百次查詢，不到一分鐘。抓不到就沒有這張小圖，不影響其他
-  raw.day = await use('intraday', 2, () => dayOfAll([...Object.entries(raw.quotes).map(([id, q]) => [id, symOf(id, q.mk === '上櫃')]), ...US.map(u => [u.id, u.id])])) || {};
+  raw.day = { ...await use('intraday', 2, () => dayOfAll([...Object.entries(raw.quotes).filter(([id]) => !got[id]).map(([id, q]) => [id, symOf(id, q.mk === '上櫃')]), ...US.map(u => [u.id, u.id])])), ...got };
 
   // 追蹤名單：族群股 ＋ 成交金額前段班 ＋ 通過兩大條件且有流動性者。法人與財報歷史優先補這些
   const mk = Object.fromEntries(raw.list.map(r => [r.id, r.market])), quoted = Object.keys(raw.quotes), inTheme = [...new Set(THEMES.flatMap(t => t.stocks.map(s => s.id)))].filter(id => raw.quotes[id] || !quoted.length);
@@ -119,16 +128,18 @@ async function real() {
     log(`  165 名單：${raw.scam ? `${raw.scam.domains.length} 個網域，資料到 ${raw.scam.asOf}` : '還沒有'}${why ? `，這次沒抓到（${why}）` : ''}`);
   }
   // 每天留一份全市場官方行情，漏跑一兩天時可以補
-  const qd = {}; for (const id of quoted) { const q = raw.quotes[id]; if (q.date) (qd[q.date] ??= {})[id] = [q.o, q.h, q.l, q.c, q.v]; } if (!OFFLINE) for (const [d, rows] of Object.entries(qd)) if (Object.keys(rows).length > 300) await writeCache(`day/${d}`, rows);
+  const qd = {}; for (const id of quoted) { const q = raw.quotes[id]; if (q.date && !q.est) (qd[q.date] ??= {})[id] = [q.o, q.h, q.l, q.c, q.v]; } if (!OFFLINE) for (const [d, rows] of Object.entries(qd)) if (Object.keys(rows).length > 300) await writeCache(`day/${d}`, rows);
   const dayRows = {}; const dayOf = async d => dayRows[d] ??= await readCache(`day/${d}`) || {};
 
   // ── 日 K：第一次抓 10 年，之後每天只接上官方收盤；遇到除權息、分割、漏跑或超過一個月才重抓 ──
   const solid = b => { const keep = ghosts(b.bars, cal); return keep ? { bars: b.bars.filter((_, i) => keep[i]), adj: b.adj.filter((_, i) => keep[i]) } : b; };
+  // 上一次先用 Yahoo 當天收盤的那一根（ey）拿掉，換成官方的。官方那天漏抓的話，會走下面補缺口的路
+  const undo = (b, ey) => { const i = ey ? b.bars.findIndex(r => r[0] >= ey) : -1; return i < 1 ? b : { bars: b.bars.slice(0, i), adj: b.adj.slice(0, i) }; }, ey = q => q?.est ? q.date : undefined;
   const price = async () => {
     log(`日 K：${ids.length} 檔（追蹤名單 ${core.length}）`); const t0 = Date.now(); let k = 0, got = 0, skip = 0, bad = 0, anew = 0;
     for (const id of ids) {
       if (++k % 500 === 0) log(`  日 K ${k}/${ids.length}，重抓 ${got}`);
-      const q = raw.quotes[id], f = `k/${id}`, c = await readCache(f), ev = (exAll[id] || []).filter(e => e.date <= last), done = b => applyEx(withQuote(b, q), ev); let b = c?.k ? solid(toB(c.k)) : null, why = b ? '' : 'new', lost = false;
+      const q = raw.quotes[id], f = `k/${id}`, c = await readCache(f), ev = (exAll[id] || []).filter(e => e.date <= last), done = b => applyEx(withQuote(b, q), ev); let b = c?.k ? solid(undo(toB(c.k), c.ey)) : null, why = b ? '' : 'new', lost = false;
       if (b) {
         // 漏跑的日子先用留存的官方行情補；那天整份都沒有才需要重抓
         for (const d of cal.filter(d => d > b.bars.at(-1)[0] && d < (q?.date || last))) { const day = await dayOf(d), r = day[id]; if (r) b = { bars: [...b.bars, [d, ...r]], adj: [...b.adj, r[3]] }; else if (!Object.keys(day).length) { why = 'gap'; lost = official(id, c); } }
@@ -139,10 +150,10 @@ async function real() {
         if (Date.now() - t0 > YAHOO_MS) skip++;
         else try {
           const y = await P.yahoo(id + ((q?.mk || mk[id]) === '上櫃' ? '.TWO' : '.TW'), 10); if (!y.bars.length) throw new Error('沒有資料');
-          await writeCache(f, { ...c, none: undefined, at: today, ...(lost ? { gap: today } : {}), /* 先用來源補的那幾天，之後再換成官方的 */ dv: y.div, sp: c?.fm ? addSp(c.sp, y.sp.filter(s => s[0] > c.fm)) : y.sp, k: toK(done(c?.fm && b ? carry(tidy(y, cal), b) : keepOld(tidy(y, cal), b))) }); got++; if (again && await F.job.bars(id, { ...done(tidy(y, cal)), sp: y.sp })) anew++; continue;
+          await writeCache(f, { ...c, none: undefined, ey: ey(q), at: today, ...(lost ? { gap: today } : {}), /* 先用來源補的那幾天，之後再換成官方的 */ dv: y.div, sp: c?.fm ? addSp(c.sp, y.sp.filter(s => s[0] > c.fm)) : y.sp, k: toK(done(c?.fm && b ? carry(tidy(y, cal), b) : keepOld(tidy(y, cal), b))) }); got++; if (again && await F.job.bars(id, { ...done(tidy(y, cal)), sp: y.sp })) anew++; continue;
         } catch (e) { bad++; if (!b) { if (raw.core.has(id)) failures.push({ name: f, error: e.message }); await writeCache(f, { none: today }); continue; } }
       }
-      if (b && !OFFLINE) await writeCache(f, { ...c, k: toK(done(b)) });
+      if (b && !OFFLINE) await writeCache(f, { ...c, ey: ey(q), k: toK(done(b)) });
     }
     log(`  日 K 完成：重抓 ${got}、失敗 ${bad}${anew ? `、用新方法重換 ${anew}` : ''}${skip ? `、時間到還有 ${skip} 檔下次再抓` : ''}`);
   };

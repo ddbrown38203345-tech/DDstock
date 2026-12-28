@@ -9,6 +9,8 @@ import { mine as my, holdings } from '../book.js';
 import { lookHTML } from '../prefs.js';
 import { line, own } from './cal.js';
 import { homeNews } from './news.js';
+import { indexHTML, live } from '../board.js';
+import { holdNow } from '../core/day.js';
 
 // 資料來源的代號 → 看得懂的名稱
 const SRC = { open: '公開補充資料（詳見關於）', etf: 'ETF 基本資料', news: '財經新聞', quotes: '收盤行情', company: '公司基本資料', bulletin: '公司公告', meetings: '股東會', halts: '停止融券', holidays: '休市日', directors: '董監持股', valuation: '本益比', revenue: '月營收', eps: '季報', flags: '注意與處置股', exdiv: '除權息', ratios: '毛利率', balance: '負債比', pledge: '董監質押', insider: '內部人轉讓', marginStock: '個股融資', instOTC: '上櫃法人', taiex: '大盤歷史', indexMonth: '大盤當月行情', otcIndex: '櫃買指數', totalInst: '三大法人', totalMargin: '融資餘額', futures: '外資期貨', tradingDates: '交易日曆', tdcc: '大戶持股分級', index2: '國際指數', us: '美股', k: '個股 K 線' };
@@ -40,7 +42,7 @@ export default async function (box) {
   let body = ''; for (let i = 0; i < keys.length; i++) { const [a, b] = [keys[i], keys[i + 1]]; if (HALF[a] && HALF[b]) { body += `<div class="${HALF[a] === HALF[b] ? HALF[a] : 'grid'}">${PART[a]}${PART[b]}</div>`; i++; } else body += PART[a]; }
   box.innerHTML = `${subnav('home', 'home')}${priority(wrong)}<div class="hero${hero || phone ? '' : ' solo'}">${lamp}${hero ? index : ''}</div><div class="card row lvi" id="lvh" style="margin-top:12px" hidden></div>
   ${fresh}<div id="put"></div>${hits}${body}
-  ${late || none ? `<p class="mute" style="margin-top:20px">${late ? `這次沒有更新成功，先沿用前一次的：${esc(late)}。` : ''}${none ? `這次沒有取得，相關欄位會空白：${esc(none)}。` : ''}</p>` : ''}${easyNote('盤面的數字方塊、國際指數，和比較後面的自選股、新聞、日子')}`;
+  ${late || none ? `<p class="mute" style="margin-top:20px">${late ? `這次沒有更新成功，先沿用前一次的：${esc(late)}。` : ''}${none ? `這次沒有取得，相關欄位會空白：${esc(none)}。` : ''}</p>` : ''}${m.early?.date === m.asOf ? `<p class="mute" style="margin-top:20px">上市股票 ${md(m.asOf)} 的收盤價先用 Yahoo 的，證交所隔天清晨公布後會自動換成官方的。</p>` : ''}${easyNote('盤面的數字方塊、國際指數，和比較後面的自選股、新聞、日子')}`;
   // 放到主畫面的教學：第二次以後打開才出現，說不用就不再提
   const unput = phone && !fresh && !store.get('noput', 0) && canInstall() ? install($('#put', box), () => store.raw('noput', 1)) : null;
   $('#ok', box)?.addEventListener('click', () => { store.set('hi', 1); $('#hi', box).remove(); });
@@ -50,6 +52,11 @@ export default async function (box) {
   box.addEventListener('click', e => { if (e.target.closest('#wt tr[data-go]')) trail.set(W.map(r => r.id)); });
   let gone = false, unlive = null; const full = list => { const node = $('#hw', box); if (!gone && node) node.innerHTML = todo(list, true); };
   if (pos.length) import('../checkup.js').then(M => M.checkup(by, { themes: tt.themes, light: L })).then(x => full(x.C.list.filter(c => c.ok === false)), () => full(wrong));
-  const rest = m.nextOpen && T > m.asOf && T < m.nextOpen; if (!PACK && !rest && store.get('fg', '')) import('../live.js').then(async M => { if (gone || !M.hasKey() || M.session(Date.now(), [...restDays(C?.events)]) !== 'open') return; const [A, O] = await Promise.all(['IX_TWII', 'IX_TPEX'].map(k => loadK(k).catch(() => null))); if (gone) return; $('#lvh', box).hidden = false; unlive = M.liveIndex($('#lvh', box), { TWII: A?.bars, TPEX: O?.bars }, '<a class="btn" href="#live">看持股盤中狀況</a>'); }).catch(() => {});
+  const rest = m.nextOpen && T > m.asOf && T < m.nextOpen; if (!PACK && !rest) import('../live.js').then(async M => { if (M.session(Date.now(), [...restDays(C?.events)]) !== 'open' || !await M.ready() || gone) return; const [A, O] = await Promise.all(['IX_TWII', 'IX_TPEX'].map(k => loadK(k).catch(() => null))); if (gone) return; $('#lvh', box).hidden = false; unlive = M.liveIndex($('#lvh', box), { TWII: A?.bars, TPEX: O?.bars }, '<a class="btn" href="#live">看持股盤中狀況</a>'); }).catch(() => {});
+  // 今天的收盤資料還沒到：先放今天盤中的（慢約 20 分鐘）。燈號和風控還是照最近一次收盤算
+  live(m.asOf).then(B => {
+    if (!B || gone) return; const e = $('#lvh', box), d = holdNow(H.hold, B.rows); if (!unlive) { e.hidden = false; e.innerHTML = indexHTML(B, {}, `${d ? `<span><small>持股今天</small> <b class="num amt ${cls(d.day)}">${d.day > 0 ? '+' : ''}${n(d.day)}</b></span>` : ''}<small>${B.word}</small><a class="btn" href="#live">看持股盤中狀況</a>`); }
+    const t = $('#wt', box); if (!t) return; W.slice(0, 6).forEach((r, i) => { const x = B.rows[r.id], c = $('tbody', t)?.rows[i]?.cells; if (!x || !c) return; c[1].innerHTML = px(x[0]); c[2].innerHTML = delta(x[1]); }); t.nextElementSibling.textContent = `價格是${B.word}；燈號用 ${md(m.asOf)} 收盤算。`;
+  });
   return () => { gone = true; unlive?.(); unput?.(); };
 }

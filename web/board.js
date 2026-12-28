@@ -3,16 +3,18 @@
 import { GUEST, LOCKED, open } from './lock.js';
 import { fromB64 } from './core/lock.js';
 import { clockOf, unpackTick } from './core/day.js';
-import { twDay } from './util.js';
+import { cls, delta, n, twDay } from './util.js';
 import * as cloud from './cloud.js';
 
 const kept = {};
-// asOf：官方資料是哪一天的。回傳 { day, at, rows, when 時間 }
+// asOf：官方資料是哪一天的。回傳 { day, at, rows, when 時間, word 要怎麼說明這個價格 }
 async function get(k, asOf) {
   if (GUEST || !LOCKED || !cloud.signed() || !(asOf < twDay())) return null;
   const old = kept[k]; if (old && Date.now() - old.got < 3e5) return old.v;
   const v = await cloud.snap(k).then(async r => r?.d ? open(fromB64(r.d), k) : null).catch(e => { console.warn('盤中快照讀不到：', e.message); return null; });
-  const ok = v && v.day > asOf && v.rows ? { ...v, when: clockOf(v.at) } : null; kept[k] = { got: Date.now(), v: ok }; return ok;
+  const when = v && clockOf(v.at), ok = v && v.day > asOf && v.rows ? { ...v, when, word: when >= '13:30' ? '今天的收盤價' : `今天 ${when} 的報價，慢約 20 分鐘` } : null; kept[k] = { got: Date.now(), v: ok }; return ok;
 }
 export const live = asOf => get('live', asOf);
+// 加權和櫃買現在幾點。close：快照沒有這個指數時用的 [收盤, 前一天收盤]
+export const indexHTML = (B, close = {}, tail = '') => [['TWII', '加權'], ['TPEX', '櫃買']].map(([k, t]) => { const x = B?.ix?.[k] || close[k]; return `<span><small>${t}</small> <b class="num ${x ? cls(x[0] - x[1]) : ''}">${x ? n(x[0], 2) : '—'}</b> ${x ? delta((x[0] / x[1] - 1) * 100) : ''}</span>`; }).join('') + tail;
 export async function ticks(asOf) { const b = await get('tick', asOf); return b && { ...b, of: id => unpackTick(b.rows[id], { d: b.day }) }; }

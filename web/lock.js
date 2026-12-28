@@ -1,5 +1,5 @@
 // 上鎖的網站：鑰匙放在這台裝置，之後直接打開。沒有上鎖的版本（自己電腦、快照）完全不會用到。門口的畫面在 gate.js
-import { bitsOf, fits, fromB64, ownSalt, readLock, toB64, toKey, unseal } from './core/lock.js';
+import { bitsOf, fits, fromB64, ownSalt, readLock, seal, toB64, toKey, unseal } from './core/lock.js';
 export { inLink, linkOf } from './core/lock.js';
 
 const L = readLock(document.querySelector('meta[name="dd-lock"]')?.content); export const LOCKED = !!L;
@@ -15,6 +15,8 @@ const db = (mode, fn) => new Promise((ok, no) => {
 }), read = n => db('readonly', s => s.get(n)).catch(() => null);
 export const ownKey = () => own, how = () => by, rawKey = () => raw;
 export const open = async (bytes, name) => JSON.parse(await unseal(key, bytes, name));
+// 用同一把鑰匙上鎖，之後用 open 打開
+export const shut = (v, name) => seal(key, JSON.stringify(v), name);
 // 在這台裝置鎖上：丟掉鑰匙，下次要重新登入或輸入密碼
 export const forget = () => { known(false); by = raw = ''; return db('readwrite', s => { s.clear(); }).catch(() => {}); };
 // 記一筆「這台進得來」，下次一打開就先下載首頁的資料（look.js）。只是為了快，不是憑證

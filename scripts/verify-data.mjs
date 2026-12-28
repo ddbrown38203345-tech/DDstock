@@ -29,6 +29,8 @@ export function verify(dir, { cache = null, now = Date.now() } = {}) {
   const today = new Date(now + 8 * 3600e3).toISOString().slice(0, 10), hour = new Date(now + 8 * 3600e3).getUTCHours(), cal = (cache && read('tradingDates', cache)?.data) || [];
   if (cal.some(d => d > M.asOf)) { const late = cal.filter(d => d > M.asOf && (d < today || d === today && hour >= 17)).length; must(late <= 1, '大盤資料是最近的交易日', `資料日 ${M.asOf}，落後 ${late} 個交易日`); } else hope((now - Date.parse(M.asOf)) / 864e5 < 6, '大盤資料是最近幾天的', `資料日 ${M.asOf}（沒有交易日曆可以核對）`);
   hope(S.asOf === M.asOf, '個股和大盤是同一天', `${S.asOf} / ${M.asOf}`);
+  // 上市和上櫃分開更新。有一邊還停在前一個交易日，族群漲跌和排行會把兩天混在一起
+  const at = S.cols.indexOf('asOf'), fresh = S.rows.filter(r => (r[at] || S.asOf) === M.asOf).length; must(fresh >= S.rows.length * 0.85, '大多數個股都是最新一天', `${fresh}/${S.rows.length} 檔是 ${M.asOf}`);
 
   // 大盤：和證交所公布的收盤核對
   const twii = read('k/IX_TWII'), b = twii ? unpack(twii.k).bars : []; must(b.length > 1500 && b.at(-1)[0] === M.asOf, '加權指數歷史完整', `${b.length} 天`); must(isNum(M.index?.close) && Math.abs(M.index.chg) <= 10.01, '加權指數漲跌在漲跌幅限制內', `${M.index?.close}（${M.index?.chg?.toFixed(2)}%）`);
@@ -45,7 +47,8 @@ export function verify(dir, { cache = null, now = Date.now() } = {}) {
   const files = path => { try { return new Set(readdirSync(`${dir}/${path}`)); } catch { return new Set(); } };
   const seen = new Set(), mismatches = [], names = files('k'), details = files('s');
   if (!names.size || !details.size) { must(false, '讀得到 K 線與個股明細目錄'); return out; }
-  const counts = { up: 0, down: 0, inst: 0 }, unpaired = [], quotes = cache && read('quotes', cache)?.data;
+  const counts = { up: 0, down: 0, inst: 0 }, unpaired = [], early = cache && read('early', cache), quotes = cache && { ...read('quotes', cache)?.data }; // 證交所還沒換成當天的，那天先用 Yahoo 的收盤
+  if (early?.date === M.asOf && M.early) for (const [id, q] of Object.entries(early.rows)) if (quotes[id] && !(quotes[id].date >= q.date)) quotes[id] = q;
   for (const row of rows) {
     const r = Object.fromEntries(S.cols.map((c, i) => [c, row[i]])), id = r.id;
     if (typeof id !== 'string' || !/^\d[0-9A-Z]{3,9}$/.test(id)) { mismatches.push('代號格式'); continue; }

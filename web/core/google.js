@@ -58,6 +58,9 @@ export function firebase({ conf, auth, net = (...a) => fetch(...a), now = Date.n
     async hub() { try { const f = (await db(KEY)).fields || {}; const s = (k, ok) => ok.test(f[k]?.stringValue || '') ? f[k].stringValue : ''; return { k: s('k', /./), t: s('t', /^[\w-]{3,64}$/), url: s('url', /^https:\/\/[\w.-]+\/$/) }; } catch (e) { if (none(e)) return null; throw e; } },
     // 盤中快照：GitHub 放的，內容上了鎖。k：live 每檔的現價和成交金額、tick 當天走勢。還沒放、或雲端規則還是舊的，回傳 null
     async board(k) { try { const f = (await db(at('site', k))).fields || {}; return { d: f.d?.stringValue || '', at: +f.at?.integerValue || 0 }; } catch (e) { if (none(e) || e.status === 403) return null; throw e; } },
+    // 富果行情金鑰（上了鎖的文字）。讀用 board('fg')
+    async putFg(d) { await db(at('site', 'fg'), field({ d: { stringValue: d }, v: ONE })); },
+    async dropFg() { try { await db(at('site', 'fg'), { method: 'DELETE' }); } catch (e) { if (e.status !== 404) throw e; } },
     async share(k) { await db(KEY + only('k', 'v'), field({ k: { stringValue: k }, v: ONE })); },
     // 把現在這個 Gmail 加進來：交出專用連結裡的鑰匙，規則核對過才收
     async join(k) { await db(at('members', me()) + '?currentDocument.exists=false', field({ v: ONE, k: { stringValue: k } })); },

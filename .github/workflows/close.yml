@@ -1,0 +1,31 @@
+# 收盤後盯著官方資料：上櫃收盤和三大法人一公布，就叫「更新看盤資料」馬上跑。每 10 分鐘看一次，到 17:30 還沒齊就交給 17:43 固定那一次。
+# 排了四次只是怕 GitHub 晚到：第一個到的負責盯，後來的看到已經叫過就結束。不使用 AI。
+name: 收盤後更新
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/close.yml', 'scripts/ready.mjs']   # 改到這支時跑一次確認沒壞，只看資料到了沒，不叫更新
+  schedule:
+    - cron: '7,37 7 * * 1-5'    # 台灣 15:07、15:37
+    - cron: '7,37 8 * * 1-5'    # 台灣 16:07、16:37
+permissions:
+  actions: write
+  contents: read
+concurrency:
+  group: close-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: node scripts/ready.mjs ${{ github.event_name == 'push' && '--dry' || '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}

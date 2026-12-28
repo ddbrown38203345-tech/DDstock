@@ -10,7 +10,7 @@ import { hit, say, now, clean, gap, refit, refitMemo, touched } from '../web/cor
 import { parseSpark, quotes } from '../lib/quotes.mjs';
 import { merge } from '../web/core/merge.js';
 import { ID } from '../web/core/backup.js';
-import { cloudPush, decide, decideAll, marker, own, parseAlerts, watch, watchAll } from '../scripts/notify.mjs';
+import { cloudPush, decide, decideAll, marker, own, parseAlerts, sharedKey, watch, watchAll } from '../scripts/notify.mjs';
 import { saltOf } from '../scripts/lock.mjs';
 import { keyOf, ownSalt } from '../web/core/lock.js';
 import { box, MAX, nick, pack, readBox, tidy, topicOf, unpack } from '../web/core/push.js';
@@ -147,4 +147,9 @@ test('整套盤中流程：讀到剛改的設定、只通知一次、不洩漏�
 test('不會自動更新的內容：到期的每個月提醒一次，沒到期和同一個月不吵', () => {
   const r = { id: '2330', name: '台積電', c: 100, pct: 0 }, todo = [{ t: '新一年的稅率', next: '2027-01' }, { t: '題材名單', next: '2027-03' }], run = (day, prev) => decide({ market: { ...M(), asOf: day }, rows: [r], sent: { day: prev, on: [] }, todo }).out.filter(x => /不會自動更新/.test(x.text));
   assert.equal(run('2026-12-31', '2026-11-30').length, 0, '還沒到期'); const [x] = run('2027-01-04', '2026-12-31'); assert.match(x.text, /新一年的稅率/); assert.doesNotMatch(x.text, /題材名單/); assert.equal(x.pri, 2); assert.equal(run('2027-01-05', '2027-01-04').length, 0, '同一個月不再說'); assert.equal(run('2027-02-01', '2027-01-29').length, 1, '還沒處理，下個月再說一次'); assert.equal(run('2027-01-04', undefined).length, 0, '第一次打開推播先不說');
+});
+
+test('檢查停損用盤中看盤貼過的金鑰：打得開才用；沒有、換過密碼、讀不到都改用延遲報價', async () => {
+  const { keyOf, seal, toB64 } = await import('../web/core/lock.js'), pw = 'only-for-test-0000', repo = 't/ddstock', fg = 'only-for-test-fugle-key', d = toB64(await seal(await keyOf(pw, saltOf(repo), 1000), JSON.stringify(fg), 'fg')), F = v => ({ get: async p => { assert.equal(p, 'site/fg'); return v; } });
+  assert.equal(await sharedKey(F({ d, v: 1 }), pw, repo, 1000), fg); assert.equal(await sharedKey(F({ d, v: 1 }), 'another-pass-1111', repo, 1000), ''); assert.equal(await sharedKey(F(null), pw, repo, 1000), ''); assert.equal(await sharedKey(null, pw, repo), ''); assert.equal(await sharedKey({ get: async () => { throw new Error('斷線'); } }, pw, repo), '');
 });

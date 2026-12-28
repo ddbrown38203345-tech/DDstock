@@ -11,6 +11,7 @@ import { dayOf } from '../web/core/live.js';
 import { keyOf, seal, toB64, weak } from '../web/core/lock.js';
 import { saltOf } from './lock.mjs';
 
+const INDEX = [['TWII', '^TWII'], ['TPEX', '^TWOII']];
 // 除權息當天，漲跌要和除權息後的參考價比。配股有沒有換算好不確定的，那天先不放
 export function base(row, x, day) {
   const e = row?.[4], ex = e?.[0] === day ? e : null; if (!ex) return x; if (ex[2]) return null;
@@ -18,12 +19,13 @@ export function base(row, x, day) {
 }
 // rows：上次更新時存的對照表 { 代號: [名稱, 是不是上櫃, 收盤, 分割紀錄, 下次除權息] }
 export async function board(rows, { day, get } = {}) {
-  const q = await dayOfAll(Object.entries(rows).map(([id, r]) => [id, symOf(id, r[1])]), { get }), out = {}; let at = 0;
+  const q = await dayOfAll([...INDEX.map(([k, s]) => [k, s]), ...Object.entries(rows).map(([id, r]) => [id, symOf(id, r[1])])], { get }), out = {}, ix = {}; let at = 0;
+  for (const [k, s] of INDEX) { const x = q[s]; if (x?.day.d === day && x.pv > 0) ix[k] = [+x.c.toFixed(2), +x.pv.toFixed(2)]; delete q[s]; } // 大盤：[現在, 昨收]
   for (const [id, x] of Object.entries(q)) { if (x.day.d !== day || !(x.pv > 0)) continue; const y = base(rows[id], x, day); if (!y) continue; out[id] = y; at = Math.max(at, x.at); }
-  return { n: Object.keys(out).length, at, ...packBoard(out) };
+  return { n: Object.keys(out).length, at, ix, ...packBoard(out) };
 }
 export async function put(F, key, b, day) {
-  for (const k of ['tick', 'live']) await F.patch('site/' + k, { d: toB64(await seal(key, JSON.stringify({ day, at: b.at, rows: b[k] }), k)), at: Math.floor(b.at / 1e3) });
+  for (const k of ['tick', 'live']) await F.patch('site/' + k, { d: toB64(await seal(key, JSON.stringify({ day, at: b.at, rows: b[k], ...(k === 'live' && { ix: b.ix }) }), k)), at: Math.floor(b.at / 1e3) });
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

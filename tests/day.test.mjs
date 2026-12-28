@@ -1,6 +1,6 @@
 // 當天走勢與盤中快照：時間對得上格子、來源給錯就不放、壓縮再打開要一樣、一批失敗不影響其他批
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { clockOf, fitDay, nowRows, packBoard, parseDay, readSpark, unpackTick } from '../web/core/day.js'; import { dayOfAll, symOf } from '../lib/intraday.mjs';
+import { clockOf, fitDay, holdNow, nowRows, packBoard, parseDay, readSpark, slowQuote, unpackTick } from '../web/core/day.js'; import { dayOfAll, symOf } from '../lib/intraday.mjs';
 
 const at = (hm, d = '2026-12-24') => Date.parse(`${d}T${hm}:00+08:00`) / 1e3, spark = (pts, m = {}) => ({ symbol: '2330.TW', response: [{ meta: { gmtoffset: 28800, regularMarketPrice: pts.at(-1)?.[1] ?? 1, regularMarketTime: at('13:30'), regularMarketDayLow: 0, previousClose: 100, regularMarketVolume: 1e6, ...m }, timestamp: pts.map(p => at(p[0])), indicators: { quote: [{ close: pts.map(p => p[1]) }] } }] });
 test('每 5 分鐘一格：09:00 是第 0 格、13:30 是最後一格，中間沒成交留空，盤後的不收', () => {
@@ -22,3 +22,9 @@ test('一次查 20 檔；查不到的那批跳過，一直失敗就停，不會�
   assert.equal(Object.keys(await dayOfAll(list, { get: good })).length, 45); assert.equal(urls.length, 3); assert.equal(symOf('2330', false), '2330.TW'); assert.equal(symOf('6488', true), '6488.TWO'); assert.equal(symOf('NVDA'), 'NVDA');
   let n = 0; const part = await dayOfAll(list, { get: async u => { if (n++ === 1) throw new Error('HTTP 404'); return good(u); } }); assert.equal(Object.keys(part).length, 25); let k = 0; const many = Array.from({ length: 400 }, (_, i) => [String(1000 + i), 'x' + i]); await assert.rejects(dayOfAll(many, { get: async () => { k++; throw new Error('HTTP 500'); } }), /500/); assert.equal(k, 4); assert.deepEqual(await dayOfAll(list, { get: good, stop: () => true }), {});
 });
+
+test('快照的一檔換成報價格式：昨收用快照裡的，舊的快照沒有就從漲跌倒推；沒有報價回傳 null', () => {
+  const B = { at: 5, day: '2026-12-28' }; assert.deepEqual(slowQuote('2330', [103, 3, 10, 100], B), { id: '2330', p: 103, trial: null, ref: 100, chg: 3, at: 5, day: '2026-12-28', slow: true });
+  assert.ok(Math.abs(slowQuote('2330', [103, 3, 10], B).ref - 100) < 1e-9); assert.equal(slowQuote('2330', undefined, B), null); assert.equal(slowQuote('2330', [0, 0, 0, 1], B), null);
+});
+test('持股用快照算今天賺賠：沒有報價的不列入，全部沒有就是 null', () => { const H = [{ id: '2330', shares: 1000 }, { id: '1101', shares: 500 }, { id: 'NVDA', shares: 3 }]; assert.deepEqual(holdNow(H, { 2330: [103, 3, 10, 100], 1101: [20, -1, 1, 21] }), { v: 113000, day: 2500, n: 2 }); assert.equal(holdNow(H, {}), null); assert.equal(holdNow(H, undefined), null); assert.equal(holdNow([], { 2330: [1, 1, 1, 1] }), null); });

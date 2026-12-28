@@ -1,24 +1,26 @@
 # 開盤日的盤中檢查停損和到價，碰到就送到手機；再把全市場的漲跌和當天走勢放一份快照給網頁。不使用 AI。
-# 這是補強，不是即時通知：GitHub 的排程常常晚半小時以上才開始，沒有富果金鑰時報價也慢 20 分鐘。要一碰到就賣，請用券商的智慧單。
+# 叫醒一次就從開盤顧到 14:10（scripts/watch.mjs）：每 5 分鐘檢查停損，每 10 分鐘換快照。排很多次只是怕 GitHub 晚到，後來的會排隊，前一個做完就結束。
+# 這是補強，不是即時通知：沒有富果金鑰時報價慢 20 分鐘，GitHub 也可能整個早上都沒叫醒。要一碰到就賣，請用券商的智慧單。
 name: 盤中檢查停損
 on:
   workflow_dispatch:
   push:
-    paths: ['.github/workflows/watch.yml', 'lib/quotes.mjs', 'lib/intraday.mjs', 'scripts/board.mjs']   # 改到抓報價的程式時，跑一次確認沒壞
+    paths: ['.github/workflows/watch.yml', 'lib/quotes.mjs', 'lib/intraday.mjs', 'scripts/board.mjs', 'scripts/watch.mjs']   # 改到抓報價的程式時，跑一次確認沒壞
   schedule:
-    - cron: '47 0 * * 1-5'          # 台灣 08:47。GitHub 通常會晚，所以開盤前就先排
-    - cron: '7,27,47 1-4 * * 1-5'   # 台灣 09:07 到 12:47，每 20 分鐘
-    - cron: '7,27,47 5 * * 1-5'     # 台灣 13:07、13:27、13:47
-    - cron: '3,23 6 * * 1-5'        # 台灣 14:03、14:23：收盤後再放一次快照。報價慢 20 分鐘，13:50 以後才有收盤價
+    - cron: '17,37,57 0 * * 1-5'    # 台灣 08:17、08:37、08:57。GitHub 通常會晚，所以開盤前就先排，早到的會等到 09:03
+    - cron: '27 1 * * 1-5'          # 台灣 09:27
+    - cron: '7,47 2 * * 1-5'        # 台灣 10:07、10:47
+    - cron: '37 3,4,5 * * 1-5'      # 台灣 11:37、12:37、13:37
 permissions:
   contents: read
 concurrency:
   group: watch-${{ github.ref }}
   cancel-in-progress: false
+  queue: max
 jobs:
   watch:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 355   # 08:17 到 14:10
     steps:
       # 沒有設定密碼（也就沒有打開推播）的，排程時間到了也不做事
       - id: want
@@ -57,7 +59,7 @@ jobs:
           restore-keys: live-
       - id: check
         if: steps.want.outputs.live
-        run: node scripts/notify.mjs --live
+        run: node scripts/watch.mjs
         env:
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
           FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}
@@ -65,15 +67,8 @@ jobs:
           DD_ALERTS: ${{ secrets.DD_ALERTS }}
           FUGLE_KEY: ${{ secrets.FUGLE_KEY }}
           SITE_URL: ${{ vars.SITE_URL }}
-      - if: steps.check.outputs.changed == 'true'
+      - if: always() && steps.check.outputs.changed == 'true'
         uses: actions/cache/save@v5
         with:
           path: cache/live.json
           key: live-${{ github.run_id }}-${{ github.run_attempt }}
-      # 選用：全市場的盤中快照，上鎖後放到自己的 Firebase，給網頁的區塊圖和 K 線牆用。停損檢查先做完才輪到它，失敗也不影響
-      - if: steps.want.outputs.live
-        continue-on-error: true
-        run: node scripts/board.mjs
-        env:
-          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
-          FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}

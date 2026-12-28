@@ -13,7 +13,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url';
 import { dayNo, dayStr } from '../web/core/kbars.js';
 import { hit, say as describe, now, refit, isPrice, isLine, linePrice, touched } from '../web/core/alarm.js';
-import { clock, dayOf } from '../web/core/live.js';
+import { clock, dayOf, keyOk } from '../web/core/live.js';
 import { quotes } from '../lib/quotes.mjs';
 import { box, pack, readBox, tidy, topicOf, unpack } from '../web/core/push.js';
 import { fromB64, keyOf, ownSalt, seal, toB64, unseal, weak } from '../web/core/lock.js';
@@ -106,6 +106,9 @@ export function watchAll(o, people) { let live = o.live; const out = []; for (co
 // url：設定是從哪個網址送出來的，按通知就回到那裡
 export async function cloudPush(F) { return (await F.list('push')).map(d => { let o = null, url = ''; try { const x = JSON.parse(d.d); o = tidy(x); if (/^https:\/\/[\w.-]+\/[\w/-]*$/.test(x.url)) url = x.url; } catch { return null; } return { id: d.id, url, who: String(d.n || '').replace(/[\n\r【】]/g, '').slice(0, 12), ...o, u: +d.u || 0, ack: +d.ack || 0 }; }).filter(Boolean); }
 
+// 在盤中看盤貼過的富果金鑰（上了鎖，放在自己的雲端）：檢查停損就用即時價，不會慢 20 分鐘。沒有、打不開都回傳空字串，改用 Yahoo
+export async function sharedKey(F, pass, repo, rounds) { if (!F) return ''; try { const r = await F.get('site/fg'), k = r?.d ? JSON.parse(await unseal(await keyOf(pass, saltOf(repo || undefined), rounds), fromB64(r.d), 'fg')) : ''; return keyOk(k) ? k : ''; } catch { return ''; } }
+
 // 盤中要送什麼。q：報價；rows：上次更新時存的對照表 { 代號: [名稱, 是不是上櫃, 收盤, 分割紀錄, 下次除權息] }。
 // 停損碰到就說，一天一次；到價只在剛碰到時說，昨天收盤就已經到的不算
 export function watch({ q, rows = {}, lines = {}, al = [], st = [], sent = {}, live = {}, day, mark = s => s }) {
@@ -179,7 +182,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     } else {
       // 盤中：先看手機有沒有剛改過設定。這裡只讀不存，也不回條，留給下一次更新處理；連不上就用上次的
       if (has('--live') && key) cfg = (await pull({ key, topic: await topicOf(key), base, old: read(FILE, {}).t || '', ack: false }).catch(() => ({ data: cfg }))).data;
-      const crowd = has('--fail') && read(NEAR, null) === null ? [] : (await people(key)).all.filter(p => p.on);
+      const { F, all: everyone } = has('--fail') && read(NEAR, null) === null ? { F: null, all: [] } : await people(key), crowd = everyone.filter(p => p.on);
       if (!topic && (cfg?.on || crowd.length)) topic = await topicOf(key); const a = parseAlerts(env.DD_ALERTS), mix = { al: [...(cfg?.al || []), ...a.al], st: [...(cfg?.st || []), ...a.st], sent: read(`${cache}/notify.json`, {}), live: read(`${cache}/live.json`, {}), mark: marker(topic) }; if (a.bad) console.log('::warning::DD_ALERTS 的內容不完整，請重新貼一次');
       // 沒登入的那一份，加上每個登入的帳號
       const team = [{ id: '', who: '', al: mix.al, st: mix.st }, ...crowd], AL = team.flatMap(p => p.al), ST = team.flatMap(p => p.st);
@@ -200,7 +203,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (!topic) console.log('沒有打開手機推播');
       else if (has('--fail')) { const text = failText(+env.TRY || 1, env.STUCK === 'true'); if (text) await send([{ pri: 4, text }], { topic, base, click: env.RUN_URL || '' }); console.log(text ? '已送出失敗通知' : '還會自己再試，先不通知'); }
       else if (has('--live')) {
-        const day = dayOf(Date.now()), { rows = {}, lines = {} } = read(`${cache}/px.json`, {}), ids = [...new Set([...ST, ...AL.filter(x => isLine(x) || ['up', 'dn', 'pu', 'pd'].includes(x.op))].map(x => x.id))].filter(id => /^\d/.test(id)), q = ids.length ? await quotes(ids, { otc: Object.fromEntries(Object.entries(rows).map(([id, r]) => [id, !!r[1]])), day, key: env.FUGLE_KEY }) : {};
+        const day = dayOf(Date.now()), { rows = {}, lines = {} } = read(`${cache}/px.json`, {}), ids = [...new Set([...ST, ...AL.filter(x => isLine(x) || ['up', 'dn', 'pu', 'pd'].includes(x.op))].map(x => x.id))].filter(id => /^\d/.test(id)), q = ids.length ? await quotes(ids, { otc: Object.fromEntries(Object.entries(rows).map(([id, r]) => [id, !!r[1]])), day, key: env.FUGLE_KEY || await sharedKey(F, pass, repo) }) : {};
         const r = watchAll({ q, rows, lines, ...mix, day }, team), c = await send(r.out, { topic, base, click: back(crowd) }); if (c) { save('live', r.live); tell('changed=true'); } console.log(!ids.length ? '沒有設停損或到價提醒' : Object.keys(q).length ? `盤中檢查完成，送出 ${c} 則` : '今天還沒有報價（還沒開盤或今天休市）');
       }
       else { if (!S) throw new Error('找不到這次算好的資料'); const r = decideAll({ market: read(`${data}/market.json`), rows, ...mix, todo: read('web/know/todo.json', {}).rows || [], upkeep: read(`${data}/upkeep.json`, null) }, team); console.log(`已送出 ${await send(r.out, { topic, base, click: back(crowd) })} 則推播`); save('notify', r.sent); }

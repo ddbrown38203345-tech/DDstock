@@ -84,6 +84,10 @@ test('網站的鑰匙：讀得到鑰匙、通知主題和網址；還沒放是 n
   const T = await talk(); T.say = () => [200, { fields: { k: S('KEY'), t: S('dd-abc'), url: S('https://a.example/') } }]; assert.deepEqual(await T.P.hub(), { k: 'KEY', t: 'dd-abc', url: 'https://a.example/' }); T.say = () => none; assert.equal(await T.P.hub(), null); T.say = () => no; await assert.rejects(T.P.hub(), e => e.status === 403);
   T.say = () => [200, {}]; T.log.length = 0; await T.P.share('KEY'); assert.deepEqual(T.log, [['PATCH', 'site/key?updateMask.fieldPaths=k&updateMask.fieldPaths=v', { k: S('KEY'), v: I(1) }]]);
 });
+test('共用的富果金鑰：放、讀、刪都只碰 site/fg；還沒放、規則還是舊的，讀到的是 null；本來就沒有也刪得成', async () => {
+  const T = await talk(); T.log.length = 0; await T.P.putFg('鎖過的'); assert.deepEqual(T.log, [['PATCH', 'site/fg', { d: S('鎖過的'), v: I(1) }]]);
+  T.say = () => [200, { fields: { d: S('鎖過的'), v: I(1) } }]; assert.equal((await T.P.board('fg')).d, '鎖過的'); T.say = () => none; assert.equal(await T.P.board('fg'), null); T.log.length = 0; await T.P.dropFg(); assert.deepEqual(T.log[0].slice(0, 2), ['DELETE', 'site/fg']); T.say = () => no; assert.equal(await T.P.board('fg'), null); await assert.rejects(T.P.dropFg());
+});
 test('把自己的 Gmail 加進來：只能加自己，要交出鑰匙，已經有的不重寫；名單看得到、移得掉', async () => {
   const T = await talk(); T.log.length = 0; await T.P.join('KEY'); assert.deepEqual(T.log, [['PATCH', 'members/a@example.com?currentDocument.exists=false', { v: I(1), k: S('KEY') }]]);
   T.say = () => [200, { documents: [{ name: 'projects/demo-dd/databases/(default)/documents/members/b+1@example.com' }, { name: 'x/members/a@example.com' }] }]; assert.deepEqual(await T.P.members(), ['a@example.com', 'b+1@example.com']); T.say = () => [200, {}]; assert.deepEqual(await T.P.members(), []);

@@ -6,12 +6,14 @@
 
 1.9.0 在分支 `claude/eager-keller-n7zub4`，使用者同意後才會進 main。**請等它合併之後，再從 main 開分支。**改了什麼看[歷史紀錄](../../所有歷史紀錄修改.md)的 1.9.0。
 
-會影響你之後寫程式的四件事：
+會影響你之後寫程式的六件事：
 
 1. 畫圖的計算搬到 `web/core/draw.js`，工具清單和設定在 `web/core/ink.js`，畫到畫面上在 `web/kpaint.js`，按鈕和選單在 `web/kui.js`。加工具要四個地方一起加，測試會抓漏掉的。
 2. 個股多一個「公司」分頁：規則在 `web/core/company.js`，畫面在 `web/views/company.js`。加新題材時，`web/know/trade.json` 要一起加。
 3. 自選預設是 K 線牆。測試要找清單時，先切到「清單」。
 4. 新樣式先搜尋 `web/styles.css` 有沒有同名的，這次我自己撞了兩個。
+5. 上市股票當天的收盤先用 Yahoo 補（`lib/early.mjs`），隔天早上換回官方；要用當天的官方值時，看 `market.json` 的 `early` 是不是空的。
+6. 登入後盤中的價格一律從 `web/board.js` 拿，說明文字用它給的 `word`，不要自己寫「慢幾分鐘」。
 
 請你做的事（細節在[工作單](../../GPT分工.md)）：
 

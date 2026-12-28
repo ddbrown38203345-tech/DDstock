@@ -20,11 +20,15 @@ export function fitDay(day, { d, c, pv }) {
 
 // 整個市場的快照。存兩份：live 給區塊圖和清單（每檔現價、漲跌、成交金額），tick 給 K 線牆的當日走勢。價格記成和前一點的差，檔案小很多
 export function packBoard(q) {
-  const live = {}, tick = {}; for (const [id, x] of Object.entries(q)) { live[id] = [cut(x.c), +((x.c / x.pv - 1) * 100).toFixed(2), +(x.v * x.c / 1e8).toFixed(2)]; let b = 0; const k = 10 ** dp(x.pv); tick[id] = [cut(x.pv), k, x.day.p.map(v => { if (v == null) return null; const n = Math.round(v * k), o = n - b; b = n; return o; })]; }
+  const live = {}, tick = {}; for (const [id, x] of Object.entries(q)) { live[id] = [cut(x.c), +((x.c / x.pv - 1) * 100).toFixed(2), +(x.v * x.c / 1e8).toFixed(2), cut(x.pv)]; let b = 0; const k = 10 ** dp(x.pv); tick[id] = [cut(x.pv), k, x.day.p.map(v => { if (v == null) return null; const n = Math.round(v * k), o = n - b; b = n; return o; })]; }
   return { live, tick };
 }
 export function unpackTick(t, { d, a = 540, z = 810, s = 5 }) { if (!t) return null; let b = 0; return { d, a, z, s, pv: t[0], p: t[2].map(v => v == null ? null : (b += v) / t[1]) }; }
 
 // 用快照蓋掉前一天的收盤：價格、漲跌、成交金額換成現在的；沒有報價的不列入。rows 是 stocks.json 的列
 export const nowRows = (rows, live) => rows.filter(r => live[r.id]).map(r => { const [c, chg, amt] = live[r.id]; return { ...r, c, chg, amt }; });
+// 快照裡的一檔，換成和即時報價同樣的格式。昨收在除權息當天是參考價
+export const slowQuote = (id, r, B) => r?.[0] > 0 ? { id, p: r[0], trial: null, ref: r[3] > 0 ? r[3] : r[0] / (1 + r[1] / 100), chg: r[1], at: B.at, day: B.day, slow: true } : null;
+// 持股用快照的價格算：現值、今天賺賠。只算台股，沒有報價的不列入
+export function holdNow(hold, rows) { let v = 0, day = 0, n = 0; for (const h of hold) { const r = rows?.[h.id]; if (!(r?.[0] > 0 && r[3] > 0)) continue; v += r[0] * h.shares; day += (r[0] - r[3]) * h.shares; n++; } return n ? { v, day, n } : null; }
 export const clockOf = ms => new Date(ms + 288e5).toISOString().slice(11, 16);

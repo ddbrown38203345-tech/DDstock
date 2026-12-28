@@ -39,6 +39,12 @@ service cloud.firestore {
     match /site/{id} {
       allow get: if id in ['live', 'tick'] && member();
     }
+    // 富果行情金鑰：在網頁貼一次，每個進得來的 Gmail 都能用。內容用看盤資料的鑰匙上了鎖
+    match /site/fg {
+      allow get, delete: if member();
+      allow create, update: if member() && request.resource.data.keys().hasOnly(['d', 'v']) && request.resource.data.v == 1
+        && request.resource.data.d is string && request.resource.data.d.size() < 1000;
+    }
     // 打開真實行情的鑰匙。同一份裡的手機通知主題和網站網址由 GitHub 放，網頁改不了
     match /site/key {
       allow get: if member();
