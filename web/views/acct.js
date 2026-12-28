@@ -10,13 +10,14 @@ import { ready, readConfig } from '../core/google.js';
 // 名稱、單位、最多幾個。個股計畫的上限在 core/backup.js 的 listLimit
 const UNIT = [['tx', '買賣與股利紀錄', '筆', caps.tx[0]], ['memo', '個股計畫與停損', '檔', 1000], ['notes', '策略與筆記', '則', caps.notes[0]], ['scr', '自訂選股', '組', caps.scr[0]], ['watch', '自選', '檔'], ['al', '提醒', '個', MAX_ALARMS], ['sim', '模擬帳戶的單', '張', caps.sim[0]]];
 const kb = b => b < 1000 ? '不到 1 KB' : `${(b / 1000).toLocaleString('zh-TW', { maximumFractionDigits: b < 1e5 ? 1 : 0 })} KB`;
+const MAIL = /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/;
 // 複製給 Firebase 的規則：把信箱填好
 const myRules = mail => RULES.replace("'你的信箱@gmail.com'", `'${mail}'`);
 const when = t => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 const link2 = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
 // 和 firebase/firestore.rules 相同，測試會核對
 export const RULES = `rules_version = '2';
-// DDstock 的雲端規則：用專用連結進來過的 Gmail 才進得來，進來的權限都一樣，各存各的紀錄，互相讀不到。其他人登入，什麼都讀不到也寫不進去。
+// DDstock 的雲端規則：用專用連結進來過、或由自己另一個 Gmail 加進來的才進得來，進來的權限都一樣，各存各的紀錄，互相讀不到。其他人登入，什麼都讀不到也寫不進去。
 // GitHub 裡設了 FIREBASE_KEY 的話，每次發布會自己把這一份放上去，不用手動貼。
 // 沒有設的話：把「你的信箱@gmail.com」換成你自己的 Gmail（全部小寫），整份貼到 Firebase 主控台 → Firestore Database → 規則，按「發布」。
 service cloud.firestore {
@@ -29,11 +30,11 @@ service cloud.firestore {
         && (!exists(out()) || get(out()).data.at <= request.auth.token.auth_time);
     }
     function member() { return signed() && (mail() == '你的信箱@gmail.com' || exists(/databases/$(database)/documents/members/$(mail()))); }
-    // 進得來的 Gmail。要加進來，得交出專用連結裡的那把鑰匙，而且只能加自己
+    // 進得來的 Gmail。要加進來，得交出專用連結裡的那把鑰匙：加自己，或由已經進得來的加另一個
     match /members/{email} {
       allow get, list, delete: if member();
-      allow create: if signed() && email == mail() && request.resource.data.keys().hasOnly(['v', 'k'])
-        && request.resource.data.k == get(/databases/$(database)/documents/site/key).data.k;
+      allow create: if signed() && (email == mail() || member() && email == email.lower() && email.matches('[^@/ ]+@[^@/ ]+[.][^@/ ]+') && email.size() < 100)
+        && request.resource.data.keys().hasOnly(['v', 'k']) && request.resource.data.k == get(/databases/$(database)/documents/site/key).data.k;
     }
     // 盤中快照：GitHub 在開盤日放上來，內容和看盤資料一樣上了鎖。只能讀，網頁改不了
     match /site/{id} {
@@ -139,9 +140,19 @@ export default function (box) {
   const link = () => linkOf(site?.url || cloud.home(), rawKey());
   const share = () => !rawKey() ? '' : `<h2>專用連結</h2><div class="card"><p>打開就是真實行情，不用登入、不用密碼。存成書籤，或傳給自己，換手機也能用。</p><p class="row" style="margin-top:12px"><button class="main" id="lc">複製專用連結</button></p>${site?.url && new URL(site.url).origin !== location.origin ? `<p style="margin-top:12px">新的網址是 <b>${esc(new URL(site.url).host)}</b>。紀錄不會自己跟過去：先在這裡打開同步，再到新網址用同一個 Gmail 登入；或用<a href="#set/data">備份檔</a>搬。</p>` : ''}<small style="display:block;margin-top:12px">拿到連結的人都看得到真實行情，還能把自己的 Gmail 加進來，所以不要貼出去。連結裡沒有你的持股和筆記。外流的話，換掉網站密碼，舊連結就失效。</small></div>`;
   const wireShare = () => { const b = $('#lc', g); if (b) b.onclick = () => copy(link(), '已複製，存成書籤就好'); };
+  // 把自己的其他 Gmail 加進來：加過的在任何一台用 Google 登入，都直接看到真實行情
+  const invite = far => `<h2>讓我的其他 Gmail 也能登入</h2><div class="card"><p>把你的 Gmail 貼在這裡，一次可以貼好幾個。加過一次，之後在任何一台按「用 Google 帳號登入」就直接看到真實行情，每個各有一份自己的紀錄。</p><form id="iv" style="margin-top:12px"><label for="im">你的其他 Gmail<textarea id="im" rows="2" spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="一行一個，或用空格隔開"></textarea></label><p style="margin-top:12px"><button class="main">加進來</button></p><p class="serious" role="alert" style="margin-top:10px"></p></form>${far.length ? `<details style="margin-top:14px"><summary>已經加進來的（${far.length} 個）</summary>${far.map(m => `<p class="row between" style="margin-top:10px;gap:8px"><span style="min-width:0;overflow-wrap:anywhere">${esc(m)}</span><button data-off="${esc(m)}">移除</button></p>`).join('')}<small>看到不認識的，除了移除，也要換掉網站密碼，舊的專用連結才會失效。</small></details>` : ''}</div>`;
+  function wireInvite(typed) {
+    const v = $('#iv', g); if (!v) return; const t = $('#im', v), say = $('[role=alert]', v); t.value = typed;
+    v.onsubmit = async e => {
+      e.preventDefault(); const b = $('button', v), all = [...new Set(t.value.toLowerCase().split(/[\s,;，、；]+/).filter(Boolean))], odd = all.filter(m => !MAIL.test(m)); say.textContent = ''; if (!all.length) return t.focus();
+      if (odd.length) { say.textContent = `這不像信箱：${odd.slice(0, 3).join('、')}`; return; } if (all.length > 30) { say.textContent = '一次最多加 30 個'; return; } b.disabled = true;
+      try { list = await cloud.invite(all); t.value = ''; more(); toast(`加進來了：${all.length} 個`); } catch (x) { b.disabled = false; if (x.status === 403) { say.innerHTML = '<span>還不能加。</span><div id="iu"></div>'; rules($('#iu', v)); } else say.textContent = x.message; }
+    };
+  }
   // 登入之後：確認雲端有鑰匙、這個 Gmail 進得來。平常不會出現任何東西
   async function connect() {
-    let h; try { h = await cloud.connect(); } catch (e) { if (e.status !== 403) return; if (!rawKey()) return ask('這個 Gmail 還沒加進來。輸入一次網站密碼，或改從專用連結打開，再登入一次'); f.innerHTML = '<h2>還差一步</h2><div class="card"><p>這個 Gmail 還不能同步，也不能直接登入。</p><div id="ro"></div></div>'; rules($('#ro', f)); return; }
+    let h; try { h = await cloud.connect(); } catch (e) { if (e.status !== 403) return; if (!rawKey()) return ask('這個 Gmail 還沒加進來。用另一個進得來的 Gmail 在「帳號與同步」把它加進來，或在這裡輸入一次網站密碼'); f.innerHTML = '<h2>還差一步</h2><div class="card"><p>這個 Gmail 還不能同步，也不能直接登入。</p><div id="ro"></div></div>'; rules($('#ro', f)); return; }
     if (!h) return ask('輸入一次網站密碼，之後用 Google 就能直接進來'); if (!rawKey()) await byLink(h.k); site = h; f.innerHTML = ''; if (kin === cloud.S.who?.email) { more(); cloud.members().then(l => { list = l; more(); }, () => {}); }
   }
   function ask(text) {
@@ -154,9 +165,9 @@ export default function (box) {
   }
   // 登入之後才有的：專用連結、帳號安全；設定只存在這個瀏覽器時，提醒把它放進網站
   function more() {
-    const c = cloud.local(), file = c && `export const CLOUD = {\n  apiKey: '${c.apiKey}',\n  projectId: '${c.projectId}',\n  clientId: '${c.clientId}',\n};\n`, me = cloud.S.who?.email?.toLowerCase(), far = list.filter(m => m !== me);
-    g.innerHTML = `${LOCKED ? share() : ''}<h2>帳號安全</h2><div class="card">${log?.last ? `<p style="margin-bottom:10px">最近一次登入：${when(log.last)}${log.first ? `<br><small>第一次登入：${new Date(log.first).toLocaleDateString('zh-TW')}。時間是 Google 記的</small>` : ''}</p>` : ''}<p>手機掉了，或在別人的電腦登入過：按下面這個鍵，這個 Gmail 在所有裝置都要重新登入，包括這一台。</p><p style="margin-top:10px"><button id="all">登出所有裝置</button></p><div id="am"></div>${far.length ? `<details style="margin-top:14px"><summary>進得來的其他 Gmail（${far.length} 個）</summary>${far.map(m => `<p class="row between" style="margin-top:10px;gap:8px"><span style="min-width:0;overflow-wrap:anywhere">${esc(m)}</span><button data-off="${esc(m)}">移除</button></p>`).join('')}<small>從專用連結登入過的都在這裡。看到不認識的，除了移除，也要換掉網站密碼，舊的專用連結才會失效。</small></details>` : ''}</div>${file ? `<h2>手機還不能用 Google 登入</h2><div class="card"><p>登入的設定現在只存在這個瀏覽器。在 GitHub 設好 FIREBASE_KEY，下一次發布就會自己放進網站。不想設的話，把下面這段<b>貼給 Claude</b>，請它放進 <code>web/config.js</code>。這三個值是公開的識別碼，不是密碼，可以貼。</p><pre class="code">${esc(file)}</pre><p><button id="cc">複製</button></p></div>` : ''}`;
-    wireShare(); if (file) $('#cc', g).onclick = () => copy(file);
+    const c = cloud.local(), file = c && `export const CLOUD = {\n  apiKey: '${c.apiKey}',\n  projectId: '${c.projectId}',\n  clientId: '${c.clientId}',\n};\n`, me = cloud.S.who?.email?.toLowerCase(), far = list.filter(m => m !== me), typed = $('#im', g)?.value || '';
+    g.innerHTML = `${LOCKED && rawKey() ? invite(far) : ''}${LOCKED ? share() : ''}<h2>帳號安全</h2><div class="card">${log?.last ? `<p style="margin-bottom:10px">最近一次登入：${when(log.last)}${log.first ? `<br><small>第一次登入：${new Date(log.first).toLocaleDateString('zh-TW')}。時間是 Google 記的</small>` : ''}</p>` : ''}<p>手機掉了，或在別人的電腦登入過：按下面這個鍵，這個 Gmail 在所有裝置都要重新登入，包括這一台。</p><p style="margin-top:10px"><button id="all">登出所有裝置</button></p><div id="am"></div></div>${file ? `<h2>手機還不能用 Google 登入</h2><div class="card"><p>登入的設定現在只存在這個瀏覽器。在 GitHub 設好 FIREBASE_KEY，下一次發布就會自己放進網站。不想設的話，把下面這段<b>貼給 Claude</b>，請它放進 <code>web/config.js</code>。這三個值是公開的識別碼，不是密碼，可以貼。</p><pre class="code">${esc(file)}</pre><p><button id="cc">複製</button></p></div>` : ''}`;
+    wireShare(); wireInvite(typed); if (file) $('#cc', g).onclick = () => copy(file);
     for (const b of $$('[data-off]', g)) twice(b, '確定移除', () => cloud.remove(b.dataset.off).then(() => { list = list.filter(m => m !== b.dataset.off); more(); toast('已移除'); }, e => toast(e.message)));
     twice($('#all', g), '確定全部登出', () => cloud.expire().then(() => bye('所有裝置都登出了，請重新登入'), e => { const m = $('#am', g); if (e.old) rules(m); else m.innerHTML = `<p class="serious" role="alert" style="margin-top:10px">${esc(e.message)}</p>`; }));
   }
@@ -164,7 +175,7 @@ export default function (box) {
   function guide() {
     const url = cloud.home();
     g.innerHTML = `<h2>開啟 Google 登入</h2><details class="card" open><summary>設定步驟（只做一次，免費，不用綁信用卡）</summary><ol class="steps"><li><b>建立 Firebase 專案。</b>用你自己的 Gmail 打開 ${link2('https://console.firebase.google.com/', 'Firebase 主控台')}，按「建立專案」，名稱隨意，Google Analytics 可以關掉。</li><li><b>開啟 Google 登入。</b>左邊選單找 Authentication（可能收在 Security 裡）→ 開始使用 → Sign-in method → Google → 啟用，選自己的信箱當支援信箱，按儲存。</li><li><b>建立資料庫。</b>左邊選單找 Firestore（可能收在 Databases &amp; Storage 裡）→ 建立資料庫。問到版本選 Standard，位置選 asia-east1（台灣），用正式版（production）模式。建好後打開「規則」分頁，整份換成下面這段，按「發布」。規則寫好之後，只有這個 Gmail 看得到真實行情、存得了紀錄。<label for="cb" style="margin-top:8px">你自己的 Gmail（只用來填進規則，不會上傳）<input id="cb" type="email" autocomplete="email" placeholder="名字@gmail.com"></label><button id="cr" style="margin-top:8px">複製存取規則</button></li><li><b>拿到設定值。</b>左上齒輪 → 專案設定 → 最下面「你的應用程式」按網頁圖示 <code>&lt;/&gt;</code> 註冊，把畫面上 <code>firebaseConfig</code> 那段複製起來。</li><li><b>允許這個網址登入。</b>打開 ${link2('https://console.cloud.google.com/apis/credentials', 'Google Cloud 憑證頁')}（上方要選同一個專案），點「OAuth 2.0 用戶端 ID」裡的網頁用戶端。在「已授權的重新導向 URI」新增下面這個網址並儲存，再複製同一頁的「用戶端 ID」。<br><code id="ru">${esc(url)}</code><br><button id="cu" style="margin-top:8px">複製網址</button></li></ol><form id="cf" style="margin-top:14px"><label for="ct">把 firebaseConfig 那段和用戶端 ID 都貼在這裡<textarea id="ct" rows="6" spellcheck="false" autocomplete="off" placeholder="apiKey: &quot;…&quot;, projectId: &quot;…&quot;&#10;…apps.googleusercontent.com"></textarea></label><p style="margin-top:12px"><button class="main">儲存設定</button></p><div id="cm" aria-live="polite"></div></form></details>`;
-    $('#cr', g).onclick = () => { const m = $('#cb', g).value.trim().toLowerCase(); if (!/^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(m)) return toast('先在上面填你的 Gmail'); copy(myRules(m), '已複製，貼到 Firebase 的「規則」分頁'); }; $('#cu', g).onclick = () => copy(url, '已複製網址');
+    $('#cr', g).onclick = () => { const m = $('#cb', g).value.trim().toLowerCase(); if (!MAIL.test(m)) return toast('先在上面填你的 Gmail'); copy(myRules(m), '已複製，貼到 Firebase 的「規則」分頁'); }; $('#cu', g).onclick = () => copy(url, '已複製網址');
     $('#cf', g).onsubmit = e => {
       e.preventDefault(); const c = readConfig($('#ct', g).value), miss = [['apiKey', 'apiKey'], ['projectId', 'projectId'], ['clientId', '用戶端 ID（結尾是 apps.googleusercontent.com）']].filter(([k]) => !c[k]).map(x => x[1]), m = $('#cm', g);
       if (miss.length || !ready(c)) { m.innerHTML = `<p class="serious" style="margin-top:10px">${miss.length ? `還少了：${miss.join('、')}` : '格式不對，請重新複製整段'}</p>`; return; }

@@ -90,6 +90,7 @@ test('共用的富果金鑰：放、讀、刪都只碰 site/fg；還沒放、規
 });
 test('把自己的 Gmail 加進來：只能加自己，要交出鑰匙，已經有的不重寫；名單看得到、移得掉', async () => {
   const T = await talk(); T.log.length = 0; await T.P.join('KEY'); assert.deepEqual(T.log, [['PATCH', 'members/a@example.com?currentDocument.exists=false', { v: I(1), k: S('KEY') }]]);
+  T.log.length = 0; await T.P.join('KEY', 'b+1@example.com'); assert.equal(T.log[0][1], 'members/b+1@example.com?currentDocument.exists=false', '加自己的另一個 Gmail');
   T.say = () => [200, { documents: [{ name: 'projects/demo-dd/databases/(default)/documents/members/b+1@example.com' }, { name: 'x/members/a@example.com' }] }]; assert.deepEqual(await T.P.members(), ['a@example.com', 'b+1@example.com']); T.say = () => [200, {}]; assert.deepEqual(await T.P.members(), []);
   T.log.length = 0; await T.P.remove('b+1@example.com'); assert.deepEqual(T.log, [['DELETE', 'members/b+1@example.com', undefined]]);
 });
@@ -104,7 +105,7 @@ test('登出所有裝置：時間用 Google 給的；規則是舊版的看得出
   at(2000, 1000); T.log.length = 0; await T.P.expire(); assert.deepEqual(T.log, [['PATCH', 'out/U1', { at: I(2000) }]]); T.say = () => no; await assert.rejects(T.P.expire(), e => e.old === true);
   T.say = () => [200, { fields: { at: I(1500) } }]; assert.equal(await T.P.ousted(), true); T.say = () => [200, { fields: { at: I(900) } }]; assert.equal(await T.P.ousted(), false); T.say = () => none; assert.equal(await T.P.ousted(), false); T.say = () => no; assert.equal(await T.P.ousted(), false);
 });
-test('存取規則：只認 Google 登入；要有鑰匙才能把自己加進來；每一項都只能動自己的；預設的信箱只出現一次', () => {
+test('存取規則：只認 Google 登入；要有鑰匙才能加 Gmail，加別的還要自己進得來；每一項都只能動自己的；預設的信箱只出現一次', () => {
   const t = readFileSync(new URL('../firebase/firestore.rules', import.meta.url), 'utf8'), part = n => t.slice(t.indexOf(`match /${n}`)).split('\n    }')[0]; assert.match(t, /email_verified == true && request\.auth\.token\.firebase\.sign_in_provider == 'google\.com'/); assert.equal(t.split('你的信箱@gmail.com\'').length, 2);
-  assert.match(part('members/{email}'), /allow create: if signed\(\) && email == mail\(\)[\s\S]*data\.k == get\(.*site\/key\)\.data\.k/); assert.doesNotMatch(part('members/{email}'), /update/); for (const p of ['users/{uid}', 'push/{uid}', 'out/{uid}']) for (const l of part(p).split('\n').filter(l => l.includes('allow'))) assert.match(l, /request\.auth\.uid == uid/, `${p}：${l}`); assert.doesNotMatch(t, /if true|allow read|allow write/);
+  assert.match(part('members/{email}'), /allow create: if signed\(\) && \(email == mail\(\) \|\| member\(\) && [^|]*\)\n[^|]*data\.k == get\(.*site\/key\)\.data\.k/); assert.doesNotMatch(part('members/{email}'), /update/); for (const p of ['users/{uid}', 'push/{uid}', 'out/{uid}']) for (const l of part(p).split('\n').filter(l => l.includes('allow'))) assert.match(l, /request\.auth\.uid == uid/, `${p}：${l}`); assert.doesNotMatch(t, /if true|allow read|allow write/);
 });

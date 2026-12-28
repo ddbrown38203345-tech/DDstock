@@ -15,6 +15,7 @@ export const S = { kind: 'off', sync: false, who: null, at: 0, err: '', ask: nul
 const subs = new Set(), tell = () => { for (const f of [...subs]) f(S); }; export const watch = f => { subs.add(f); f(S); return () => subs.delete(f); };
 let P = null, timer = 0, going = null, dirty = false, miss = 0;
 export const conf = () => { const own = store.get('cloud', null); return ready(CLOUD) ? CLOUD : ready(own) ? own : null; };
+export const mine = () => store.get('auth', null)?.email || '';
 export const signed = () => !!conf() && !!store.get('auth', null)?.rt;
 export const home = () => location.origin + location.pathname.replace(/index\.html$/, '');
 const rand = n => [...crypto.getRandomValues(new Uint8Array(n))].map(v => v.toString(16).padStart(2, '0')).join('');
@@ -41,10 +42,10 @@ export function run(choice) {
 const quit = (msg, unlink) => { if (store.moved()) { location.reload(); return; } P?.forget(); if (S.claude) store.raw('nosync', 1); else store.del('auth'); if (unlink) { store.del('sync'); store.del('syncon'); } S.kind = 'out'; S.sync = false; S.who = null; S.ask = null; review = undefined; S.at = 0; S.err = msg || ''; tell(); };
 
 // ── 登入、登出 ──
-export async function signIn() {
+export async function signIn(hint) {
   if (S.claude) { store.del('nosync'); return begin(); } const c = conf(); if (!c) throw new Error('這個網站還沒設定 Google 登入');
   const raw = rand(16), state = rand(16), nonce = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw)))].map(v => v.toString(16).padStart(2, '0')).join('');
-  if (!KEPT || !store.raw('oauth', { state, raw, nonce, at: Date.now() })) throw new Error('瀏覽器不允許儲存，沒辦法登入。請換成一般視窗再試'); location.assign(signInURL({ clientId: c.clientId, redirect: home(), state, nonce }));
+  if (!KEPT || !store.raw('oauth', { state, raw, nonce, at: Date.now() })) throw new Error('瀏覽器不允許儲存，沒辦法登入。請換成一般視窗再試'); location.assign(signInURL({ clientId: c.clientId, redirect: home(), state, nonce, hint }));
 }
 export const returning = () => !!readReturn(location.hash);
 async function finish(hash) {
@@ -63,6 +64,8 @@ export async function signOut(wipe) {
 }
 // 登出、換帳號都要重新載入，要說的話先寄放著，載入後再說
 const NOTE = 'dd.say'; export const note = text => { try { sessionStorage.setItem(NOTE, text); } catch { /* 不給存就不說 */ } }, noted = () => { try { const t = sessionStorage.getItem(NOTE) || ''; sessionStorage.removeItem(NOTE); return t; } catch { return ''; } };
+// 等著加進來的 Gmail：到 Google 換帳號確認時，先寄放在這個分頁，讀一次就丟
+const ADD = 'dd.add'; export const want = mail => { try { sessionStorage.setItem(ADD, mail); } catch { /* 不給存就要重來一次 */ } }, wanted = () => { try { const t = sessionStorage.getItem(ADD) || ''; sessionStorage.removeItem(ADD); return t; } catch { return ''; } };
 // 現在開始看這個 Gmail 的紀錄。這台還沒有人登入過的話，原本的紀錄就歸他
 function settle(who) { if (!store.get('owner', '')) store.raw('owner', mailOf(who)); store.raw('space', { email: mailOf(who) }); }
 // 這台登入過的其他 Gmail。change：直接切換，不用再登入一次；part：不再留在這台
@@ -108,15 +111,17 @@ async function admit() {
 export const snap = async k => signed() ? (P ??= provider(conf())).board(k) : null;
 // 富果金鑰：每個 Gmail 共用一份。還沒登入就沒有
 export const putFg = d => P.putFg(d), dropFg = () => P.dropFg();
+// 把自己的其他 Gmail 加進來，之後在任何一台用 Google 登入就進得來。本來就在名單裡的不算錯
+export async function invite(mails) { P ??= provider(conf()); const have = new Set(await P.members()); for (const m of mails) if (!have.has(m)) await P.join(rawKey(), m); return P.members(); }
 export const share = k => P.share(k), info = () => P.info(), members = () => P.members(), remove = m => P.remove(m), sendPush = (o, name) => P.sendPush(o, name), ackPush = () => P.ackPush();
 // 門口（gate.js）：登入，拿打開真實行情的鑰匙；不碰這台的任何紀錄。back：從 Google 回來時網址帶的內容
-// 回傳 key 鑰匙（還沒放過是空字串）、no 沒有從專用連結加進來過的 Gmail（gone 登入紀錄刪掉了沒）、again 要重新登入、err 為什麼不行
+// 回傳 key 鑰匙（還沒放過是空字串）、no 還沒加進來的 Gmail（gone 登入紀錄刪掉了沒；mail 是哪一個，只留在這一頁）、again 要重新登入、err 為什麼不行
 export async function door(back) {
   if (back) await finish(back); else init(); if (S.kind !== 'in') return { err: S.err };
   try { const h = await P.hub(); settle(S.who); return { key: h?.k || '' }; } catch (e) {
     // 登入失效：要重新登入。紀錄還看得到
     if (e.out) { quit(e.message); note(e.message); return { err: e.message, again: true }; } if (e.status !== 403) { settle(S.who); return { err: e.message }; } const mail = S.who.email;
-    if (back) { const gone = await P.leave(); quit(''); return { no: true, gone }; }
+    if (back) { const gone = await P.leave(); quit(''); return { no: true, gone, mail }; }
     // 以前進得來、現在被擋：在別台按過「登出所有裝置」，連這個 Gmail 的紀錄也先收起來。只是還沒加進來的（或規則還是舊的），到「帳號與同步」處理
     const out = await P.ousted().catch(() => false); if (!out && how() !== 'google') return { err: e.message };
     quit(''); store.del('space'); note(`${mail} 已經在這台登出，請重新登入。這台的紀錄都還在。`); return { again: true };

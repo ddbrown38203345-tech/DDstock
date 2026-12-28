@@ -1,6 +1,6 @@
 // 上鎖網站的門口：用 Google 登入，或當訪客看示意資料。沒有上鎖的版本會直接通過
-// 真實行情的來源不准公開，所以網址本身只放示意資料。看得到真實行情的有兩種：打開專用連結的（網址 # 後面就是鑰匙），和從專用連結登入過的 Gmail
-// 其他 Gmail 登入後直接去看示意資料，登入紀錄當場刪掉
+// 真實行情的來源不准公開，所以網址本身只放示意資料。看得到真實行情的有兩種：打開專用連結的（網址 # 後面就是鑰匙），和加進來過的 Gmail
+// 還沒加進來的 Gmail 登入後，去看示意資料，登入紀錄當場刪掉。是自己的另一個 Gmail 的話，在同一頁用已經進得來的 Gmail 確認一次就好
 // 密碼欄（網站密碼）平常不出現，只有三種時候：還沒設定 Google 登入、雲端還沒有鑰匙、網址加上 ?pw（備用入口）
 import { $, esc, store } from './util.js';
 import { GUEST, LOCKED, byGoogle, byLink, byPassword, forget, how, inLink, rawKey, saved } from './lock.js';
@@ -15,22 +15,39 @@ const TOUR = '<a class="btn" id="tour" href="./?tour">我是DD的訪客，先逛
 export async function gate(view, back) {
   if (!LOCKED || GUEST) return back;
   if (!globalThis.crypto?.subtle || !globalThis.DecompressionStream) { view.innerHTML = '<div class="card gate"><h1>瀏覽器太舊</h1><p>這個網站的資料是加密的，需要比較新的瀏覽器才能打開。請更新 Chrome、Edge、Safari 或 Firefox。</p></div>'; return new Promise(() => {}); }
-  const was = await saved(), link = inLink(location.hash); if (link && await byLink(link) || was === 'ok') return back; document.body.classList.add('locked');
-  // say 要告訴他的話；no 沒加進來的 Gmail；gone 登入紀錄刪掉了；boss 登入成功，只差網站密碼
-  const s = { say: link || was === 'old' ? `${link ? '這條專用連結' : '這台的鑰匙'}已經失效，因為網站密碼換過了。請用 Google 登入，再到「帳號與同步」複製新的連結。` : cloud.noted(), no: false, gone: false, boss: false };
   let pals = null; const card = h => { if (!pals?.card.isConnected) pals = sprites(view); pals.card.innerHTML = h; pals.busy(h.includes('class="loading"')); };
+  const was = await saved(), link = inLink(location.hash), add = cloud.wanted(); if (link && await byLink(link) || was === 'ok') { if (add && !back && cloud.signed()) await admit(add); return back; } document.body.classList.add('locked');
+  // say 要告訴他的話；no 沒加進來的 Gmail；gone 登入紀錄刪掉了；boss 登入成功，只差網站密碼
+  const s = { add: back ? add : '', mail: '', say: link || was === 'old' ? `${link ? '這條專用連結' : '這台的鑰匙'}已經失效，因為網站密碼換過了。請用 Google 登入，再到「帳號與同步」複製新的連結。` : cloud.noted(), no: false, gone: false, boss: false };
+  const cheer = () => { for (const b of view.querySelectorAll('.gate .btn,.gate button')) { b.onpointerenter = () => pals.cheer(true); b.onpointerleave = () => pals.cheer(false); } };
   // 用現在登入的帳號拿鑰匙。打得開就回傳 true，不然把原因記下來
   async function knock(back) {
-    s.say = ''; card('<p class="loading" role="status">確認你的帳號…</p>'); const r = await cloud.door(back); Object.assign(s, { no: !!r.no, gone: !!r.gone, boss: false, say: r.err || '' });
+    s.say = ''; card('<p class="loading" role="status">確認你的帳號…</p>'); const r = await cloud.door(back); Object.assign(s, { no: !!r.no, gone: !!r.gone, mail: r.mail || '', boss: false, say: r.err || '' });
     if (r.no || r.err !== undefined) return false; if (r.key && await byGoogle(r.key)) return true;
     s.boss = true; s.say = r.key ? '網站密碼換過了。輸入一次新的密碼，之後用這個帳號就能直接進來。' : '登入成功。最後一步：輸入一次網站密碼，之後用這個帳號就能直接進來。'; return false;
   }
-  if (PW || !(back || cloud.signed()) || !await knock(back)) { await new Promise(ok => screen(ok)); }
+  if (PW || !(back || cloud.signed()) || !await knock(back)) { await new Promise(ok => screen(ok)); } else if (s.add) { if (store.moved()) cloud.want(s.add); else await admit(s.add); } // 換了一份紀錄的要先重新載入，載入後再加
   if (store.moved()) { location.replace('./'); return new Promise(() => {}); } if (link) history.replaceState(null, '', './');
   document.body.classList.remove('locked'); view.innerHTML = LOADING; return '';
 
+  // 剛才那個 Gmail 還沒加進來，現在用進得來的 Gmail 確認過了：加進去，再問要用哪一個看
+  async function admit(mail) {
+    const me = cloud.mine(); if (mail === me.toLowerCase()) return; document.body.classList.add('locked'); card('<p class="loading" role="status">加進來…</p>'); let bad = ''; try { await cloud.invite([mail]); } catch (e) { bad = e.status === 403 ? '雲端的規則還是舊的，請先到「帳號與同步」更新。' : e.message; }
+    card(`<h1>${bad ? '還沒加成功' : '加進來了'}</h1><p>${bad ? esc(bad) : `之後 <b>${esc(mail)}</b> 在任何一台用 Google 登入，都會直接看到真實行情，有自己的一份紀錄。`}</p>${bad ? '' : `<button class="gg" id="gg">${GOOGLE}現在用這個 Gmail 看</button>`}<button id="stay">先用 ${esc(me)} 看</button><p class="serious" role="alert"></p>`);
+    await new Promise(ok => { $('#stay', view).onclick = ok; const b = $('#gg', view); if (b) b.onclick = () => { b.disabled = true; cloud.signIn(mail).catch(e => { b.disabled = false; $('[role=alert]', view).textContent = e.message; }); }; });
+    document.body.classList.remove('locked'); view.innerHTML = LOADING;
+  }
+
   function screen(ok) {
-    if (s.no) { card(`<h1>歡迎來逛逛</h1><p>接下來看到的是示意資料，每個功能都可以按。</p>${s.gone ? '<p class="mute">沒有留下你的信箱，剛才的登入紀錄已經刪掉了。</p>' : ''}<a class="btn main" id="tour" href="./?tour">我是DD朋友訪客</a>`); return; }
+    if (s.no) {
+      const mail = (s.add || s.mail).toLowerCase(), twice = s.add && s.mail.toLowerCase() !== s.add; // twice：拿來確認的那個，自己也還沒加進來
+      card(`<h1>${s.add ? '還是進不來' : '歡迎來逛逛'}</h1><p>${s.add ? twice ? `拿來確認的 <b>${esc(s.mail)}</b> 也還沒加進來。請換一個看得到真實行情的 Gmail。` : '你選的還是同一個 Gmail。請選另一個看得到真實行情的。' : '接下來看到的是示意資料，每個功能都可以按。'}</p>${s.gone ? '<p class="mute">沒有留下你的信箱，剛才的登入紀錄已經刪掉了。</p>' : ''}<a class="btn main" id="tour" href="./?tour">我是DD朋友訪客</a>
+        <details id="mine" ${s.add ? 'open' : ''}><summary>這是我自己的 Gmail，想看真實行情</summary><p><b>${esc(mail)}</b> 還沒加進來，所以現在只看得到示意資料。加一次就好，選一種：</p><button class="gg" id="vouch">${GOOGLE}用我看得到真實行情的 Gmail 確認</button>
+        <form id="lf"><label>或貼上專用連結<input id="lk" type="password" autocomplete="off" required></label><button>加進來</button></form><p class="serious" role="alert"></p><small>專用連結在看得到真實行情的那一台：按左上角 ≡，打開「帳號與同步」複製。</small></details>`);
+      const say = t => { $('#mine [role=alert]', view).textContent = t; }, v = $('#vouch', view); v.onclick = () => { v.disabled = true; cloud.want(mail); cloud.signIn().catch(e => { cloud.wanted(); v.disabled = false; say(e.message); }); };
+      // 這台有了鑰匙，再登入一次那個 Gmail，就會自己加進來
+      $('#lf', view).onsubmit = async e => { e.preventDefault(); if (!await byLink(inLink($('#lk', view).value))) return say('這條連結打不開，請確認整條都貼上了。'); cloud.signIn(mail).catch(() => ok()); }; cheer(); return;
+    }
 
     const tell = text => { $('[role=alert]', view).textContent = text; };
     const google = !!cloud.conf() && !PW, line = /Line\//.test(navigator.userAgent);
@@ -42,7 +59,7 @@ export async function gate(view, back) {
 
     // 放在手機主畫面的，沒有網址列可以貼連結，所以在這裡貼
     const lf = $('#lf', view); if (lf) lf.onsubmit = async e => { e.preventDefault(); if (await byLink(inLink($('#lk', lf).value))) return ok(); $('[role=alert]', lf).textContent = '這條連結打不開，請確認整條都貼上了。'; };
-    for (const b of view.querySelectorAll('.gate .btn,.gate button')) { b.onpointerenter = () => pals.cheer(true); b.onpointerleave = () => pals.cheer(false); }
+    cheer();
     const gg = $('#gg', view); if (gg) gg.onclick = () => { gg.disabled = true; cloud.signIn().catch(e => { gg.disabled = false; tell(e.message); }); };
     const pf = $('#pf', view); if (pf) pf.onsubmit = async e => {
       const b = $('button', pf), pw = $('#gpw', pf), pe = $('#pe', pf); e.preventDefault(); if (b.disabled) return; b.disabled = true; b.textContent = '開啟中…'; pe.textContent = '';

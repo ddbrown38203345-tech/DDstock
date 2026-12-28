@@ -1,5 +1,5 @@
 rules_version = '2';
-// DDstock 的雲端規則：用專用連結進來過的 Gmail 才進得來，進來的權限都一樣，各存各的紀錄，互相讀不到。其他人登入，什麼都讀不到也寫不進去。
+// DDstock 的雲端規則：用專用連結進來過、或由自己另一個 Gmail 加進來的才進得來，進來的權限都一樣，各存各的紀錄，互相讀不到。其他人登入，什麼都讀不到也寫不進去。
 // GitHub 裡設了 FIREBASE_KEY 的話，每次發布會自己把這一份放上去，不用手動貼。
 // 沒有設的話：把「你的信箱@gmail.com」換成你自己的 Gmail（全部小寫），整份貼到 Firebase 主控台 → Firestore Database → 規則，按「發布」。
 service cloud.firestore {
@@ -12,11 +12,11 @@ service cloud.firestore {
         && (!exists(out()) || get(out()).data.at <= request.auth.token.auth_time);
     }
     function member() { return signed() && (mail() == '你的信箱@gmail.com' || exists(/databases/$(database)/documents/members/$(mail()))); }
-    // 進得來的 Gmail。要加進來，得交出專用連結裡的那把鑰匙，而且只能加自己
+    // 進得來的 Gmail。要加進來，得交出專用連結裡的那把鑰匙：加自己，或由已經進得來的加另一個
     match /members/{email} {
       allow get, list, delete: if member();
-      allow create: if signed() && email == mail() && request.resource.data.keys().hasOnly(['v', 'k'])
-        && request.resource.data.k == get(/databases/$(database)/documents/site/key).data.k;
+      allow create: if signed() && (email == mail() || member() && email == email.lower() && email.matches('[^@/ ]+@[^@/ ]+[.][^@/ ]+') && email.size() < 100)
+        && request.resource.data.keys().hasOnly(['v', 'k']) && request.resource.data.k == get(/databases/$(database)/documents/site/key).data.k;
     }
     // 盤中快照：GitHub 在開盤日放上來，內容和看盤資料一樣上了鎖。只能讀，網頁改不了
     match /site/{id} {

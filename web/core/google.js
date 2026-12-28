@@ -6,7 +6,8 @@ export function readConfig(text) { const g = k => new RegExp(`${k}["']?\\s*[:=]\
 
 // ── 登入：導向 Google，帶著一次性的 state 與 nonce，回來時逐項核對 ──
 // 只要信箱，不要姓名和照片：信箱是用來認帳號的
-export const signInURL = ({ clientId, redirect, state, nonce }) => `${AUTH}?${new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: 'id_token', scope: 'openid email', state, nonce, prompt: 'select_account' })}`;
+// hint：這次想登入哪一個 Gmail，Google 的畫面會先選好
+export const signInURL = ({ clientId, redirect, state, nonce, hint }) => `${AUTH}?${new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: 'id_token', scope: 'openid email', state, nonce, ...(hint ? { login_hint: hint } : { prompt: 'select_account' }) })}`;
 export function readReturn(hash) { const p = new URLSearchParams(String(hash).replace(/^#/, '')); return p.get('state') && (p.get('id_token') || p.get('error')) ? { state: p.get('state'), token: p.get('id_token') || '', error: p.get('error') || '' } : null; }
 export function claims(jwt) { try { return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(String(jwt).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)))); } catch { return null; } }
 // 憑證必須是發給這個網站、這一次登入、還沒過期的。簽章由 Firebase 檢查
@@ -62,8 +63,8 @@ export function firebase({ conf, auth, net = (...a) => fetch(...a), now = Date.n
     async putFg(d) { await db(at('site', 'fg'), field({ d: { stringValue: d }, v: ONE })); },
     async dropFg() { try { await db(at('site', 'fg'), { method: 'DELETE' }); } catch (e) { if (e.status !== 404) throw e; } },
     async share(k) { await db(KEY + only('k', 'v'), field({ k: { stringValue: k }, v: ONE })); },
-    // 把現在這個 Gmail 加進來：交出專用連結裡的鑰匙，規則核對過才收
-    async join(k) { await db(at('members', me()) + '?currentDocument.exists=false', field({ v: ONE, k: { stringValue: k } })); },
+    // 把現在這個 Gmail 加進來：交出專用連結裡的鑰匙，規則核對過才收。mail：進得來的人，把自己的另一個 Gmail 加進來
+    async join(k, mail = me()) { await db(at('members', mail) + '?currentDocument.exists=false', field({ v: ONE, k: { stringValue: k } })); },
     async members() { return ((await db(`${DB}${root}/members?pageSize=300`)).documents || []).map(d => decodeURIComponent(d.name.split('/').at(-1))).sort(); },
     async remove(mail) { await db(at('members', mail), { method: 'DELETE' }); },
     // 登出所有裝置（1.8.4 之前貼的規則沒有這一項，會是 403，標成 old）：記下現在的時間，在這之前登入的，規則一律不給讀寫。時間用 Google 給的，不看這台的時鐘
