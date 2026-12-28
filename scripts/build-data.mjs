@@ -95,11 +95,11 @@ async function real() {
   raw.us = idx; raw.amount = Object.fromEntries(raw.taiex.filter(r => r[5] > 0).map(r => [r[0], r[5]]));
   log(`加權指數 ${raw.twii[0][0]} ～ ${last}，共 ${raw.twii.length} 日；櫃買指數 ${raw.otc.length} 日`);
 
-  // 證交所的公開資料隔天清晨才換成當天的。大盤已經有今天、上市個股還沒有時，先用 Yahoo 當天的收盤，隔天早上會換回官方的
+  // 證交所的公開資料隔天清晨才換成當天的，櫃買中心的網站偶爾連不上。大盤已經有今天、個股還沒有時，先用 Yahoo 當天的收盤，官方的到了就換回來
   let E = await readCache('early'); const exNow = await readCache('exAll') || {}, exOn = id => [...raw.exdiv[id] || [], ...exNow[id] || []].some(e => e.date === last) || raw.splits.some(s => s[1] === id && s[0] === last);
-  if (!OFFLINE && !settled(E, last) && lagging(raw.quotes, last).length) {
-    log('證交所還沒換成當天的，上市股票先用 Yahoo 的收盤'); const t0 = Date.now(); E = await early({ quotes: raw.quotes, last, prev: cal.at(-2), ex: exOn, stop: () => Date.now() - t0 > 15 * 60e3 }); const n = Object.keys(E.rows).length; log(`  補好 ${n} 檔，${E.bad} 檔沒有`);
-    if (E.bad > n) failures.push({ name: 'early', error: `上市當天收盤只補到 ${n} 檔`, stale: null }); await writeCache('early', E);
+  const have = settled(E, last) ? E : null, late = lagging(raw.quotes, last).filter(id => !have?.rows[id]); if (!OFFLINE && late.length) {
+    log(`官方還沒換成當天的，${late.length} 檔先用 Yahoo 的收盤`); const t0 = Date.now(); E = await early({ quotes: raw.quotes, last, prev: cal.at(-2), have, ex: exOn, stop: () => Date.now() - t0 > 15 * 60e3 }); const n = Object.keys(E.rows).length; log(`  一共補好 ${n} 檔，${E.bad} 檔沒有`);
+    if (E.bad > n) failures.push({ name: 'early', error: `當天收盤只補到 ${n} 檔`, stale: null }); await writeCache('early', E);
   }
   if (E?.date === last) Object.assign(raw, mergeEarly(raw, E)); const got = E?.date === last ? E.days : {};
 
