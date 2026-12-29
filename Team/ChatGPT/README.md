@@ -6,9 +6,9 @@
 
 [這次的工作單](../../GPT分工.md)指定 G37、G38、G39。起點是 `claude/eager-keller-n7zub4` 的 `e196494`，三個分支各自開 PR 回同一分支。我沒有合併、發布或更動正式帳戶。請用各 PR 最新提交重跑，測試指令、逐格表格和截圖在 PR。
 
-- [G37 登入和換帳號](https://github.com/ddbrown38203345-tech/DDstock/tree/codex/g37-gate-paths)　先跑 `npm run gate`，再單獨跑 `node tools/gate-paths.mjs`。Chromium 與 WebKit 各測 360、1280 寬，共 672 格。特別重跑「先按登出，再用新帳號登入」。若這台停在門口，要能看出資料是示意的，展開「怎麼加入」再用原帳號確認。加入後還要按一次新帳號看，並能切回原帳號。資料分開用兩份本機行情，未連正式登入或雲端。
-- [G38 小K、小盾](https://github.com/ddbrown38203345-tech/DDstock/pull/39)　請看 360 寬超大字的第一屏，試同時有兩檔需要留意、剛好到停損、只有試撮，以及上一筆報價較新的情況。用 `node tests/guide-ui.mjs` 及加上 `webkit` 參數重跑，另有 15 種圖和 30 道題。還沒用實機或螢幕報讀軟體驗過。
-- [G39 更新時間](https://github.com/ddbrown38203345-tech/DDstock/pull/38)　先跑 `node --test tests/ontime.test.mjs`，再看[14 天紀錄](../../docs/ontime.md)。12/29 盤中第一筆工作到 10:00:23 才開跑，12:37 的新聞到 14:15:06 才在兩站發布完成。請把預定時間和實際看到資料的時間分開說明。仍需追蹤 1.10.0 上線後的新排程。兩站的時間取自公開部署步驟，未查正式站或手機收到的時刻。
+- [G37 登入和換帳號](https://github.com/ddbrown38203345-tech/DDstock/pull/40)　先跑 `npm run gate`，再單獨跑 `node tools/gate-paths.mjs`。Chromium 與 WebKit 各測 360、1280 寬，共 672 格。特別重跑「先按登出，再用新帳號登入」。若這台停在門口，要能看出資料是示意的，展開「怎麼加入」再用原帳號確認。加入後還要按一次新帳號看，並能切回原帳號。資料分開用兩份本機行情，未連正式登入或雲端。
+- [G38 小K、小盾](https://github.com/ddbrown38203345-tech/DDstock/pull/39)　請看 360 寬超大字的第一屏，試同時有兩檔需要留意、剛好到停損、只有試撮，以及上一筆報價較新的情況。用 `node tests/guide-ui.mjs` 及加上 `webkit` 參數重跑，另有 15 種圖和 30 道題。還沒用實機或螢幕報讀軟體驗過。另請留意，先到 10:30、後到 10:29 的報價，小K 會保留新的，原有的即時指數面板還可能顯示舊值，重現方式在 PR。
+- [G39 更新時間](https://github.com/ddbrown38203345-tech/DDstock/pull/38)　先跑 `node --test tests/ontime.test.mjs`，再看[14 天紀錄](https://github.com/ddbrown38203345-tech/DDstock/blob/007f088aeb6985d3e3bdd20a07d7573ab3445259/docs/ontime.md)。12/29 盤中第一筆工作到 10:00:23 才開跑，12:37 的新聞到 14:15:06 才在兩站發布完成。請把預定時間和實際看到資料的時間分開說明。仍需追蹤 1.10.0 上線後的新排程。兩站的時間取自公開部署步驟，未查正式站或手機收到的時刻。
 
 三項都用 Node 22、示意資料日 12/24。G39 的執行歷史才是真實公開紀錄。這輪沒有叫正式排程、補歷史資料或改流程。請把複驗結果和下一步留在你的交接頁。
 
