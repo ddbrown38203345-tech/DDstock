@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { makeFill, makeMeter, official, plus, redo, toB, toK, VER } from '../lib/fill.mjs';
 import { pack, scaleOf, unpack } from '../web/core/kbars.js';
 
@@ -96,6 +97,16 @@ test('做到次數用完就停，沒做的留在隊伍；暫時抓不到的跳�
   const a = setup(c, {}, 2), q = T(); await a.F.run(q); assert.deepEqual(q, [['margin', '3333']]); assert.equal(a.mem['c/2222'].mgFull, true);
   const b = setup(c, { fail: (k, id) => id === '2222' ? 'HTTP 500' : '' }), r = T(); await b.F.run(r); assert.deepEqual(r, []); assert.equal(b.mem['c/2222'].mgFull, undefined); assert.equal(b.mem['c/3333'].mgFull, true);
   const d = setup(c, {}, 10), s = T(); await d.F.run(s, 8); assert.deepEqual(s, [['margin', '3333']]); assert.equal(d.meter.left, 8);
+});
+test('兩次更新靠得很近：前一次留 30 次，後一次的大盤、法人總額和融資還問得到', async () => {
+  const ids = Array.from({ length: 700 }, (_, i) => String(1000 + i)), F = m => makeFill({ P: source().P, read: async () => ({}), write: async () => {}, log: () => {}, meter: m, cal: CAL, last: LAST, today: TODAY }), T = () => ids.map(id => ['margin', id]);
+  const market = async m => { let n = 0; for (let i = 0; i < 9; i++) if (await m.call(async () => 1)) n++; return n; }; // 大盤那一段最多問九次
+  const a = makeMeter({ limit: 560 }); assert.equal(await market(a), 9); await F(a).run(T(), 30); assert.equal(a.left, 30);
+  const b = makeMeter({ limit: 560, book: a.book }), q = T(); assert.equal(await market(b), 9, '後一次的大盤要全部問得到'); await F(b).run(q, 30); assert.equal(q.length, 700, '逐檔的等次數恢復再做'); assert.equal(b.left, 21);
+  // 沒有留的時候就是 12/29 晚上的情形
+  const c = makeMeter({ limit: 560 }); await F(c).run(T()); assert.equal(await market(makeMeter({ limit: 560, book: c.book })), 0);
+  const code = readFileSync(new URL('../scripts/build-data.mjs', import.meta.url), 'utf8'); assert.match(code, /const KEEP = FILL \? 0 : 30;/);
+  const runs = [...code.matchAll(/F\.run\((.*?)\); /g)]; assert.equal(runs.length, code.split('F.run(').length - 1); for (const [, x] of runs) assert.match(x, /KEEP/, '逐檔查的都要留次數：' + x);
 });
 test('換算過分割的低價存四位小數，一般股價維持兩位', () => {
   const low = [['2026-01-05', 1.1136, 1.1223, 1.1091, 1.1182, 1e6], ['2026-01-06', 1.1182, 1.13, 1.11, 1.1273, 1e6]], u = unpack(toK({ bars: low, adj: low.map(r => r[4]) })); assert.equal(scaleOf(low), 1e4); assert.ok(Math.abs(u.bars[0][4] - 1.1182) < 1e-9);

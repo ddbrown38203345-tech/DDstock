@@ -29,7 +29,8 @@ import { mergeTraps } from '../web/core/trap.js';
 const OUT = process.env.OUT_DIR || 'web/data', CACHE = process.env.CACHE_DIR || 'cache', args = process.argv.slice(2), has = a => args.includes(a), log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const MAX_CORE = Number(process.env.MAX_DEEP || 950), YAHOO_MS = Number(process.env.YAHOO_MIN || 25) * 60e3, FILL = args.find(a => /^--fill(=[\d.]+)?$/.test(a)), NEWS = has('--news') && !has('--no-fetch'), OFFLINE = has('--no-fetch') || NEWS || !!FILL;
 // FinMind 免費額度：匿名每小時 300 次、有金鑰 600 次。留一點餘裕；用過的次數記在快取裡，一小時內重跑也不會超過
-// 只補歷史時再少用 30 次，留給緊接在後面的更新查大盤、法人總額和融資
+// 每次都留 30 次，給緊接在後面的更新查大盤、法人總額和融資。只補歷史的直接少用 30 次，一般更新在逐檔查的時候停在 KEEP
+const KEEP = FILL ? 0 : 30;
 const LIMIT = Number(process.env.FINMIND_BUDGET || (process.env.FINMIND_TOKEN ? 560 : 280)), meter = makeMeter({ limit: has('--no-fetch') || has('--demo') ? 0 : FILL ? Math.max(0, LIMIT - 30) : LIMIT, book: await readCache('fm-used') || [], onStop: error => { log('  FinMind 額度用完，剩下的下次再補'); failures.push({ name: 'finmind', error }); } }), fm = fn => meter.call(fn);
 // 快取還沒有內容時，離線重算也不發送請求。新聞快更只例外更新既有的新聞與公司公告。
 // 解析器可能把空白成交量轉成 0。比對兩市各自的基本欄位和筆數，單一公司真的為 0 仍可保留。
@@ -148,7 +149,7 @@ async function real() {
         for (const d of cal.filter(d => d > b.bars.at(-1)[0] && d < (q?.date || last))) { const day = await dayOf(d), r = day[id]; if (r) b = { bars: [...b.bars, [d, ...r]], adj: [...b.adj, r[3]] }; else if (!Object.keys(day).length) { why = 'gap'; lost = official(id, c); } }
         if (ev.some(e => e.date >= c.at)) why = 'ex'; else if (c.at < addDays(today, -30 - hash(id) % 15)) why = 'old'; else if (jumped(withQuote(b, q), 1)) why = 'jump'; else if (!c.dv || !c.sp) why = 'div';
       }
-      const again = b && redo(id, c, b, listed) && meter.left >= 3; if (again) why ||= 'redo'; // 用舊方法換過的，重抓來源再換一次
+      const again = b && redo(id, c, b, listed) && meter.left >= KEEP + 3; if (again) why ||= 'redo'; // 用舊方法換過的，重抓來源再換一次
       if (why && !OFFLINE && !(c?.none > addDays(today, -3))) {
         if (Date.now() - t0 > YAHOO_MS) skip++;
         else try {
@@ -186,12 +187,12 @@ async function real() {
   if (has('--no-fetch') || NEWS) { await Promise.all([usa(), big()]); if (NEWS) await writeCache('fm-used', meter.book); }
   else {
     // 平常：法人和 Yahoo 的日 K 同時抓，並留一些次數給有異常的日 K。只補歷史（--fill）時，這些都不用做
-    const daily = async () => { await chipDaily(); const upto = await F.ready(), T = await F.chips(top, upto); await F.run(T, Math.min(45, Math.floor(meter.left / 5))); return [upto, T]; };
+    const daily = async () => { await chipDaily(); const upto = await F.ready(), T = await F.chips(top, upto); await F.run(T, Math.max(KEEP, Math.min(45, Math.floor(meter.left / 5)))); return [upto, T]; };
     // 兩輪靠得太近時，免費次數還沒恢復：先等，才問得到法人資料出到哪一天。--fill 後面沒有寫小時的不等
     const end = Date.now() + Number(FILL?.split('=')[1] || 0) * 36e5, pause = () => meter.pause(end, sleep, log); if (FILL) await pause();
     const [upto, T] = FILL ? [await F.ready()] : (await Promise.all([daily(), price().then(usa), big()]))[0], H = await F.history(top, rest);
     const queue = [...H.urgent, ...(T || await F.chips(top, upto)), ...await F.margins(top.filter(id => (raw.quotes[id]?.mk || mk[id]) !== '上櫃'), mgAt), ...H.top, ...await F.chips(rest.filter(id => !/^00/.test(id)), upto), ...H.rest], n0 = queue.length;
-    do { await F.run(queue); await writeCache('fm-used', meter.book); } while (queue.length && await pause());
+    do { await F.run(queue, KEEP); await writeCache('fm-used', meter.book); } while (queue.length && await pause());
     // 給 GitHub 的流程判斷：什麼都沒補到就不用再存一份快取
     if (FILL) { log(queue.length ? `還有 ${queue.length} 件沒補，下次接著補` : '歷史都補齊了'); if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `changed=${queue.length < n0}\n`); return null; }
   }
