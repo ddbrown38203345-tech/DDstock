@@ -305,3 +305,55 @@ test('對照 README 分清 GitHub 開始和主要工作開跑，首筆缺工作�
   assert.match(line(),/工作開跑.+無法確認/);
   assert.doesNotMatch(line(),/晚 122\.0 分/);
 });
+
+test('14 天第一日凌晨收到昨天的排程，不能塞進今天晚上的班，發布表也不收', () => {
+  const at = Date.parse('2027-01-18T06:47:00+08:00'); // 1/5 是第一天，1/4 週一
+  const record = (id,flow,time) => {
+    const created = Date.parse('2027-01-05T' + time + '+08:00');
+    return { id, flow, created, started:created, state:'成功' };
+  };
+  const runs = [record(801,'update','00:23'),record(802,'watch','00:10'),record(803,'update','07:10'),record(804,'watch','09:01')];
+  const rows = compare(at,runs).filter(g => g.day === '2027-01-05');
+  assert.deepEqual(rows.flatMap(g => g.observed.map(r => r.id)),[803,804]);
+  assert.ok(rows.every(g => g.missing !== null));
+  assert.equal(rows.find(g => g.period === '21:23').missing,1);
+  assert.equal(rows.find(g => g.period === '美股').missing,3);
+  assert.doesNotMatch(report({ at,runs }),/runs\/80[12]\)/);
+  // 視窗內的跨日延遲，仍要回到前一日的排程。
+  const delayed = project([run(805,'update','12-30 00:23')],'schedule');
+  const kept = compare(after,delayed).filter(g => g.observed.length);
+  assert.deepEqual(kept.map(g => [g.day,g.period,g.missing]),[['2026-12-29','21:23',0]]);
+  assert.match(report({ at:after,runs:delayed }),/12-29 .+ 21:23 .+12-30 00:23:00.+180\.0/);
+});
+
+test('第一天逢 1.9.0 改版，跨過 18:42 才開始的更新仍以原時段分版', () => {
+  const at = Date.parse('2027-01-10T12:00:00+08:00');
+  const runs = project([run(1,'update','12-28 19:10'),run(2,'update','12-28 21:59')],'schedule');
+  const rows = compare(at,runs).filter(g => g.day === '2026-12-28' && g.observed.length);
+  assert.deepEqual(rows.map(g => [g.period,g.modern,g.observed[0].id]),[['17:43',false,1],['21:23',true,2]]);
+});
+
+test('後一筆只能是早報，反推 09:42 第一筆必為清晨，不可把兩筆都塞進早報', () => {
+  const runs = project([run(2,'update','12-30 10:12'),run(1,'update','12-30 09:42')],'schedule');
+  const pair = compare(after,runs).filter(g => g.day === '2026-12-30' && ['06:47','09:37'].includes(g.period));
+  assert.deepEqual(pair.map(g => [g.missing,g.observed.map(r => r.id)]),[[0,[1]],[0,[2]]]);
+  assert.deepEqual(pair.map(g => g.observed[0].possible.map(hm)),[['06:47'],['09:37']]);
+  const chain = project([run(1,'update','12-30 09:42'),run(2,'update','12-30 12:37'),run(3,'update','12-30 12:45')],'schedule');
+  const bound = compare(after,chain).filter(g => g.observed.length);
+  assert.deepEqual(bound.map(g => [g.period,g.observed.map(r => r.id)]),[['06:47',[1]],['09:37',[2]],['12:37',[3]]]);
+});
+
+test('仍有歧義或完全未配對時，分開列出收到的紀錄，不假定某一班有跑或沒跑', () => {
+  const runs = project([run(1,'update','12-30 09:42'),run(2,'update','12-30 12:59')],'schedule');
+  const rows = compare(after,runs).filter(g => g.day === '2026-12-30');
+  const morning = rows.filter(g => ['06:47','09:37'].includes(g.period));
+  assert.ok(morning.every(g => g.missing === null && !g.observed.length));
+  assert.deepEqual(rows.flatMap(g => g.observed.map(r => r.id)).sort(),[1,2]);
+  assert.equal(rows.find(g => g.period === '12:37').missing,0);
+  const text = report({ at:after,runs });
+  for (const name of ['06:47','09:37']) assert.ok(text.includes('| 12-30 | update | ' + name + ' | 待核 | 待核 |'));
+  assert.match(text,/\| 12-30 \| update \| 待核.*09:42:00/);
+  const early = compare(after,project([run(3,'update','12-30 00:24')],'schedule')).filter(g => g.day === '2026-12-30');
+  assert.equal(early.find(g => g.period === '未配對')?.observed[0].id,3);
+  assert.equal(early.find(g => g.period === '21:23').observed.length,0);
+});

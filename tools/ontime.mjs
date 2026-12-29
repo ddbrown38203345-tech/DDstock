@@ -60,9 +60,9 @@ function period(flow, at) {
   if (flow === 'close') return time < '10:00' ? '清晨' : time < '19:00' ? '盤後' : '晚上';
   return time;
 }
-export function schedule(now, calendar) {
-  const start = since(now), out = [];
-  for (let utc = start + TW - DAY; utc <= now; utc += DAY) {
+export function schedule(now, calendar, start = since(now)) {
+  const out = [];
+  for (let utc = Math.floor(start / DAY) * DAY; utc <= now; utc += DAY) {
     const w = new Date(utc).getUTCDay();
     for (const [flow, rows] of Object.entries(TABLE)) for (const r of rows) {
       const at = utc + r.offset;
@@ -74,9 +74,7 @@ export function schedule(now, calendar) {
 }
 
 // GitHub 的 runs 不給觸發用的 cron。依建立時間先後、各配一次，兩方向求可行的最早和最晚。
-// 有多種對法只報範圍。三小時觀察窗還沒結束時，整組差額暫列待觀察。
-function match(row, now) {
-  const { slots, observed } = row;
+function match(slots, observed) {
   function bounds(forward) {
     let i = forward ? 0 : slots.length - 1;
     for (const r of forward ? observed : [...observed].reverse()) {
@@ -88,43 +86,60 @@ function match(row, now) {
     }
     return true;
   }
-  row.pending = 0;
-  if (row.uncertain || !bounds(true) || !bounds(false)) {
-    row.missing = null;
-    for (const r of observed) r.possible = [];
-  } else {
-    const gap = slots.length - observed.length;
-    row.pending = now < slots.at(-1) + WAIT ? gap : 0;
-    row.missing = gap - row.pending;
-  }
+  return bounds(true) && bounds(false);
 }
 export function compare(now, runs, calendar) {
-  const groups = new Map();
-  for (const s of schedule(now, calendar)) {
-    const key = `${s.day}-${s.flow}-${s.period}`;
+  const start = since(now), groups = new Map();
+  // 多看窗前的三小時。第一天半夜收到昨天的排程，仍配給昨天，最後一起排除。
+  for (const s of schedule(now,calendar,start - WAIT)) {
+    const key = `${s.day}-${s.flow}-${s.period}-${s.modern}`;
     if (!groups.has(key)) groups.set(key, { ...s, slots: [], observed: [] });
     groups.get(key).slots.push(s.at);
   }
   const rows = [...groups.values()];
-  for (const r of runs.filter(r => FLOWS.includes(r.flow) && r.created >= since(now) && r.created <= now).sort((a,b) => a.created - b.created)) {
-    const flow = rows.filter(g => g.flow === r.flow), eligible = flow.filter(g => g.slots.some(t => t <= r.created && r.created <= t + WAIT));
-    const free = eligible.filter(g => g.slots.length > g.observed.length);
-    const possible = free.length ? free : eligible;
-    let group = possible.at(-1);
-    if (possible.length !== 1) {
-      // 清晨 06:47 晚到可能跨到 09:37。跨組或跨窗就保留執行，但不判定缺次。
-      const affected = possible.length ? possible : flow.filter(g => g.day === date(r.created));
-      for (const g of affected) g.uncertain = true;
-      group ??= affected.at(-1);
-      if (!group) {
-        group = { day: date(r.created), flow: r.flow, period: '未配對', at: r.created, modern: r.created >= V1_9_0, market: market(date(r.created),calendar), slots: [], observed: [], uncertain: true };
-        rows.push(group);
+  function assign(r, choices) {
+    if (!r.possible.length || choices.length !== 1) for (const g of choices) g.uncertain = true;
+    if (choices.length === 1) choices[0].observed.push(r);
+    else {
+      const day = date(r.created);
+      rows.push({ day, flow:r.flow, period:'未配對', at:r.created, modern:r.created >= V1_9_0,
+        market:market(day,calendar), slots:[], observed:[r], uncertain:true });
+    }
+  }
+  for (const flow of FLOWS) {
+    const plans = rows.filter(g => g.flow === flow), batches = [];
+    const seen = runs.filter(r => r.flow === flow && r.created >= start && r.created <= now).sort((a,b) => a.created - b.created);
+    // 跨組的候選一起配。依時間排列，下一筆只可能和最後一批有交集。
+    for (const r of seen) {
+      const choices = plans.filter(g => g.slots.some(t => t <= r.created && r.created <= t + WAIT));
+      if (!choices.length) {
+        // 超出觀察窗，不能拿當天尚未到的時段補。
+        assign({ ...r, possible:[] }, plans.filter(g => g.day === date(r.created) && g.at <= r.created));
+        continue;
+      }
+      let batch = batches.at(-1);
+      if (!batch?.plans.has(choices[0])) { batch = { plans:new Set(), observed:[] }; batches.push(batch); }
+      for (const g of choices) batch.plans.add(g);
+      batch.observed.push({ ...r });
+    }
+    for (const { plans, observed } of batches) {
+      const owner = new Map();
+      for (const g of plans) for (const slot of g.slots) owner.set(slot,g);
+      const ok = match([...owner.keys()],observed);
+      for (const r of observed) {
+        if (!ok) r.possible = [];
+        assign(r, ok ? [...new Set(r.possible.map(t => owner.get(t)))] : [...plans]);
       }
     }
-    group.observed.push({ ...r });
   }
-  for (const g of rows) match(g,now);
-  return rows.sort((a,b) => a.at - b.at);
+  for (const g of rows) {
+    g.observed.sort((a,b) => a.created - b.created);
+    if (g.uncertain) { g.missing = g.pending = null; continue; }
+    const gap = g.slots.length - g.observed.length;
+    g.pending = now < g.slots.at(-1) + WAIT ? gap : 0;
+    g.missing = gap - g.pending;
+  }
+  return rows.filter(g => g.at >= start).sort((a,b) => a.at - b.at);
 }
 
 function numeric(t) {
@@ -314,12 +329,17 @@ export function report({ at, runs, dispatch = [], calendar, warnings = [], calls
     '## 每個時段', '', '時間表按當時已進 main 的版本計算。密集排程只知道整組差幾次。', '',
     '| 日期 | 流程 | 當天應排的台灣時間 | 收到 | 未見 | 待觀察 |',
     '|---|---|---|---:|---:|---:|');
-  for (const g of rows) out.push(`| ${g.day.slice(5)} | ${g.flow} | ${g.slots.map(hm).join('、') || '待核'} | ${counts([g]).slice(1).join(' | ')} |`);
+  for (const g of rows) {
+    const stats = counts([g]).slice(1);
+    if (g.uncertain && g.slots.length) stats[0] = '待核';
+    out.push(`| ${g.day.slice(5)} | ${g.flow} | ${g.slots.map(hm).join('、') || '待核'} | ${stats.join(' | ')} |`);
+  }
   out.push('','## 每次執行','',
     '排程未提供原始 cron。依建立順序一筆配一次，只列三小時內可配到的最早與最晚時刻。晚幾分按 GitHub 開始時間計，工作真正排到執行器的時間另列。只標「收到」時沒有可靠的首次開始時間。點時間可看原始紀錄。','',
     '| 日期 | 流程 | 可能排程 | GitHub 開始 | 晚幾分 | 工作開跑 | 再等幾分 | 結果 |','|---|---|---|---|---:|---|---:|---|');
   for (const g of rows) for (const r of g.observed) {
-    const candidates = r.possible.map(hm), when = candidates.length > 1 ? candidates[0] + '～' + candidates.at(-1) : candidates[0] || '待核';
+    const candidates = r.possible.map(hm), span = candidates.length > 1 ? candidates[0] + '～' + candidates.at(-1) : candidates[0];
+    const when = g.period === '未配對' && span ? `待核（${span}）` : span || '待核';
     const delay = r.started ? range(r.possible.map(t => r.started - t)) : '—';
     out.push(`| ${g.day.slice(5)} | ${g.flow} | ${when} | ${link(r,g.day)} | ${delay} | ${clock(r.first,g.day)} | ${r.first && r.started ? minutes(r.first-r.started) : '—'} | ${r.state} |`);
   }
@@ -332,7 +352,7 @@ export function report({ at, runs, dispatch = [], calendar, warnings = [], calls
       out.push(`| ${day.slice(5)} | ${r.flow} | ${link(r,day)} | ${clock(r.pages,day)} | ${clock(r.host,day)} | ${r.both && r.started ? minutes(r.both-r.started) : '—'} | ${info} |`);
     }
   }
-  releases(runs.filter(r => r.flow === 'update'));
+  releases(rows.filter(g => g.flow === 'update').flatMap(g => g.observed));
   out.push('','### 另叫的流程（workflow_dispatch）','',
     '包含手動或其他程式叫醒的 update 和 watch。執行紀錄無法單憑時間證明是誰叫的。這些都不計入上方排程。','');
   releases([...dispatch]);
