@@ -112,7 +112,7 @@ export const snap = async k => signed() ? (P ??= provider(conf())).board(k) : nu
 // 富果金鑰：每個 Gmail 共用一份。還沒登入就沒有
 export const putFg = d => P.putFg(d), dropFg = () => P.dropFg();
 // 把自己的其他 Gmail 加進來，之後在任何一台用 Google 登入就進得來。本來就在名單裡的不算錯
-export async function invite(mails) { P ??= provider(conf()); const have = new Set(await P.members()); for (const m of mails) if (!have.has(m)) await P.join(rawKey(), m); return P.members(); }
+export async function invite(mails) { P ??= provider(conf()); const have = new Set((await P.members()).map(m => m.mail)); for (const m of mails) if (!have.has(m)) await P.join(rawKey(), m); return P.members(); }
 export const share = k => P.share(k), info = () => P.info(), members = () => P.members(), remove = m => P.remove(m), sendPush = (o, name) => P.sendPush(o, name), ackPush = () => P.ackPush();
 // 門口（gate.js）：登入，拿打開真實行情的鑰匙；不碰這台的任何紀錄。back：從 Google 回來時網址帶的內容
 // 回傳 key 鑰匙（還沒放過是空字串）、no 還沒加進來的 Gmail（gone 登入紀錄刪掉了沒；mail 是哪一個，只留在這一頁）、again 要重新登入、err 為什麼不行

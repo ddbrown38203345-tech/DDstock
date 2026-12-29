@@ -1,5 +1,5 @@
 // 共用：格式化、資料讀取、本機儲存、自選清單
-export const VERSION = '1.10.0';
+export const VERSION = '1.10.1';
 import { unpack, alignChip } from './core/kbars.js';
 import { GUEST, LOCKED, open } from './lock.js';
 import { ID, listLimit, MAX_ALARMS } from './core/backup.js';

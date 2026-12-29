@@ -176,6 +176,7 @@ jobs:
         env:
           FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          MY_GMAILS: ${{ secrets.MY_GMAILS }}   # 選用：自己的 Gmail，一行一個。名單上的登入就看得到真實行情
           HOST_NAME: ${{ vars.HOST_NAME || 'ddbrown1014' }}   # 網址開頭的名字
   # 每月一次，把檢查結果存進「資料檢查紀錄.md」。只有這一步能寫進專案，而且拿不到任何密鑰。存不進去不算更新失敗，下一次更新會再試
   record:

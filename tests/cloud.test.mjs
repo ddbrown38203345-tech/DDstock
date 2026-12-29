@@ -91,7 +91,7 @@ test('共用的富果金鑰：放、讀、刪都只碰 site/fg；還沒放、規
 test('把自己的 Gmail 加進來：只能加自己，要交出鑰匙，已經有的不重寫；名單看得到、移得掉', async () => {
   const T = await talk(); T.log.length = 0; await T.P.join('KEY'); assert.deepEqual(T.log, [['PATCH', 'members/a@example.com?currentDocument.exists=false', { v: I(1), k: S('KEY') }]]);
   T.log.length = 0; await T.P.join('KEY', 'b+1@example.com'); assert.equal(T.log[0][1], 'members/b+1@example.com?currentDocument.exists=false', '加自己的另一個 Gmail');
-  T.say = () => [200, { documents: [{ name: 'projects/demo-dd/databases/(default)/documents/members/b+1@example.com' }, { name: 'x/members/a@example.com' }] }]; assert.deepEqual(await T.P.members(), ['a@example.com', 'b+1@example.com']); T.say = () => [200, {}]; assert.deepEqual(await T.P.members(), []);
+  T.say = () => [200, { documents: [{ name: 'projects/demo-dd/databases/(default)/documents/members/b+1@example.com', fields: { v: I(1), g: I(1) } }, { name: 'x/members/a@example.com', fields: { v: I(1) } }] }]; assert.deepEqual(await T.P.members(), [{ mail: 'a@example.com', fixed: false }, { mail: 'b+1@example.com', fixed: true }]); T.say = () => [200, {}]; assert.deepEqual(await T.P.members(), []);
   T.log.length = 0; await T.P.remove('b+1@example.com'); assert.deepEqual(T.log, [['DELETE', 'members/b+1@example.com', undefined]]);
 });
 test('手機通知的設定放在自己那一份；回條讀得到；刪除帳號時，紀錄、通知設定、名單和登入紀錄一起刪', async () => {

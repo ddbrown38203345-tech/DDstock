@@ -4,6 +4,9 @@ export const ready = c => /^[\w-]{20,80}$/.test(c?.apiKey || '') && /^[a-z][a-z0
 // 從 Firebase 主控台複製的整段文字裡，挑出需要的三個值
 export function readConfig(text) { const g = k => new RegExp(`${k}["']?\\s*[:=]\\s*["']([^"'\\s]+)["']`).exec(text)?.[1] || ''; return { apiKey: g('apiKey'), projectId: g('projectId'), clientId: /[\w-]{10,100}\.apps\.googleusercontent\.com/.exec(text)?.[0] || '' }; }
 
+// 一段文字裡的信箱，全部小寫、不重複。odd 是不像信箱的
+export function mailsIn(text) { const all = [...new Set(String(text || '').toLowerCase().split(/[\s,;，、；]+/).filter(Boolean))], ok = m => m.length < 100 && /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(m); return { all: all.filter(ok), odd: all.filter(m => !ok(m)) }; }
+
 // ── 登入：導向 Google，帶著一次性的 state 與 nonce，回來時逐項核對 ──
 // 只要信箱，不要姓名和照片：信箱是用來認帳號的
 // hint：這次想登入哪一個 Gmail，Google 的畫面會先選好
@@ -65,7 +68,8 @@ export function firebase({ conf, auth, net = (...a) => fetch(...a), now = Date.n
     async share(k) { await db(KEY + only('k', 'v'), field({ k: { stringValue: k }, v: ONE })); },
     // 把現在這個 Gmail 加進來：交出專用連結裡的鑰匙，規則核對過才收。mail：進得來的人，把自己的另一個 Gmail 加進來
     async join(k, mail = me()) { await db(at('members', mail) + '?currentDocument.exists=false', field({ v: ONE, k: { stringValue: k } })); },
-    async members() { return ((await db(`${DB}${root}/members?pageSize=300`)).documents || []).map(d => decodeURIComponent(d.name.split('/').at(-1))).sort(); },
+    // fixed：GitHub 的名單（MY_GMAILS）放上來的，只在這裡移除的話，下次發布會再加回來
+    async members() { return ((await db(`${DB}${root}/members?pageSize=300`)).documents || []).map(d => ({ mail: decodeURIComponent(d.name.split('/').at(-1)), fixed: !!d.fields?.g })).sort((a, b) => a.mail < b.mail ? -1 : 1); },
     async remove(mail) { await db(at('members', mail), { method: 'DELETE' }); },
     // 登出所有裝置（1.8.4 之前貼的規則沒有這一項，會是 403，標成 old）：記下現在的時間，在這之前登入的，規則一律不給讀寫。時間用 Google 給的，不看這台的時鐘
     async expire() { try { await db(at('out', uid()), field({ at: { integerValue: String(claims(await token(true)).iat) } })); } catch (e) { e.old = e.status === 403; throw e; } },

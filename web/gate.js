@@ -41,9 +41,9 @@ export async function gate(view, back) {
   function screen(ok) {
     if (s.no) {
       const mail = (s.add || s.mail).toLowerCase(), twice = s.add && s.mail.toLowerCase() !== s.add; // twice：拿來確認的那個，自己也還沒加進來
-      card(`<h1>${s.add ? '還是進不來' : '歡迎來逛逛'}</h1><p>${s.add ? twice ? `拿來確認的 <b>${esc(s.mail)}</b> 也還沒加進來。請換一個看得到真實行情的 Gmail。` : '你選的還是同一個 Gmail。請選另一個看得到真實行情的。' : '接下來看到的是示意資料，每個功能都可以按。'}</p>${s.gone ? '<p class="mute">沒有留下你的信箱，剛才的登入紀錄已經刪掉了。</p>' : ''}<a class="btn main" id="tour" href="./?tour">我是DD朋友訪客</a>
-        <details id="mine" ${s.add ? 'open' : ''}><summary>這是我自己的 Gmail，想看真實行情</summary><p><b>${esc(mail)}</b> 還沒加進來，所以現在只看得到示意資料。加一次就好，選一種：</p><button class="gg" id="vouch">${GOOGLE}用我看得到真實行情的 Gmail 確認</button>
-        <form id="lf"><label>或貼上專用連結<input id="lk" type="password" autocomplete="off" required></label><button>加進來</button></form><p class="serious" role="alert"></p><small>專用連結在看得到真實行情的那一台：按左上角 ≡，打開「帳號與同步」複製。</small></details>`);
+      card(`<h1>${s.add ? '還是進不來' : '歡迎來逛逛'}</h1><p>${s.add ? twice ? `拿來確認的 <b>${esc(s.mail)}</b> 也還沒加進來。請換一個看得到真實行情的 Gmail。` : '你選的還是同一個 Gmail。請選另一個看得到真實行情的。' : '接下來看到的是示意資料。'}</p>${s.gone ? '<p class="mute">沒有留下你的信箱。</p>' : ''}<a class="btn main" id="tour" href="./?tour">我是DD朋友訪客</a>
+        <details id="mine" ${s.add ? 'open' : ''}><summary>這是我自己的 Gmail</summary><p><b>${esc(mail)}</b> 還沒加進來，加一次就好：</p><button class="gg" id="vouch">${GOOGLE}用原本的 Gmail 確認</button>
+        <form id="lf"><label>或貼上專用連結<input id="lk" type="password" autocomplete="off" required></label><button>加進來</button></form><p class="serious" role="alert"></p><small>專用連結在原本那一台：≡ → 帳號與同步。</small></details>`);
       const say = t => { $('#mine [role=alert]', view).textContent = t; }, v = $('#vouch', view); v.onclick = () => { v.disabled = true; cloud.want(mail); cloud.signIn().catch(e => { cloud.wanted(); v.disabled = false; say(e.message); }); };
       // 這台有了鑰匙，再登入一次那個 Gmail，就會自己加進來
       $('#lf', view).onsubmit = async e => { e.preventDefault(); if (!await byLink(inLink($('#lk', view).value))) return say('這條連結打不開，請確認整條都貼上了。'); cloud.signIn(mail).catch(() => ok()); }; cheer(); return;
