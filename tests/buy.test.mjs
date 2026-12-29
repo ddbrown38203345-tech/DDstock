@@ -33,6 +33,8 @@ test('同樣的輸入得到同樣的結果，數字有先後；資料太短就�
 });
 test('含股息的指數：用同一天的比例換算，缺的那天跳過', () => {
   assert.deepEqual(withDividend([['a', 10, 12, 8, 10, 5], ['b', 10, 11, 9, 10, 5], ['c', 1, 1, 1, 2, 0]], [['a', 20], ['c', 6]]), [['a', 20, 24, 16, 20, 0], ['c', 3, 3, 3, 6, 0]]); assert.deepEqual(withDividend(null, null), []);
+  // 2026/12/29 正式更新才發現：Yahoo 給的是整根日 K，成交量是 0，被當成收盤價，整個 S&P 500 就不見了
+  assert.deepEqual(withDividend([['a', 10, 12, 8, 10, 5]], [['a', 19, 21, 18, 20, 0]]), [['a', 20, 24, 16, 20, 0]]);
 });
 test('頁面照算出來的結果寫：沒有「一定」「保證」，也說清楚限制', () => {
   const s = readFileSync(new URL('../web/views/buy.js', import.meta.url), 'utf8'); assert.doesNotMatch(s, /穩賺|必賺|保證賺|不敗/); for (const w of ['不代表以後也是', '內部費用', '重疊', '燈號的規則是現在訂的']) assert.ok(s.includes(w), w);

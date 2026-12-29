@@ -25,8 +25,8 @@ function verdict(x, k) {
 // 最上面的結論：每月固定買在幾個市場是第一名，不是第一的差多少
 function lead(B) {
   const V = B.map(x => { const [a] = real(x.dca), d = x.dca[0]; return [x.name, a === d, a.mid - d.mid]; }), win = V.filter(v => v[1]), lose = V.filter(v => !v[1]);
-  const t = !lose.length ? `每月固定買，在這 ${B.length} 個市場都賺最多` : win.length ? `每月固定買，${B.length} 個市場裡有 ${win.length} 個賺最多` : '每月固定買，不是賺最多的買法';
-  return `<b>${t}。</b>${lose.map(v => `${esc(v[0])}輸一點，一年差 ${gap(v[2])} 個百分點。`).join('')}`;
+  const t = B.length < 2 ? `${esc(B[0].name)}：每月固定買${win.length ? '賺最多' : '不是賺最多的'}` : !lose.length ? `每月固定買，在這 ${B.length} 個市場都賺最多` : win.length ? `每月固定買，${B.length} 個市場裡有 ${win.length} 個賺最多` : '每月固定買，不是賺最多的買法';
+  return `<b>${t}。</b>${lose.map(v => `${esc(v[0])}輸${v[2] < 1 ? '一點' : '給別的買法'}，一年差 ${gap(v[2])} 個百分點。`).join('')}${B.length < 3 ? '其他市場的資料還沒到，更新後會自己出現。' : ''}`;
 }
 // 三個重點，數字都從結果來
 function facts(x, L) {
