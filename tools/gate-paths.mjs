@@ -25,7 +25,7 @@ await build(password);
 
 // 比照 app.js 的順序。要真的讀到市場檔、看到日期和指數，不能只看 locked 是否拿掉。
 async function boot() {
-  const [{ gate, recheck }, cloud, { $, store, load }, { GUEST, how }] = await Promise.all([import('./gate.js'), import('./cloud.js'), import('./util.js'), import('./lock.js')]);
+  const [{ gate, recheck }, cloud, { $, store, load }, { GUEST, how }] = await Promise.all([import('/gate.js'), import('/cloud.js'), import('/util.js'), import('/lock.js')]);
   const view = $('#view'), hash = cloud.returning() ? location.hash : '';
   if (hash) history.replaceState(null, '', location.pathname);
   const back = await gate(view, hash);
@@ -37,9 +37,9 @@ async function boot() {
   $('#asof').textContent = `${GUEST ? '示意資料' : '資料日'} ${m.asOf}　${m.index.close}`;
   const screen = window.frameElement.dataset.screen;
   if (!GUEST && screen) {
-    if (screen === '設定') (await import('./views/settings.js')).default(view, '', 'data');
+    if (screen === '設定') (await import('/views/settings.js')).default(view, '', 'data');
     else {
-      (await import('./views/acct.js')).default(view);
+      (await import('/views/acct.js')).default(view);
       if (cloud.S.kind === 'in') await cloud.connect();
     }
   }
@@ -58,16 +58,15 @@ function file(path) {
     globalThis.fakeCloud = (${fakeCloud});
     globalThis.gateWords = (${gateWords});
   </script><body></body>`;
-  else if (path === 'paths.js') bytes = `(${boot})().catch(()=>{globalThis.failed=true})`;
   else if (path === 'index.html') {
     const meta = readFileSync(join(site, path), 'utf8').match(/<meta name="dd-lock" [^>]*>/)[0];
-    bytes = `<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${meta}<link rel="stylesheet" href="/styles.css"><body><div id="asof"></div><main id="view"></main><script type="module" src="/paths.js"></script></body></html>`;
+    bytes = `<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${meta}<link rel="stylesheet" href="/styles.css"><body><div id="asof"></div><main id="view"></main><script type="module">(${boot})().catch(()=>{globalThis.failed=true})</script></body></html>`;
   } else {
     bytes = readFileSync(join(site, path));
     // core 是無狀態的純函式，只在外層載入一次。門口、帳號、雲端和鎖每次返回仍是新模組。
     if (path.endsWith('.js') && !path.startsWith('core/')) {
       bytes = bytes.toString().replace(/^(import|export) (.+?) from ['"]\.\.?\/core\/([\w-]+)\.js['"];/gm, (_, kind, binding, module) =>
-        (kind === 'export' ? 'export ' : '') + 'const ' + binding.replace(/^\* as /,'').replaceAll(' as ', ': ') + " = await window.parent.getCore('" + module + "');");
+        (kind === 'export' ? 'export ' : '') + 'const ' + binding.replace(/^\* as /,'').replaceAll(' as ', ': ') + " = window.parent.core['" + module + "'] ?? await window.parent.getCore('" + module + "');");
     }
     if (path === 'core/google.js') bytes = bytes.toString().replace(/https:\/\/(accounts\.google\.com|(?:identitytoolkit|securetoken|firestore)\.googleapis\.com)\//g, '/mock/$1/');
   }
@@ -112,7 +111,9 @@ async function local(x) {
 
 function controls({ base, link, before, boss, width, sample }) {
   // 外層操作網頁與模擬服務。同一個分頁在 Google 往返、登出、鎖上或重載時，內層會換成一份新文件。
-  globalThis.getCore = name => import(base + 'core/' + name + '.js');
+  // 只快取已載入的純函式，下一份登入頁可直接讀，不用逐一等動態匯入。
+  const core = globalThis.core = Object.create(null);
+  globalThis.getCore = async name => core[name] = await import(base + 'core/' + name + '.js');
   // 同一份假雲端在外層回應 fetch，兩個分頁共用。實際換頁繼續經本機 HTTP。
   const net = window.fetch, db = () => (window.opener || window).cloud;
   window.fetch = async (url, o = {}) => {
@@ -182,9 +183,11 @@ function controls({ base, link, before, boss, width, sample }) {
         if (state) {
           s.clear(); for (const [k, value] of state.keys) s.put(value, k);
           localStorage.clear(); Object.assign(localStorage, state.local); Object.assign(sessionStorage, state.session);
+          tx.oncomplete = () => yes();
+        } else {
+          const keys = s.getAllKeys(), vals = s.getAll();
+          tx.oncomplete = () => yes({ local: { ...localStorage }, session: { ...sessionStorage }, keys: keys.result.map((k, i) => [k, vals.result[i]]) });
         }
-        const keys = s.getAllKeys(), vals = s.getAll();
-        tx.oncomplete = () => yes({ local: { ...localStorage }, session: { ...sessionStorage }, keys: keys.result.map((k, i) => [k, vals.result[i]]) });
         tx.onabort = no;
       });
     } finally { db.close(); }
@@ -270,8 +273,8 @@ const verify = (v, what) => { if (!v) throw new Error(what); };
 async function scenario(x, p, tab, { device, account, mode }) {
   Object.assign(x, { cloud: fakeCloud(), me: BOSS, calls: 0, mode: '', cut: false, error: false, waited: 0, release: null });
   const concurrent = mode === '同時兩頁';
-  const admitted = await p.evaluate(a => globalThis.walk.reset(a), { key, account, member, mail });
-  const was = await p.evaluate(d => globalThis.walk.begin(d, false), device);
+  const [admitted, was] = await p.evaluate(async a => [await globalThis.walk.reset(a), await globalThis.walk.begin(a.device, false)],
+    { key, account, member, mail, device });
   if (concurrent) await tab.evaluate(d => globalThis.walk.begin(d, true), device);
   Object.assign(x, { me: mode === '取消' ? '' : mail, calls: 0, mode });
   const login = (page, op) => page.evaluate(arg => globalThis.walk.attempt(arg), op);
@@ -290,8 +293,11 @@ async function scenario(x, p, tab, { device, account, mode }) {
   if (mode === '回程斷線') verify(x.cut, '沒有模擬斷線');
   const retry = ['取消', '回程斷線', '拒存'].includes(mode);
   if (retry) {
-    await page.evaluate(([op, d]) => globalThis.walk.interrupted(op, d), [mode, device]);
-    verify(await p.evaluate(async m => !!await globalThis.cloud.peek(m), member) === admitted, '重試前名單改變');
+    const before = await page.evaluate(async ([op, d, m]) => {
+      globalThis.walk.interrupted(op, d);
+      return !!await globalThis.cloud.peek(m);
+    }, [mode, device, member]);
+    verify(before === admitted, '重試前名單改變');
     Object.assign(x, { mode: '', me: mail, calls: 0 }); await login(page, '正常');
     verify(x.calls === 1, '重試次數不符');
   }
@@ -306,10 +312,16 @@ async function scenario(x, p, tab, { device, account, mode }) {
       verify(x.calls === 1, '加入後應只需登入一次');
     }
   }
-  const added = await p.evaluate(async m => !globalThis.cloud.refused.size && await globalThis.cloud.peek(m), member);
-  verify(added && (account !== '名單' || added.g?.integerValue === '1'), '名單不符');
+  const [added, count] = await p.evaluate(async ([m, listed]) => {
+    const row = await globalThis.cloud.peek(m), size = globalThis.walk.max();
+    globalThis.walk.clear();
+    return [!globalThis.cloud.refused.size && !!row && (!listed || row.g?.integerValue === '1'), size];
+  }, [member, account === '名單']);
+  verify(added, '名單不符');
   verify(!x.error && !x.cloud.refused.size, '測試服務異常');
-  const words = Math.max(await p.evaluate(() => globalThis.walk.max()), concurrent ? await tab.evaluate(() => globalThis.walk.max()) : 0);
+  const words = concurrent ? Math.max(count, await tab.evaluate(() => {
+    const n = globalThis.walk.max(); globalThis.walk.clear(); return n;
+  })) : count;
   return { words, cell: (retry ? '重試→' : '') + (was ? admitted ? '0換' : '0加' : result === '行情' ? '1' : '示2') };
 }
 
@@ -337,11 +349,11 @@ async function worker(browser, width, jobs) {
         r = await scenario(x, p, tab, j);
         if (r.words > 60) r.error = '說明 ' + r.words + ' 字';
       } catch (e) {
+        x.release?.();
         // 不把網址、憑證或畫面內容放進紀錄。
         const msg = e.message.split('\n')[0].replace(/^.*?Error: /, '');
         r = { cell: '待查', error: /[@/]|[a-zA-Z0-9_-]{30}/.test(msg) ? '步驟失敗' : msg };
-      } finally {
-        x.release?.(); await p.evaluate(() => globalThis.walk.clear());
+        await p.evaluate(() => globalThis.walk.clear());
         if (tab && j.mode === '同時兩頁') await tab.evaluate(() => globalThis.walk.clear());
       }
       results.push({ ...j, ...r }); if (r.error) console.log('✘', label, r.error);
@@ -356,7 +368,9 @@ async function suite(engine) {
       const jobs = devices.flatMap(device => accounts.flatMap(account => events.map(mode => ({ device, account, mode, engine: engine.name(), width }))));
       // 慢網路與其他格交錯，等候三秒用實際時間。
       const slow = jobs.filter(j => j.mode === '慢 3 秒'), rest = jobs.filter(j => j.mode !== '慢 3 秒');
-      return Promise.all([worker(browser, width, slow), worker(browser, width, rest)]);
+      // 跑完慢網路的工作者也能接手其他格。從共用清單同步取出，每格只會跑一次。
+      function* take(first) { yield* first; while (rest.length) yield rest.shift(); }
+      return Promise.all([worker(browser, width, take(slow)), worker(browser, width, take([]))]);
     }));
   } finally { await browser.close(); }
 }
