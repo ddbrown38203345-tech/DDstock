@@ -23,7 +23,7 @@ import { usWord, usTodo, vixWord } from './us.js';
 import { ticks, usNow } from '../board.js';
 import { crowdCard } from './crowd.js';
 import { stand } from '../core/guide.js';
-import { perch } from '../sprite.js';
+import { pair, perch } from '../sprite.js';
 import { costLine } from '../core/over.js';
 import { revenueGrowth, marginSnapshot } from '../core/open.js';
 import { companyNotes, directorNotes, revenueAmount, ratioLabel, marginPair } from './company-open.js';
@@ -61,11 +61,11 @@ function divTable(el, div) {
 
 // 找不到這檔：分清楚是沒有這個代號，還是只有收盤價、沒有 K 線
 async function none(box, code, m, us) {
-  const r = (await all().catch(() => ({})))[code]; if (r) { box.innerHTML = `<h1>${esc(r.name)} <small>${esc(code)}</small></h1><div class="card" style="margin-top:12px"><p>收盤 ${px(r.c)}（${pc(r.chg)}），本益比 ${n(r.pe, 1)}，今年累計營收年增 ${pc(r.rc)}。</p><p class="mute">${PACK ? '這份快照只收部分股票的 K 線，完整版才有全市場。' : navigator.onLine ? '這檔還沒有 K 線資料，可能剛掛牌，或長期停止交易。' : '目前沒有網路，而且這檔之前沒有開過，所以沒有存檔可以看。'}</p></div>${askCard}`;
+  const r = (await all().catch(() => ({})))[code]; if (r) { box.innerHTML = `<h1>${esc(r.name)} <small>${esc(code)}</small></h1><div class="card" style="margin-top:12px">${!PACK && !navigator.onLine ? pair('offline') : ''}<p>收盤 ${px(r.c)}（${pc(r.chg)}），本益比 ${n(r.pe, 1)}，今年累計營收年增 ${pc(r.rc)}。</p><p class="mute">${PACK ? '這份快照只收部分股票的 K 線，完整版才有全市場。' : navigator.onLine ? '這檔還沒有 K 線資料，可能剛掛牌，或長期停止交易。' : '目前沒有網路，而且這檔之前沒有開過，所以沒有存檔可以看。'}</p></div>${askCard}`;
     bindAsk(box, { id: code, name: r.name, us, etf: /^00/.test(code), industry: r.ind, asOf: r.asOf || (!us && m.asOf), fund: { pe: r.pe, revCumYoY: r.rc }, limited: true }, m, r.c);
     return;
   }
-  box.innerHTML = `<h1>沒有「${esc(code.slice(0, 12))}」這個代號</h1><div class="card" style="margin-top:12px"><p style="margin-bottom:12px">${navigator.onLine ? '上市、上櫃、ETF 和本站收的美股裡都沒有。打名稱找找看：' : '目前沒有網路，存下來的資料裡沒有這檔。'}</p>${stockField('nf', '股票代號或名稱')}</div>`; await bindStock($('#nf', box), { onPick: x => { if (x) location.hash = go(x.id); } });
+  box.innerHTML = `<h1>沒有「${esc(code.slice(0, 12))}」這個代號</h1><div class="card" style="margin-top:12px">${pair(navigator.onLine ? 'lost' : 'offline')}<p style="margin-bottom:12px">${navigator.onLine ? '上市、上櫃、ETF 和本站收的美股裡都沒有。打名稱找找看：' : '目前沒有網路，存下來的資料裡沒有這檔。'}</p>${stockField('nf', '股票代號或名稱')}</div>`; await bindStock($('#nf', box), { onPick: x => { if (x) location.hash = go(x.id); } });
 }
 
 // 四個面向各用一個詞，點了看那一頁。圓點是燈號（好壞），紅字綠字是方向（買賣、漲跌），兩種不混用

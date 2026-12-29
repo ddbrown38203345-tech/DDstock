@@ -2,7 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TIPS, guard, liveGuard, mood, moodNow, stand, tall } from '../web/core/guide.js';
+import { TIPS, TIMES, guard, liveGuard, mood, moodNow, stand, tall, daily as quizDay, scene as mode, nextUpdate } from '../web/core/guide.js';
+import { TERMS } from '../web/core/terms.js';
+import { addDays } from '../web/core/dates.js';
 
 const M = (score, o = {}) => ({ asOf: '2026-12-28', light: { score, level: 1, hist: [60, 1, 2, 3, 4, score].map((s, i) => ['2026-12-2' + i, 1, s]) }, updown: [500, 500], index: { chg: 0.1 }, indices: [], signals: [], ...o });
 test('市場情緒：分界和市場溫度一樣，說得出和五天前差多少', () => {
@@ -29,10 +31,75 @@ test('個股旁邊的表情：碰到停損、避開、有嚴重警示的都要�
 });
 test('盤中：低於停損 > 快碰到 > 沒設停損 > 還沒碰到；沒有價格的不算', () => {
   const r = (name, p, stop) => ({ name, p, stop }); assert.equal(liveGuard([]), null); assert.equal(liveGuard([r('甲', null, 90)]), null, '缺報價不能說沒事');
-  const a = liveGuard([r('甲', 90, 90), r('乙', 100, 99), r('丙', 100, null)]); assert.deepEqual([a.pose, a.lines[0].t, a.lines[1].t], ['stop', '1 檔低於停損價', '1 檔還沒設停損']); assert.equal(liveGuard([r('乙', 100, 98.5)]).lines[0].d, '乙再跌 1.5%就到。先想好要不要賣。'); assert.equal(liveGuard([r('乙', 100, 90), r('丙', 1, 0)]).pose, 'care'); assert.equal(liveGuard([r('乙', 100, 90)]).pose, 'ok');
+  const a = liveGuard([r('甲', 89, 90), r('乙', 100, 99), r('丙', 100, null)]); assert.deepEqual([a.pose, a.lines[0].t, a.lines[1].t], ['stop', '1 檔低於停損價', '1 檔還沒設停損']); assert.equal(liveGuard([r('乙', 100, 98.5)]).lines[0].d, '乙再跌 1.5% 就到，停損碰到就賣。'); assert.equal(liveGuard([r('乙', 100, 90), r('丙', 1, 0)]).pose, 'care'); assert.equal(liveGuard([r('乙', 100, 90)]).pose, 'ok');
 });
 test('帶路：每一頁都存在，說的話不保證賺錢、不預測', () => {
   const app = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8'), all = readFileSync(new URL('../web/core/guide.js', import.meta.url), 'utf8');
   for (const [k, [who, t, d]] of Object.entries(TIPS)) { assert.ok(k === 'i' || new RegExp(`\\b${k}: \\(\\) => import`).test(app), `沒有 ${k} 這一頁`); assert.ok('kd'.includes(who) && t.length <= 24 && d.length <= 60, `${k} 的話太長`); }
   assert.doesNotMatch(all.replace(/^\s*\/\/.*$/gm, ''), /一定會漲|穩賺|保證(?!會漲)|必漲|明天會|安全/);
+});
+
+// 第二輪：收起補充也看得到離停損多遠，日期一律由台灣時鐘傳入
+const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+test('盤中剛好剩 2% 也要提醒，不能因浮點數多一點點就漏掉', () => {
+  const near = stop => liveGuard([{ name: '甲', p: 100, stop }]);
+  assert.equal(near(98).pose, 'care');
+  assert.equal(near(97.99).pose, 'ok');
+  assert.equal(near(100).pose, 'stop');
+  assert.equal(near(100).lines[0].t, '1 檔碰到停損價');
+  const exact = liveGuard([{ name: '甲', p: 90, stop: 90 }, { name: '乙', p: 100, stop: 99 }, { name: '丙', p: 100, stop: null }]);
+  assert.deepEqual([exact.pose, ...exact.lines.map(x => x.t)], ['stop', '1 檔碰到停損價', '1 檔還沒設停損']);
+  assert.equal(liveGuard([{ name: '甲', p: Infinity, stop: 1 }]), null);
+});
+test('帶路包含新版哪種買法，第一句都在 16 字以內', () => {
+  assert.ok(TIPS.buy && Object.keys(TIPS).length >= 21);
+  for (const [k, [, t]] of Object.entries(TIPS)) assert.ok(t && [...t].length <= 16, k);
+  assert.ok(guard([], { count: 1 }).lines[0].t.length <= 16);
+});
+test('離停損量尺：以百分比比較不同幣別，缺報價、拿成本暫估和沒有停損的都不算', () => {
+  const row = (name, price, stop) => ({ name, price, stop });
+  const rows = [row('甲', 50, 47), row('乙', 400, 396), row('丙', 80, null), { ...row('丁', 100, 101), known: false }, { ...row('戊', 80, 100), row: { c: null } }];
+  const g = rows => guard([], { rows, count: rows.length, cap: 5000 });
+  assert.equal(g(rows).pose, 'care'); assert.match(g(rows).meter.label, /乙.*1\.0%/);
+  assert.equal(g(rows.slice(2)).meter, null);
+  const hit = g([...rows, row('己', 90, 100)]);
+  assert.equal(hit.pose, 'stop'); assert.match(hit.meter.label, /己.*低於.*10\.0%/);
+  const range = stop => liveGuard([{ name: '甲', p: 100, stop }]).meter;
+  assert.match(range(100).label, /碰到/); assert.match(range(99.99).label, /<0\.1%/);
+  assert.deepEqual([101, 100, 98, 94, 25].map(stop => range(stop).at), [0, 0, 20, 60, 100]);
+  assert.equal(range(99).label, g(rows.slice(1, 2).map(r => ({ ...r, name: '甲' }))).meter.label);
+});
+test('小K 的六種動作按台灣時段、開市日和當天指數選，舊資料不演成今天大漲', () => {
+  const d = '2026-12-28', scene = (hm, chg, options = {}) => mode(d, hm, { asOf: d, chg, ...options });
+  assert.deepEqual(['08:59', '09:00', '13:29', '13:30'].map(t => scene(t, 0)), ['stretch', 'lens', 'lens', 'tea']);
+  assert.equal(scene('11:00', 2), 'wipe'); assert.equal(scene('14:00', -2), 'rain');
+  assert.equal(scene('11:00', 5, { asOf: '2026-12-25' }), 'lens');
+  assert.equal(scene('11:00', 5, { asOf: '2026-12-25', nextOpen: '2026-12-29' }), 'sleep');
+  assert.equal(mode('2026-12-26', '11:00', {}), 'sleep');
+});
+test('小時鐘：用關於頁相同的時間對照工作流程，週六清晨、週末、連假與跨年不報已過的時間', () => {
+  const update = read('.github/workflows/update.yml'), about = read('web/views/about.js');
+  const slots = [...update.matchAll(/- cron: '(\d+) (\d+) /g)].map(([, min, h]) => String((+h + 8) % 24).padStart(2, '0') + ':' + min);
+  assert.deepEqual(Object.values(TIMES).flat().sort(), slots.sort());
+  assert.match(about, /TIMES/); for (const t of slots) assert.ok(!about.includes(t), t + ' 不可再抄一份');
+  const next = (day, time, rest) => nextUpdate(day, time, rest).t;
+  assert.match(next('2026-12-27', '22:00'), /12\/28.*06:47.*新聞/);
+  assert.match(next('2026-12-28', '09:37'), /12:37/);
+  assert.match(next('2026-12-28', '13:30'), /17:43/);
+  assert.match(next('2026-12-28', '13:30', true), /12\/29.*06:47/);
+  assert.match(next('2026-12-25', '22:00'), /12\/26.*06:47/);
+  assert.match(next('2026-12-26', '22:00'), /12\/27.*13:17/);
+  assert.match(next('2026-12-27', '14:00'), /20:17/);
+  assert.match(next('2026-12-31', '23:59'), /1\/1.*06:47/);
+});
+test('今天一題：30 題以上、每題有名詞依據與一句解釋，跨年每天一題，重開不換題', () => {
+  const { rows } = JSON.parse(read('web/know/quiz-risk.json'));
+  assert.ok(rows.length >= 30); assert.equal(new Set(rows.map(r => r.q)).size, rows.length);
+  for (const { q, ok, why, ref } of rows) {
+    assert.ok([...q].length <= 16, q); assert.equal(typeof ok, 'boolean'); assert.match(why, /^[^。！？]+。$/); assert.ok(TERMS.has(ref), q);
+    assert.doesNotMatch(q + why, /必漲|明天會|穩賺|安全/);
+  }
+  const daily = n => quizDay(rows, addDays('2026-12-26', n));
+  assert.equal(new Set(rows.map((_, i) => daily(i))).size, rows.length);
+  assert.equal(daily(0), daily(rows.length)); assert.equal(daily(2), quizDay(rows, '2026-12-28'));
 });

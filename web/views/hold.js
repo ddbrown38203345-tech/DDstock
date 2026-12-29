@@ -14,7 +14,7 @@ import { askBox, holdText } from '../ai.js';
 import { live } from '../board.js';
 import { holdNow } from '../core/day.js';
 import { guard } from '../core/guide.js';
-import { pal } from '../sprite.js';
+import { pair, pal } from '../sprite.js';
 
 const LV = { critical: '立刻處理', serious: '要處理', warning: '留意' }, sign = v => v == null ? '—' : `<span class="num amt ${cls(v)}">${v > 0 ? '+' : ''}${n(v)}</span>`;
 export const stanceTag = s => `<span class="tag ${s.k}" title="${esc(s.why)}">${s.name}</span>`;
@@ -62,7 +62,7 @@ export default async function (box) {
     endAsk();
     const issue = mine.addIssue(0, H.tx);
     if (issue) { out.innerHTML = '<p class="alert" role="alert">' + esc(issue) + '</p>'; return; }
-    if (!R.length) { out.innerHTML = `<div class="card" style="margin-top:14px"><h3>把你現在的持股記進來，三件事會自動幫你看</h3><ol class="steps"><li><b>有沒有違反風控。</b>跌破停損、獲利吐回太多、同一族群買太多，都會提醒你。</li><li><b>大盤再跌時會賠多少。</b>先知道最壞的情況，才決定要不要減碼。</li><li><b>每一檔的計畫。</b>停損價、目標價、為什麼買，寫下來才不會臨時改變主意。</li></ol><p class="row"><button class="main" id="first">記下第一檔</button><a class="btn" href="#plan">先設定我的風控規則</a><a class="btn" href="#paper">先用假錢練習</a></p></div>${H.closed.length ? `<p style="margin-top:12px">今年已實現損益 ${sign(real)} 元。<a href="#log">看交易紀錄</a></p>` : ''}`; $('#first', out).onclick = () => record({}, draw); trail.set([]); return; }
+    if (!R.length) { out.innerHTML = `<div class="card" style="margin-top:14px">${pair('hold')}<h3>記下持股，自動檢查三件事</h3><ol class="steps"><li><b>有沒有違反風控。</b>跌破停損、獲利吐回太多、同一族群買太多，都會提醒你。</li><li><b>大盤再跌時會賠多少。</b>先知道最壞的情況，才決定要不要減碼。</li><li><b>每一檔的計畫。</b>停損價、目標價、為什麼買，寫下來才不會臨時改變主意。</li></ol><p class="row"><button class="main" id="first">記下第一檔</button><a class="btn" href="#plan">先設定我的風控規則</a><a class="btn" href="#paper">先用假錢練習</a></p></div>${H.closed.length ? `<p style="margin-top:12px">今年已實現損益 ${sign(real)} 元。<a href="#log">看交易紀錄</a></p>` : ''}`; $('#first', out).onclick = () => record({}, draw); trail.set([]); return; }
     const wrong = C.list.filter(x => x.ok === false), other = wrong.filter(x => !x.items?.length), fine = C.list.filter(x => x.ok), unknown = C.list.filter(x => x.ok === null);
     for (const r of R) { r.do = stance({ ...r, kind: by[r.id]?.lev ? 'lev' : etfKind(r.id), limit: rules.stop }); r.room = r.stop && r.do.k !== 'unknown' ? (1 - r.stop / r.price) * 100 : null; r.share = r.value / C.base * 100; }
     const pending = () => missing(mine.tx(), Object.fromEntries(H.hold.map((h, i) => [h.id, H.D[i]?.div || []])), m.asOf, store.get('skip', []), Object.fromEntries(H.hold.map((h, i) => [h.id, H.K[i]])));
@@ -84,7 +84,7 @@ export default async function (box) {
     <p class="row" style="gap:8px;margin-top:20px"><a class="btn" href="#plan">改我的風控規則</a></p>
     <div class="pro card" style="margin-top:12px"><p id="askScope"></p><details id="askPreview"><summary>先看看內容</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit"></pre></details><button id="ask"></button></div><section id="ai" class="pro"></section>${easyNote('水位、已實現損益、配置圖和已通過的檢查')}`;
     // 小盾：同一份健檢，換成一句一句說。已經在這一頁，不用再給連結
-    { const G = guard(wrong, { count: R.length, cap, light: L }); for (const x of G.lines) if (x.to === 'hold') delete x.to; pal($('#pal-d', out), 'd', G); }
+    { const G = guard(wrong, { count: R.length, rows: R, asOf: m.asOf, cap, light: L }); for (const x of G.lines) if (x.to === 'hold') delete x.to; pal($('#pal-d', out), 'd', G); }
     // 今天的收盤資料還沒到：先說盤中賺賠多少（慢約 20 分鐘）。上面的數字和風控照最近一次收盤
     live(m.asOf).then(B => { const d = B && holdNow(H.hold, B.rows), e = $('#hnow', out); if (!d || !e) return; e.hidden = false; e.innerHTML = `${B.word}：${split ? '台股' : '持股'}現值 <b class="num amt">${n(d.v)}</b>，今天 <b class="num amt ${cls(d.day)}">${d.day > 0 ? '+' : ''}${n(d.day)}</b>。<a href="#live">看每一檔盤中</a>`; });
     $('#jump', out).onclick = () => $('#each', out).scrollIntoView({ behavior: 'smooth', block: 'start' });

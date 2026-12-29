@@ -10,7 +10,7 @@ import { SUBS, showTab } from './views/parts.js';
 import { finderOf, hitRow, seen as looked } from './lookup.js';
 import { setLook } from './prefs.js';
 import { TIPS } from './core/guide.js';
-import { pal } from './sprite.js';
+import { pair, pal } from './sprite.js';
 
 applySettings();
 // 從 Google 登入回來：憑證先收起來，立刻從網址列拿掉
@@ -40,16 +40,16 @@ function parse() {
 // 第一次打開某一頁，小精靈在標題下面帶路。按 ✕ 就不再出現，整台共用，換 Gmail 也不會重來。直接連到某個分頁的不帶
 function lead(box, key) {
   const tip = Object.hasOwn(TIPS, key || '') && TIPS[key], h = tip && !store.get('tips', []).includes(key) && $('h1', box); if (!h) return; let at = h; while (at.parentElement !== box) at = at.parentElement;
-  const e = document.createElement('div'), [who, t, d] = tip; at.after(e); pal(e, who, { pose: '', tag: '帶路', lines: [{ t, d }] }, () => { store.raw('tips', [...new Set([...store.get('tips', []), key])]); e.remove(); });
+  const e = document.createElement('div'), [who, t, d] = tip; at.after(e); pal(e, who, { pose: key === 'trap' ? 'scam' : '', tag: '帶路', lines: [{ t, d }] }, () => { store.raw('tips', [...new Set([...store.get('tips', []), key])]); e.remove(); });
 }
 async function route() {
   const me = ++seq, r = parse(), view = $('#view'); stale = false; notice(); hush(); if (last != null) seen.set(last, scrollY);
   // 每個瀏覽紀錄給一個編號：按上一頁時回到原本捲到的位置
   const back = history.state?.n != null; if (!back) history.replaceState({ n: ++stamp }, ''); last = history.state.n; stamp = Math.max(stamp, last);
   tab = r.tab; $$('#tabs a').forEach(a => a.dataset.t === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); $('#menu').classList.toggle('on', tab === 'menu');
-  clean?.(); clean = null; const box = document.createElement('div'); box.innerHTML = '<p class="loading" role="status">讀取資料中…</p>'; view.replaceChildren(box); scrollTo(0, 0);
+  clean?.(); clean = null; const box = document.createElement('div'); box.innerHTML = `<p class="loading sp-wait" role="status">${pair('wait')}讀取資料中…</p>`; view.replaceChildren(box); scrollTo(0, 0);
   try { const c = await (await r.load()).default(box, r.arg, r.sub); if (me !== seq) { c?.(); return; } clean = c || null; if (!r.sub) lead(box, r.key); showTab(box); if (back && seen.get(last)) scrollTo(0, seen.get(last)); if (r.lost) toast(`沒有「${r.lost.slice(0, 20)}」這一頁，先帶你回速報`); }
-  catch (e) { console.error(e); if (me !== seq) return; box.innerHTML = `<div class="card"><h1>這一頁讀不到</h1><p style="margin-top:8px">${navigator.onLine ? '資料檔讀取失敗，可能正在更新，請稍後再試。' : '目前沒有網路，而且這一頁之前沒有開過，所以沒有存檔可以看。'}</p>${/[\u4e00-\u9fff]/.test(e.message) ? `<p class="mute">${esc(e.message)}</p>` : ''}<p class="row" style="margin-top:10px"><button class="main">再試一次</button><a class="btn" href="#home">回速報</a></p></div>`; $('button', box).onclick = route; }
+  catch (e) { console.error(e); if (me !== seq) return; box.innerHTML = `<div class="card"><h1>這一頁讀不到</h1>${navigator.onLine ? '' : pair('offline')}<p style="margin-top:8px">${navigator.onLine ? '資料檔讀取失敗，可能正在更新，請稍後再試。' : '目前沒有網路，而且這一頁之前沒有開過，所以沒有存檔可以看。'}</p>${/[\u4e00-\u9fff]/.test(e.message) ? `<p class="mute">${esc(e.message)}</p>` : ''}<p class="row" style="margin-top:10px"><button class="main">再試一次</button><a class="btn" href="#home">回速報</a></p></div>`; $('button', box).onclick = route; }
   const h = $('h1', box); document.title = `${h ? h.textContent.replace(/\s+/g, ' ').trim() : '速報'}｜DDstock`;
 }
 addEventListener('hashchange', () => { route(); $('#view').focus({ preventScroll: true }); }); history.scrollRestoration = 'manual';

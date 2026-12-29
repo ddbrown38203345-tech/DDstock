@@ -185,6 +185,30 @@ code{background:var(--card2);padding:2px 6px;border-radius:6px;overflow-wrap:any
 .pal-t b{font-size:1.0625rem;line-height:1.4}.pal-t>span:not(.pal-a){color:var(--soft);font-size:.9375rem;line-height:1.5}.pal-a{display:flex;flex-wrap:wrap;gap:0 14px;align-items:center}.pal-a a{display:inline-flex;align-items:center;min-height:40px}.pal-a button{min-height:40px;padding:0;margin:0}
 .perch{float:right;width:58px;margin:0 0 4px 10px;position:relative;z-index:1}.perch .sp{width:58px}.perch .sp-say{left:auto;right:0;transform:none;max-width:220px}.perch .sp-say::after{left:auto;right:22px}[data-pal=off] :is(.pals,.pal,.perch){display:none}
 @media(min-width:861px){.pal{grid-template-columns:78px minmax(0,1fr)}.pal .sp{width:78px}.perch,.perch .sp{width:72px}}
+/* 第一次只說結論，按標題看細節。量尺左端碰到停損，兩成處剩 2%，右端 10% 以上 */
+.sp-pair{display:block;width:156px;margin:0 auto 8px;--sp:var(--up);--tall:1;--px:0px;--py:0px}
+.sp-wait:has(.sp-pair)::before,.sp-pair:is([data-pal=off] *){display:none}
+.sp-pu:is([data-pal=still] *){transform:none}
+@media(prefers-reduced-motion:reduce){.sp-pu{transform:none}}
+.pal-b.pal-t{padding:6px 12px;overflow-wrap:anywhere}
+.pal-b:has(.pal-x){padding-right:44px}
+.pal-t .pal-open b{font-size:1rem}
+.pal-open{display:flex;text-align:left;white-space:normal;justify-content:space-between;border:0;background:none;padding:0;gap:10px}
+.pal-open::after{content:"";width:7px;height:7px;flex:none;margin-right:3px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg)}
+.pal-open[aria-expanded=true]::after{transform:rotate(225deg)}
+.pal-tools{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.pal-tools button.text,.pal-detail button.text{min-height:44px;font-size:.9375rem;padding:0;color:var(--t-info)}
+.pal-tools button.text{flex:none}
+.pal-detail{font-size:.9375rem;color:var(--soft)}
+.pal-detail:empty{display:none}
+.pal-detail .pal-a button:not(.text){padding:0 20px;margin:6px 0}
+.pal-detail [data-tm]{white-space:normal;text-align:left}
+.sp-meter{position:relative;margin:5px 6px 6px;height:7px;border-radius:6px;background:linear-gradient(to right,var(--crit) 4px,var(--warn) 4px 20%,var(--blue) 20%)}
+.sp-meter i{position:absolute;top:50%;transform:translate(-50%,-50%);width:11px;height:11px;border:2px solid var(--card);outline:2px solid var(--ink);background:var(--ink);border-radius:50%}
+.sp-meter[data-level=stop] i{background:var(--crit)}
+.sp-meter[data-level=care] i{background:var(--warn)}
+@media(max-width:400px){.pal-lamp:is([data-fs=xx] *){padding-inline:16px}.pal-open:is([data-fs=xx] *) b{text-wrap:balance}}
+@media(max-height:740px) and (max-width:760px){.pals{margin-bottom:6px}.pals .pal-b{padding-block:2px}}
 .creed{display:flex;gap:18px;align-items:center;margin-top:14px}.creed img{flex:none}.creed h2{margin:0 0 4px;font-size:1.375rem}
 .steps{margin:8px 0 12px;padding-left:1.4em}.steps li{margin:8px 0}
 

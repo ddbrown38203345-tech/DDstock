@@ -1,4 +1,5 @@
 // 自選：台股和美股分開看，分群組、自己排順序、K 線牆、到價提醒
+import { pair } from '../sprite.js';
 import { $, $$, esc, load, loadK, n, px, delta, money, act, go, all, lists, alarms, trail, toast, store, fileOf, md, RANK, chipWord } from '../util.js';
 import { mini, dayline } from '../charts.js';
 import { live, ticks, usNow } from '../board.js';
@@ -42,7 +43,7 @@ export default async function (box, _, sub) {
     $('#ms', box).innerHTML = any ? `<span class="seg" role="group" aria-label="市場">${MK.map(([k, t]) => `<button data-mk="${k}" aria-pressed="${k === mk}" ${only(g, k).length ? '' : 'disabled'}>${t}（${only(g, k).length}）</button>`).join('')}</span>` : '';
     $('#gs', box).innerHTML = W.g.map((x, i) => `<button data-g="${i}" aria-pressed="${i === W.cur}">${esc(x.n)}（${x.ids.length}）</button>`).join('') + '<button data-x="new">＋ 新群組</button>';
     $('#gt', box).innerHTML = editing ? `<button data-x="name">改名稱</button>${W.g.length > 1 ? '<button data-x="drop">刪除群組</button>' : ''}<span style="flex:1"></span><button class="main" data-x="done">完成</button>` : `<span class="seg" role="group" aria-label="顯示方式"><button data-v="wall" aria-pressed="${st.view === 'wall'}">K 線牆</button><button data-v="list" aria-pressed="${st.view === 'list'}">清單</button></span>${st.view === 'wall' ? `<span class="seg" role="group" aria-label="K 線週期">${[['1', '當日'], ['D', '日線'], ['W', '週線'], ['M', '月線']].map(([k, t]) => `<button data-u="${k}" aria-pressed="${st.unit === k}">${t}</button>`).join('')}</span>` : any ? wideBtn() : ''}<span style="flex:1"></span>${any || W.g.length > 1 ? '<button data-x="edit">編輯</button>' : ''}`;
-    if (!any) { out.innerHTML = `<div class="card"><p>這個群組還沒有股票。在上面輸入代號或名稱，或到任何個股頁按「☆ 自選」。</p><p style="margin-top:10px"><a class="btn" href="#pick">去選股</a></p></div>`; return; }
+    if (!any) { out.innerHTML = `<div class="card">${pair('watch')}<p>這個群組還沒有股票。在上面輸入代號或名稱，或到任何個股頁按「☆ 自選」。</p><p style="margin-top:10px"><a class="btn" href="#pick">去選股</a></p></div>`; return; }
     if (editing) {
       out.innerHTML = `<ul class="card ed">${ids.map(id => `<li data-id="${esc(id)}"><button type="button" data-grip aria-label="調整 ${esc(name(id))} 的順序：按住上下拉，或按上下鍵">≡</button><span><b>${esc(name(id))}</b> <small>${esc(id)}</small></span><button type="button" data-top>置頂</button>${W.g.length > 1 ? `<select data-mv aria-label="把 ${esc(name(id))} 移到"><option value="">移到…</option>${W.g.map((x, i) => i === W.cur ? '' : `<option value="${i}">${esc(x.n)}</option>`).join('')}</select>` : ''}<button type="button" data-del aria-label="移除 ${esc(name(id))}">移除</button></li>`).join('')}</ul><small>按住 ≡ 上下拉就能換順序。</small>`;
       sorter($('.ed', out), to => { if (stale()) return; const [W2, g2] = cur(), q = [...to]; g2.ids = g2.ids.map(id => isUS(id) === (mk === 'us') ? q.shift() : id); keep(W2); }); return;
