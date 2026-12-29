@@ -1,5 +1,5 @@
 // 盯著官方資料，一出來就叫「更新看盤資料」馬上跑，不用等固定的時間。由 close.yml 執行，不使用 AI。一天三段：
-// 清晨等證交所把收盤檔換成前一個交易日的、收盤後等上櫃收盤和三大法人、晚上等融資融券
+// 清晨等證交所把收盤檔換成前一個交易日的、收盤後等上櫃收盤和三大法人、晚上等融資融券。清晨那段做完再等到 08:50，把盤中那支叫起來
 // 用法：node scripts/ready.mjs（加 --dry 只看現在到了沒，不叫更新）
 import { fileURLToPath } from 'node:url';
 import { getJSON, sleep } from '../lib/http.mjs';
@@ -8,7 +8,13 @@ import { totalInst, totalMargin } from '../lib/providers.mjs';
 import { dayOf } from '../web/core/live.js';
 import { minOf } from './watch.mjs';
 
-export const EVERY = 10; // 每 10 分鐘看一次
+export const EVERY = 10, HAND = 530; // 每 10 分鐘看一次；08:50 叫盤中那支
+// 盤中那支自己也有排程，但 2026/12/29 從 08:17 排起，10:00 才真的開始，第一個小時沒有人看。所以清晨這支順手叫它。已經有一個在等或在跑就不叫
+export async function relay({ now = Date.now, rest = sleep, api, log = console.log }) {
+  const w = new Date(now() + 288e5).getUTCDay(); if (w === 0 || w === 6) return ''; const early = HAND - minOf(now()); if (early > 0) { log(`等 ${early} 分鐘，08:50 叫盤中那支`); await rest(early * 6e4); }
+  const day = dayOf(now()), { workflow_runs: runs } = await api('watch.yml/runs?branch=main&per_page=10'); if (runs.some(r => r.status !== 'completed' && dayOf(Date.parse(r.created_at)) === day)) { log('盤中那支已經在等開盤了'); return ''; }
+  await api('watch.yml/dispatches', 'POST', { ref: 'main' }); log('叫了盤中那支'); return 'watch';
+}
 // from、until：幾分到幾分（證交所的檔案 05:20 換）。want：等哪些；next：還沒齊的話，交給哪一次固定的更新
 export const SHIFTS = {
   dawn: { from: 325, until: 510, want: [['tse', '證交所的官方收盤']], next: '06:47' },
@@ -33,17 +39,18 @@ export async function look(day, { shift = 'close', get = getJSON, inst = totalIn
 // 這一段是不是已經叫過了：同一段可能有好幾個排程在等
 export const called = (runs, day, shift = 'close') => runs.some(r => r.event === 'workflow_dispatch' && r.conclusion !== 'failure' && dayOf(Date.parse(r.created_at)) === day && minOf(Date.parse(r.created_at)) >= SHIFTS[shift].from);
 export async function ready({ repo, token, now = Date.now, dry = false, get = fetch, see = look, rest = sleep, log = console.log }) {
-  const api = async (path, method = 'GET', body) => { const r = await get(`https://api.github.com/repos/${repo}/actions/workflows/update.yml/${path}`, { method, headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'ddstock' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(`GitHub 回應 ${r.status}`); return r.status === 200 ? r.json() : null; };
+  const api = async (path, method = 'GET', body) => { const r = await get(`https://api.github.com/repos/${repo}/actions/workflows/${path}`, { method, headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'ddstock' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(`GitHub 回應 ${r.status}`); return r.status === 200 ? r.json() : null; };
   const day = dayOf(now()), clock = () => new Date(now() + 288e5).toISOString().slice(11, 16), tell = (o, want) => log(`${clock()} ${o.open === false ? '今天沒有開盤' : want.map(([k, t]) => `${t}${o[k] ? '到了' : '還沒'}`).join('、')}`);
   if (dry) { const all = {}; for (const [k, s] of Object.entries(SHIFTS)) tell(all[k] = await see(day, { shift: k }), s.want); return all; }
   const shift = shiftOf(now()); if (!shift) { log('現在沒有要等的資料'); return ''; } const { from, until, want, next } = SHIFTS[shift];
   const early = from - minOf(now()); if (early > 0) { log(`先等 ${early} 分鐘`); await rest(early * 6e4); }
-  for (;;) {
-    if (called((await api('runs?branch=main&per_page=30')).workflow_runs, day, shift)) { log('這一段已經叫過更新'); return ''; }
+  const poll = async () => { for (;;) {
+    if (called((await api('update.yml/runs?branch=main&per_page=30')).workflow_runs, day, shift)) { log('這一段已經叫過更新'); return ''; }
     const o = await see(day, { shift }); tell(o, want); if (o.open === false) return '';
-    if (want.every(([k]) => o[k])) { await api('dispatches', 'POST', { ref: 'main' }); log('資料到齊，開始更新'); return 'start'; }
+    if (want.every(([k]) => o[k])) { await api('update.yml/dispatches', 'POST', { ref: 'main' }); log('資料到齊，開始更新'); return 'start'; }
     if (minOf(now()) + EVERY > until) { log(`先等到這裡，${next} 那一次會更新`); return ''; } await rest(EVERY * 6e4);
-  }
+  } };
+  if (shift !== 'dawn') return poll(); const r = await poll().catch(e => { log(`::warning::${e.message}`); return ''; }); await relay({ now, rest, api, log }); return r; // 清晨那段就算出錯，也要叫盤中那支
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) try { await ready({ repo: process.env.GITHUB_REPOSITORY, token: process.env.GH_TOKEN, dry: process.argv.includes('--dry') }); } catch (e) { console.log(`::warning::${e.message}`); process.exitCode = process.argv.includes('--dry') ? 0 : 1; }

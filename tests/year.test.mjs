@@ -12,7 +12,7 @@ const root = mkdtempSync(join(tmpdir(), 'dd-year-test-'));
 process.env.CACHE_DIR = root;
 test.after(() => rmSync(root, { recursive: true, force: true }));
 const { decide } = await import('../scripts/notify.mjs');
-const { indexTape, stage, use } = await import('../scripts/build-data.mjs');
+const { again, indexTape, stage, use } = await import('../scripts/build-data.mjs');
 const { writeCache, readCache, failures, getJSON } = await import('../lib/http.mjs');
 const { makeMeter } = await import('../lib/fill.mjs');
 const { parseQuotes, parseInstOTC } = await import('../lib/providers.mjs');
@@ -69,6 +69,15 @@ for (const [name, variants] of Object.entries({
     assert.deepEqual(kept, old.data); assert.deepEqual(await readCache(name), old); assert.equal(failures.length, before + 1);
     assert.equal(failures.at(-1).stale, new Date(old.at).toISOString());
   }
+});
+
+test('剛才沒抓到的，同一次更新裡再試一次：補到就用新的、清單上劃掉；還是不行就沿用，只記一筆；沒失敗過的不多抓', async () => {
+  const name = 'instOTC', old = good.instOTC, next = { ...old, date: '2027-01-06' }, mine = () => failures.filter(f => f.name === name); failures.length = 0;
+  await writeCache(name, { data: old, at: Date.now() - 5 * 36e5 }); assert.equal(await again(name, () => assert.fail('沒失敗過'), old, false), old);
+  const kept = await use(name, 2, async () => { throw new Error('逾時'); }, false); assert.deepEqual(kept, old); assert.equal(mine().length, 1);
+  assert.deepEqual(await again(name, async () => { throw new Error('還是逾時'); }, kept, false), old); assert.equal(mine().length, 1); assert.equal(mine()[0].error, '還是逾時');
+  assert.equal((await again(name, async () => next, kept, false)).date, '2027-01-06'); assert.equal(mine().length, 0); assert.equal((await readCache(name)).data.date, '2027-01-06');
+  failures.push({ name, error: '逾時' }); assert.equal(await again(name, () => assert.fail('離線不抓'), old, true), old); failures.length = 0;
 });
 
 test('兩次更新不能共用同一個暫存目錄，中斷後可以從完整舊版再來一次', () => {

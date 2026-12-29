@@ -56,6 +56,9 @@ function dailyTable(name, data, old) {
   return data;
 }
 export const use = async (name, hours, fn, off = OFFLINE) => off ? (await readCache(name))?.data ?? null : cached(name, hours, async old => dailyTable(name, await fn(), old));
+// 剛才沒抓到的，過幾分鐘再試一次。2026/12/29 16:12 櫃買的網站很慢，上櫃三大法人逾時，那次更新只好沿用前一天的；四十分鐘後再問就有了
+const forget = ok => { for (let i = failures.length; i--;) if (ok(failures[i].name)) failures.splice(i, 1); }; // 再試之前先劃掉，清單上只留最後的結果
+export const again = async (name, fn, now, off = OFFLINE) => { if (off || !failures.some(f => f.name === name)) return now; forget(n => n === name); return await use(name, 0, fn, off) || now; };
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10), today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 // 同一個網址只抓一次。檔案不完整時沿用成功版本，交給原本的失敗清單提醒。
 const report = (name, hours, fetch) => use(name, hours, async () => guardTable(name, await fetch(), (await readCache(name))?.data));
@@ -89,7 +92,7 @@ async function real() {
     }); raw.holidays = await use('holidays', 72, P.holidays) || []; raw.etf = await report('etf', 72, P.etf) || {}; raw.directors = await report('directors', 72, P.directors) || { rows: {} };
     raw.marginStock = await use('marginStock', 1, P.marginStock) || {}; raw.instOTC = await use('instOTC', 2, P.instOTC) || { rows: {} };
   })();
-  await Promise.all([world, tw, all]);
+  await Promise.all([world, tw, all]); raw.quotes = await again('quotes', P.quotes, raw.quotes);
 
   const { twii, cal, last, nextOpen } = indexTape(raw, idx); raw.twii = twii; raw.nextOpen = nextOpen; delete idx.TWII;
   raw.us = idx; raw.amount = Object.fromEntries(raw.taiex.filter(r => r[5] > 0).map(r => [r[0], r[5]]));
@@ -161,7 +164,7 @@ async function real() {
   // ── 法人與融資融券：每檔一個檔案，逐日累積 ──
   let mgAt = null; // FinMind 的個股融資出到哪一天
   const chipDaily = async () => {
-    const otc = raw.instOTC, prev = cal[cal.indexOf(otc.date) - 1];
+    raw.instOTC = await again('instOTC', P.instOTC, raw.instOTC); const otc = raw.instOTC, prev = cal[cal.indexOf(otc.date) - 1];
     // 上市融資表沒附日期，用既有的台積電餘額比對。上櫃另外採用櫃買中心資料日。
     const tradingDays = new Set(cal);
     const ref = await fm(() => P.marginHist('2330', addDays(last, -14))), bal = raw.marginStock['2330']?.bal, md = ref?.findLast(r => r[1] === bal)?.[0] || null; mgAt = ref?.at(-1)?.[0] || null;
@@ -208,6 +211,11 @@ async function real() {
     collectFilings({ ids: US.map(u => u.id), today, offline: OFFLINE, warn: x => { secWhy[x] = (secWhy[x] || 0) + 1; } })
       .catch(() => Object.fromEntries(US.map(u => [u.id, { unavailable: true }]))),
   ]);
+  // 櫃買的籌碼統計也一樣：有沒抓到的，等一分鐘再試一次。抓到的那幾項還在有效時間內，不會重抓
+  const lost = () => failures.filter(f => /^open\/(chips|market)-/.test(f.name)).length; if (!OFFLINE && lost()) {
+    const n = lost(); await sleep(6e4); forget(x => x.startsWith('open/'));
+    raw.open = await collectOpen(raw, { offline: OFFLINE, warnings: failures }); log(`  籌碼統計再試一次：${n} 項裡補到 ${n - lost()} 項`);
+  }
   const sec = Object.values(raw.sec);
   log(`  美股重要申報：${sec.filter(x => !x.unavailable).length} 檔查到，${sec.filter(x => x.unavailable).length} 檔查不到${Object.entries(secWhy).map(([k, v]) => `，${k} ${v} 次`).join('')}`);
   raw.failures = failures; return raw;
