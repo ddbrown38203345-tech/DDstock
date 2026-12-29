@@ -66,6 +66,8 @@ export async function signOut(wipe) {
 const NOTE = 'dd.say'; export const note = text => { try { sessionStorage.setItem(NOTE, text); } catch { /* 不給存就不說 */ } }, noted = () => { try { const t = sessionStorage.getItem(NOTE) || ''; sessionStorage.removeItem(NOTE); return t; } catch { return ''; } };
 // 等著加進來的 Gmail：到 Google 換帳號確認時，先寄放在這個分頁，讀一次就丟
 const ADD = 'dd.add'; export const want = mail => { try { sessionStorage.setItem(ADD, mail); } catch { /* 不給存就要重來一次 */ } }, wanted = () => { try { const t = sessionStorage.getItem(ADD) || ''; sessionStorage.removeItem(ADD); return t; } catch { return ''; } };
+// 按「我是DD的好朋友」加進來的 Gmail，進來後自動打開同步。同樣先寄放在這個分頁，換帳號、重新載入之後才用得到
+const AUTO = 'dd.auto'; export const auto = mail => { try { sessionStorage.setItem(AUTO, mail.toLowerCase()); } catch { /* 不給存就自己到帳號頁打開 */ } }, autoed = who => { try { const t = sessionStorage.getItem(AUTO); sessionStorage.removeItem(AUTO); return !!t && t === mailOf(who); } catch { return false; } };
 // 現在開始看這個 Gmail 的紀錄。這台還沒有人登入過的話，原本的紀錄就歸他
 function settle(who) { if (!store.get('owner', '')) store.raw('owner', mailOf(who)); store.raw('space', { email: mailOf(who) }); }
 // 這台登入過的其他 Gmail。change：直接切換，不用再登入一次；part：不再留在這台
@@ -80,7 +82,7 @@ export async function drop() { const all = await P.drop(); quit('', true); store
 const provider = c => firebase({ conf: c, auth: { get: () => store.moved() ? null : store.get('auth', null), set: v => { if (!store.moved()) store.raw('auth', v); } } });
 // 讀這台存著的登入狀態，不連線。登入的是誰，看的就一定是誰的紀錄：登入到一半關掉、或 1.8.3 以前登入的，在這裡補上
 function init() { if (S.claude) { S.kind = 'in'; S.sync = true; S.who = { uid: P.uid }; } else { const c = conf(), a = store.get('auth', null); P = c && provider(c); S.kind = !c ? 'off' : a?.rt ? 'in' : 'out'; S.who = S.kind === 'in' ? a : null; S.sync = S.kind === 'in' && !!store.get('syncon', 0); if (S.who && mailOf(a) !== mailOf(store.get('space', null))) settle(a); } S.at = store.get('sync', null)?.at || 0; tell(); }
-const begin = () => { init(); if (store.moved()) { location.reload(); return Promise.resolve(); } if (S.kind === 'in' && !S.claude && store.get('syncon', null) === null) follow(); return run(); };
+const begin = () => { init(); if (store.moved()) { location.reload(); return Promise.resolve(); } if (S.kind === 'in' && !S.claude && store.get('syncon', null) === null) { if (autoed(S.who)) return sync(true); follow(); } return run(); };
 // 這個 Gmail 在別台打開過同步，這台也接上。在這台按過「停止同步」的不會
 const follow = () => P.read().then(r => { if (r && S.kind === 'in' && !S.sync && store.get('syncon', null) === null) sync(true); }, () => {});
 // 打開或停止雲端同步。停止時雲端那份留著，要刪用 drop

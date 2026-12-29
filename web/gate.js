@@ -40,8 +40,8 @@ export async function gate(view, back) {
     const me = cloud.mine(); if (mail === me.toLowerCase()) return; document.body.classList.add('locked'); card('<p class="loading" role="status">加進來…</p>'); let bad = ''; try { await cloud.invite([mail]); } catch (e) { bad = e.status === 403 ? '雲端的規則還是舊的，請先到「帳號與同步」更新。' : e.message; }
     const name = (when, who) => `<span style="white-space:normal;overflow-wrap:anywhere">${when}用 ${esc(who)} 看</span>`;
     const failure = [...bad].length > 40 ? `<details><summary>查看原因</summary><p>${esc(bad)}</p></details>` : `<p>${esc(bad)}</p>`;
-    card(`<h1>${bad ? '還沒加成功' : '加進來了'}</h1>${bad ? failure : `<p>新帳號可以登入看真實行情了。</p><button class="gg" id="gg">${GOOGLE}${name('現在', mail)}</button>`}<button id="stay">${name('先', me)}</button><p class="serious" role="alert"></p>`);
-    await new Promise(ok => { $('#stay', view).onclick = ok; const b = $('#gg', view); if (b) b.onclick = () => { b.disabled = true; cloud.signIn(mail).catch(e => { b.disabled = false; $('[role=alert]', view).textContent = brief(e.message); }); }; });
+    card(`<h1>${bad ? '還沒加成功' : '加進來了'}</h1>${bad ? failure : `<p>新帳號可以看真實行情了，紀錄會自動同步。</p><button class="gg" id="gg">${GOOGLE}${name('現在', mail)}</button>`}<button id="stay">${name('先', me)}</button><p class="serious" role="alert"></p>`);
+    await new Promise(ok => { $('#stay', view).onclick = ok; const b = $('#gg', view); if (b) b.onclick = () => { b.disabled = true; cloud.auto(mail); cloud.signIn(mail).catch(e => { b.disabled = false; $('[role=alert]', view).textContent = brief(e.message); }); }; });
     document.body.classList.remove('locked'); view.innerHTML = LOADING;
   }
 
@@ -55,12 +55,12 @@ export async function gate(view, back) {
       const bud = $('#bud', view), ask = text => { $('#why', view).textContent = text; $('#gone', view)?.remove(); bud.hidden = true; $('#mine', view).hidden = false; const t = $('#tour', view); t.classList.remove('main'); $('.gate [role=alert]', view).after(t); v.focus(); };
       bud.onclick = async () => {
         if (!mine) return ask('這台第一次用，確認一次就好。'); bud.disabled = true; bud.textContent = '加進來…';
-        try { if (await byGoogle(await cloud.befriend(mine))) { cloud.note(`加進來了，現在是 ${mail}`); return ok(); } ask('這台的鑰匙過期了，請確認一次。'); } catch (e) { if (e.net) { bud.disabled = false; bud.textContent = '我是DD的好朋友'; return say('連不到雲端，請再按一次。'); } ask('這次沒有加成功，請確認一次。'); }
+        try { if (await byGoogle(await cloud.befriend(mine))) { cloud.auto(mail); cloud.note(`加進來了，現在是 ${mail}，紀錄會自動同步`); return ok(); } ask('這台的鑰匙過期了，請確認一次。'); } catch (e) { if (e.net) { bud.disabled = false; bud.textContent = '我是DD的好朋友'; return say('連不到雲端，請再按一次。'); } ask('這次沒有加成功，請確認一次。'); }
       };
       // 這台留著鑰匙時，登入紀錄還沒刪。選了訪客就刪掉再走
       if (mine) $('#tour', view).onclick = async e => { e.preventDefault(); await cloud.decline(); location.assign('./?tour'); };
       // 這台有了鑰匙，再登入一次那個 Gmail，就會自己加進來
-      $('#lf', view).onsubmit = async e => { e.preventDefault(); if (!await byLink(inLink($('#lk', view).value))) return say('這條連結打不開，請貼完整。'); cloud.signIn(mail).catch(() => ok()); }; cheer(); return;
+      $('#lf', view).onsubmit = async e => { e.preventDefault(); if (!await byLink(inLink($('#lk', view).value))) return say('這條連結打不開，請貼完整。'); cloud.auto(mail); cloud.signIn(mail).catch(() => ok()); }; cheer(); return;
     }
 
     const tell = text => { $('[role=alert]', view).textContent = brief(text); };
