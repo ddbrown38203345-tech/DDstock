@@ -78,11 +78,11 @@ const EXTRA = { IRX: '^IRX', HYG: 'HYG', IEF: 'IEF' };
 async function real() {
   const raw = { generatedAt: new Date().toISOString() };
   log('大盤與國際指數'); const idx = {}, fin = (n, h, f) => use(n, h, async () => { const v = await fm(f); if (!v) throw new Error('這次沒有取得'); return v; });
-  const world = (async () => { for (const { k, sym } of INDEX) if (sym) idx[k] = (await use(`index2/${k}`, 3, () => P.yahoo(sym, 27)))?.bars; raw.extra = {}; for (const [k, sym] of Object.entries(EXTRA)) raw.extra[k] = (await use(`index2/${k}`, 3, () => P.yahoo(sym, 27)))?.bars; })();
+  const world = (async () => { for (const { k, sym } of INDEX) if (sym) idx[k] = (await use(`index2/${k}`, 3, () => P.yahoo(sym, 27)))?.bars; raw.extra = {}; for (const [k, sym] of Object.entries(EXTRA)) raw.extra[k] = (await use(`index2/${k}`, 3, () => P.yahoo(sym, 27)))?.bars; raw.usTotal = (await use('index2/SPXTR', 20, () => P.yahoo('^SP500TR', 27)))?.bars || []; })();
   const tw = (async () => {
     raw.taiex = [...await fin('taiex', 3, () => P.taiex('2000-01-01')) || [], ...await use('indexMonth', 2, P.indexMonth) || []]; raw.otc = await fin('otcIndex', 3, () => P.otcIndex('2005-01-01')) || [];
     raw.totalInst = await fin('totalInst', 3, () => P.totalInst('2004-01-01')); raw.margin = await fin('totalMargin', 1, /* 融資晚上才公布，傍晚抓過的不能一直沿用 */ () => P.totalMargin('2001-01-01')); raw.futOI = await fin('futures', 3, () => P.futures('2018-06-05'));
-    raw.calendar = await fin('tradingDates', 24, P.tradingDates) || []; raw.splits = await fin('splits', 160, P.splits) || [];
+    raw.calendar = await fin('tradingDates', 24, P.tradingDates) || []; raw.splits = await fin('splits', 160, P.splits) || []; raw.twTotal = await fin('taiexTotal', 20, P.taiexTotal) || [];
   })();
   const all = (async () => {
     /* 證交所換檔那段時間可能拿到舊檔，這三種最多沿用一小時 */ raw.quotes = await use('quotes', 1, P.quotes) || {}; raw.list = await report('listed', 72, P.list) || []; raw.val = await report('valuation', 1, P.valuation) || {}; raw.rev = await report('revenue', 12, P.revenue) || {}; raw.eps = await report('eps', 12, P.eps) || {}; const bul = await use('bulletin2', NEWS ? 1 : 2, P.bulletin, OFFLINE && !NEWS) || {}; raw.co = bul.news || []; raw.confNew = bul.conf || [];

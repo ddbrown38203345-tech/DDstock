@@ -31,7 +31,7 @@ test('README 寫的數量和程式一致', () => {
 });
 test('燈號和兩大條件的門檻：說明文字和程式一致', () => {
   const [, g, y, o] = /r\.score >= (\d+) \? 3 : r\.score >= (\d+) \? 2 : r\.score >= (\d+) \? 1 : 0/.exec(text('web/core/market.js')) || assert.fail('燈號門檻的寫法改了，請一起改這個測試'), [r1, o1, y1, g1] = LEVELS.map(l => l.max);
-  const say = (f, s) => assert.ok(text(f).includes(s), `${f} 應該寫「${s}」`); say('README.md', `${g} 分以上綠燈（持股上限 ${g1}%）、${y} 以上黃燈（${y1}%）、${o} 以上橘燈（${o1}%）、其餘紅燈（${r1}%）`); say('web/core/terms.js', `${g} 分以上綠燈、${y} 以上黃燈、${o} 以上橘燈`); say('web/views/learn.js', `紅燈只留 ${r1}%、橘燈 ${o1}%、黃燈 ${y1}%、綠燈 ${g1}%`);
+  const say = (f, s) => assert.ok(text(f).includes(s), `${f} 應該寫「${s}」`); say('README.md', `${g} 分以上綠燈（持股上限 ${g1}%）、${y} 以上黃燈（${y1}%）、${o} 以上橘燈（${o1}%）、其餘紅燈（${r1}%）`); say('web/core/terms.js', `${g} 分以上綠燈、${y} 以上黃燈、${o} 以上橘燈`); say('web/views/buy.js', `紅燈只留 ${r1}%、橘燈 ${o1}%、黃燈 ${y1}%、綠燈 ${g1}%`);
   say('README.md', `本益比 ${DEFAULT_RULES.maxPE} 倍以下`); say('README.md', `單月營收至少 ${DEFAULT_RULES.minMonthRev / 1e8} 億`);
 });
 test('自動更新的時間：README 的時間表和流程檔一致', () => {

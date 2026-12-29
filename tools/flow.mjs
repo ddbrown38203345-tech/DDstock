@@ -335,6 +335,11 @@ try {
     await dialog.waitFor({ state: 'detached' });
     await el('#many:focus').waitFor();
   });
+  await step('12 上面的「學習」打開買法比較，換市場和換錢的來源，結論跟著換；總經也連得過去', async () => {
+    await tab('buy'); await visible('#view h1', '哪種買法最賺'); await el('#tabs a[data-t=learn][aria-current]').waitFor(); const say = () => el('#bw>p').first().textContent(), a = await say(); assert.match(a, /賺最多/); assert.equal(await el('#bw .tag').count(), 1, '賺最多的只能有一個');
+    await click('#bm [data-v="2"]'); const b = await say(); assert.notEqual(b, a); await click('#bk [data-v="once"]'); await visible('#bw', '一次買完'); assert.equal(await el('#bw h3').count(), 0, '一筆錢不用挑日子'); await click('#ll [data-v="2"]'); await visible('#lo', '含股息');
+    await more('macro'); await click('#view .links a[href="#buy"]'); await visible('#view h1', '哪種買法最賺');
+  });
   await step('11 速報的小K 說市場情緒，點牠換一句；小盾說持股的狀況', async () => {
     await tab('home'); await visible('#pal-k', '市場情緒'); assert.match(await el('#pal-d .tag').textContent(), /^(危險|小心|還差一步|留意|目前沒事)$/); const was = await el('#pal-k .pal-t b').textContent();
     await click('#pal-k .sp'); assert.notEqual(await el('#pal-k .pal-t b').textContent(), was, '點了沒有換一句'); await click('#pal-k [data-nx]'); assert.equal(await p.evaluate(() => document.activeElement?.matches('[data-nx]')), true, '換一句之後，鍵盤的位置跑掉了');
@@ -351,4 +356,4 @@ try {
 }
 const seconds = (Date.now() - t0) / 1000;
 assert.ok(seconds <= 90, `操作測試用了 ${seconds} 秒，超過 90 秒`);
-console.log(`390 寬度：11 個流程全部通過（${seconds.toFixed(2)} 秒）`);
+console.log(`390 寬度：12 個流程全部通過（${seconds.toFixed(2)} 秒）`);
