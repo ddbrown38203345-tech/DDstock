@@ -92,6 +92,6 @@ export function liveIndex(el, base, more = '', opt) {
       seen = x; opt.onIndex((x.p / b - 1) * 100, x.at);
     }
     return `<span><small>${k === 'TWII' ? '加權' : '櫃買'}</small> <b class="num ${x && b ? cls(x.p - b) : 'mute'}">${x ? n(x.p, 2) : b ? n(b, 2) : '—'}</b> ${x && b ? delta((x.p / b - 1) * 100) : ''}</span>`; }).join('') + (Object.keys(v).length ? `<small class="num">${clock(Math.max(...Object.values(v).map(x => x.at || 0)))}</small>` : '') + more; };
-  paint(); const J = join(() => {}, opt), offs = Object.values(SYM).map(s => J.feed.want('indices', s, d => { const x = indexOf(d); if (x) { v[s] = x; t ||= setTimeout(paint, 300); } })); return () => { clearTimeout(t); offs.forEach(f => f()); J.leave(); };
+  paint(); const J = join(() => {}, opt), offs = Object.values(SYM).map(s => J.feed.want('indices', s, d => { const x = indexOf(d); if (x && !(x.at < v[s]?.at)) { /* 晚到的舊報價不蓋掉新的 */ v[s] = x; t ||= setTimeout(paint, 300); } })); return () => { clearTimeout(t); offs.forEach(f => f()); J.leave(); };
 }
 export { session };

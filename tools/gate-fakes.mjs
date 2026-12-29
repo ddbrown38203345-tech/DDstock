@@ -68,7 +68,7 @@ export function fakeCloud(EMU) {
   return { net, admin, peek, gone, writes, sent, refused, remove(m) { return docs.delete('members/' + m); }, legacy(on) { old = on; } };
 }
 
-// 含標題、欄位、提示、錯誤與折疊標題。按鈕、空白和真正收起的內文不算。
+// 含標題、欄位、提示、錯誤與折疊標題。按鈕、空白和真正收起的內文不算。登入畫面上使用者指定的原文也不算，一個字都不能改，由 gate.mjs 逐句核對。
 export function gateWords(doc = document) {
   const card = doc.querySelector('.gate'); if (!card) return 0;
   const walker = doc.createTreeWalker(card, NodeFilter.SHOW_TEXT); let all = '';
@@ -78,5 +78,6 @@ export function gateWords(doc = document) {
         !p.getClientRects().length || doc.defaultView.getComputedStyle(p).visibility === 'hidden') continue;
     all += n.data;
   }
-  return [...all.replace(/\s/g, '')].length;
+  const own = ['DD自製的台股看盤和風險控制網站', '登入只用來認出你，只會用到信箱，並不會收集任何個人資訊。', '不用帳號也不會留下資料，功能都一樣（但數字是編的示意資料，不是真實行情）'];
+  return [...own.reduce((s, x) => s.replace(x, ''), all.replace(/\s/g, ''))].length;
 }

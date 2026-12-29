@@ -9,7 +9,8 @@ import { sprites } from './sprite.js';
 
 const PW = /[?&]pw\b/.test(location.search), APP = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, LOADING = '<p class="loading">讀取資料中…</p>', inApp = () => /Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent);
 const GOOGLE = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
-const TOUR = '<a class="btn" id="tour" href="./?tour">先看示意資料</a>';
+// 登入畫面這四句是使用者給的原文，不要改寫或縮短。工作單的「60 個字以內」不算這四句
+const TOUR = '<a class="btn" id="tour" href="./?tour">我是DD的訪客，先逛逛~^^</a>';
 const brief = text => text.includes('不允許儲存') ? '不允許儲存，請換成一般視窗。' : text;
 
 // back：從 Google 登入回來時網址帶的內容。用不到的（本來就進得來，是到「帳號」登入的）原樣還回去
@@ -62,9 +63,9 @@ export async function gate(view, back) {
     const reason = s.say.startsWith('連不到雲端') ? '連不到雲端。連線後請重新登入。' : s.say;
     const message = [...reason].length > 29 ? '請查看原因後再試。' : reason;
     const details = message === reason ? '' : `<details><summary>查看原因</summary><p>${esc(reason)}</p></details>`;
-    const tour = TOUR + (reason ? '' : '<small>訪客不用登入，不留紀錄。</small>');
-    const intro = !reason && google && !inApp() ? '<p>台股看盤與風控</p>' : '';
-    const privacy = !reason && !inApp() ? '<small>只核對信箱，不讀取信件。</small>' : '';
+    const tour = TOUR + (PW || !google ? '' : reason ? '<small>訪客看到的是示意資料。</small>' : '<small>不用帳號也不會留下資料，功能都一樣（但數字是編的示意資料，不是真實行情）</small>');
+    const intro = reason ? '' : '<p>DD自製的台股看盤和風險控制網站</p>';
+    const privacy = !reason && !inApp() ? '<small>登入只用來認出你，只會用到信箱，並不會收集任何個人資訊。</small>' : '';
     card(`<h1>DDstock</h1>${intro}<p ${s.boss ? '' : 'class="serious" '}role="alert">${esc(message)}</p>${details}${PW ? '<p class="mute">備用入口。<a href="./">回到登入畫面</a></p>' : !google ? reason ? '' : '<p class="mute">尚未開通 Google 登入。</p>' : s.boss ? '' : button + privacy}${s.boss ? pass + tour + button : tour + (google ? '' : pass)}${APP ? paste : ''}`);
 
     // 放在手機主畫面的，沒有網址列可以貼連結，所以在這裡貼
