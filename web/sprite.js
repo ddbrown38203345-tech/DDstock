@@ -116,7 +116,8 @@ export function pal(host, who, G, close = null) {
     const distance = urgent ? m.label : m && G.tag === '目前沒事' && m.short.length <= 16 ? m.short : '';
     const label = distance || line.short || line.t;
     const tag = G.tag ? `<span class="tag">${esc(G.tag)}</span> ` : '';
-    $('b', title).innerHTML = (close ? tag : '') + esc(label);
+    const split = G.pose === 'stop' && line.short && !distance && m;
+    $('b', title).innerHTML = (close || split ? tag : '') + esc(label);
     meter.hidden = !m;
     if (m) {
       meter.dataset.level = m.hit ? 'stop' : m.close ? 'care' : 'ok';
@@ -125,7 +126,7 @@ export function pal(host, who, G, close = null) {
     }
     if (tools) {
       const caption = m ? [m.day && md(m.day), !distance && m.label].filter(Boolean).join(' ') : line.day ? md(line.day) + ' 收盤' : '';
-      $('small', host).innerHTML = tag + esc(caption);
+      $('small', host).innerHTML = (split ? '' : tag) + esc(caption);
     }
   };
   function show(a) {

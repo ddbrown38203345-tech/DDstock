@@ -91,6 +91,8 @@ async function guardCheck(p) {
     const danger = { name: '甲需立刻處理', lv: 'critical', why: '提醒', items: [{ id: '1234', name: '甲' }] };
     const D = pal(el, 'd', guard([danger], { count: 2, cap: 1e6, rows: [{ name: '乙', price: 100, stop: 99 }] }));
     const first = label(), distance = el.innerText.includes('乙再跌1.0%到停損');
+    D.set(guard([{ ...danger, k: 'flag', name: '持股有交易限制' }], { count: 2, cap: 1e6, rows: [{ name: '乙', price: 100, stop: 99 }] }));
+    const flagged = /危險.*甲有交易限制/.test(label()) && !get('.pal-tools').innerText.includes('危險') && get('.pal-tools').innerText.includes('乙再跌1.0%到停損');
     D.set(liveGuard([{ name: '元大台灣50反1', id: '00632R', p: 100, stop: 90 }]));
     const short = label().length <= 16;
     const rows = name => liveGuard([{ name: '乙', p: 100, stop: 99 }, { name, p: 80, stop: null }]);
@@ -103,43 +105,54 @@ async function guardCheck(p) {
     const fresh = get('.pal-detail').innerText.includes('丁') && !get('.pal-detail').innerText.includes('丙');
     const focus = document.activeElement === get('[data-nx]');
     el.remove();
-    return { first, distance, short, next, stable, fresh, focus };
+    return { first, distance, flagged, short, next, stable, fresh, focus };
   });
-  assert.deepEqual(actual, { first: '甲需立刻處理', distance: true, short: true, next: true, stable: true, fresh: true, focus: true });
+  assert.deepEqual(actual, { first: '甲需立刻處理', distance: true, flagged: true, short: true, next: true, stable: true, fresh: true, focus: true });
   console.log('通過　急件優先、長名稱、說明更新保留焦點、相同內容不重畫');
 }
 
 async function stream(p) {
-  await p.evaluate(async () => {
+  const liveDay = '2026-12-30'; // 週三，交易時間固定在台灣 10:30
+  await p.clock.setFixedTime(fixed(liveDay));
+  await p.evaluate(async liveDay => {
     const { pal } = await import('/sprite.js'), { mood, moodNow } = await import('/core/guide.js');
     const { Feed } = await import('/core/live.js'), { liveIndex } = await import('/live.js');
-    const data = { asOf: '2026-12-30', light: { score: 60 }, index: { chg: 0.1 } };
+    const { twDay, twTime } = await import('/util.js');
+    const data = { asOf: liveDay, light: { score: 60 }, index: { chg: 0.1 } };
     const target = document.querySelector('#pal-k'), K = pal(target, 'k', mood(data, data.asOf));
     const callbacks = {}; Feed.prototype.open = function () { this.state = 'on'; };
     Feed.prototype.want = (channel, s, cb) => { callbacks[s] = cb; return () => {}; };
     window.ticks = 0; window.hops = 0;
     target.addEventListener('animationstart', e => { if (e.animationName === 'hop') window.hops++; });
-    const bars = [['2026-12-29', 0, 0, 0, 100]];
+    const bars = [['2026-12-28', 0, 0, 0, 98], ['2026-12-29', 0, 0, 0, 100]];
     window.endGuideLive = liveIndex(document.createElement('div'), { TWII: bars, TPEX: bars }, '', {
-      onIndex(chg) { window.ticks++; const now = moodNow('模擬盤中報價', chg, data.asOf, data.asOf); K.put(now.line, now); },
+      onIndex(chg, at) { window.ticks++; const now = moodNow('模擬盤中報價', chg, twDay(at), twDay(), twTime(at)); K.put(now.line, now); },
     });
-    window.sample = (index, id = 'IX0001') => callbacks[id]({ symbol: id, index, time: Date.now() });
-    window.sample(103);
-  });
+    window.sample = (index, id = 'IX0001', time = Date.now()) => callbacks[id]({ symbol: id, index, time });
+    window.sample(90, 'IX0001', Date.now() - 86400000);
+  }, liveDay);
+  await p.waitForTimeout(600);
+  assert.equal(await p.evaluate(() => window.ticks), 0, '昨天的舊報價不能擋住今天的快照');
+  await p.evaluate(() => window.sample(103));
   const state = () => p.evaluate(() => {
     const b = document.querySelector('#pal-k button.sp');
     return [b.dataset.scene, b.style.getPropertyValue('--sp'), b.style.getPropertyValue('--tall'), window.ticks, window.hops];
   });
   await p.waitForFunction(() => window.hops >= 1);
   assert.deepEqual(await state(), ['wipe', 'var(--up)', '1.16', 1, 1]);
+  assert.equal(await p.locator(k + '.pal-open b').innerText(), '10:30 加權 +3.0%');
   await p.evaluate(() => window.sample(103)); await p.waitForFunction(() => window.ticks === 2);
   await p.waitForTimeout(500); assert.deepEqual(await state(), ['wipe', 'var(--up)', '1.16', 2, 1]);
   await p.evaluate(() => window.sample(97)); await p.waitForFunction(() => window.hops >= 2);
   assert.deepEqual(await state(), ['rain', 'var(--dn)', '0.82', 3, 2]);
   await p.evaluate(() => window.sample(45, 'IX0043')); await p.waitForTimeout(600);
   assert.deepEqual(await state(), ['rain', 'var(--dn)', '0.82', 3, 2]);
+  for (const at of [null, fixed(liveDay).getTime() - 60000]) {
+    await p.evaluate(at => window.sample(103, 'IX0001', at), at); await p.waitForTimeout(600);
+    assert.deepEqual(await state(), ['rain', 'var(--dn)', '0.82', 3, 2], '缺時間或比上次舊的報價不能蓋掉新值');
+  }
   await p.evaluate(() => window.endGuideLive());
-  console.log('通過　模擬三次加權、一次櫃買，更新高度與漲跌色，變兩次只跳兩次');
+  console.log('通過　模擬三次有效加權、一次櫃買，缺時間、前日與倒退報價不更新，變兩次只跳兩次');
 }
 
 try {
