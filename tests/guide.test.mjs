@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { TIPS, TIMES, guard, liveGuard, mood, moodNow, stand, tall, daily as quizDay, scene as mode, nextUpdate } from '../web/core/guide.js';
+import { health } from '../web/core/health.js';
 import { TERMS } from '../web/core/terms.js';
 import { addDays } from '../web/core/dates.js';
 
@@ -102,4 +103,20 @@ test('今天一題：30 題以上、每題有名詞依據與一句解釋，跨�
   const daily = n => quizDay(rows, addDays('2026-12-26', n));
   assert.equal(new Set(rows.map((_, i) => daily(i))).size, rows.length);
   assert.equal(daily(0), daily(rows.length)); assert.equal(daily(2), quizDay(rows, '2026-12-28'));
+});
+
+test('小盾第一眼指出真正受限的股票，量尺仍標出另一檔的停損距離', () => {
+  const rows = [{ id: '1234', name: '甲', w: 'punish', price: 100, stop: 85, value: 1000 }, { id: '1235', name: '乙', price: 100, stop: 99, value: 1000 }];
+  const { list } = health({ rows, capital: 1e6 });
+  const g = guard(list.filter(x => x.ok === false), { rows, count: 2, cap: 1e6 });
+  assert.equal(g.pose, 'stop'); assert.equal(g.meter.label, '乙再跌1.0%到停損');
+  const first = g.lines[0]; assert.match(first.short || first.t, /甲.*交易限制/);
+  assert.equal(first.to, 's-1234/risk');
+});
+
+test('小K 報價直接寫台灣時間，避免把稍早收到的值當成現在', () => {
+  const day = '2026-12-30', say = (word, asOf = day) => moodNow(word, 3, asOf, day, '10:04').line.t;
+  assert.equal(say('12/30 10:04 的報價'), '10:04 加權 +3.0%');
+  assert.match(say('慢約 20 分鐘'), /^延遲/);
+  assert.match(say('前日', '2026-12-29'), /^12\/29/);
 });

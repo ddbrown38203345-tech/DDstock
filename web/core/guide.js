@@ -48,8 +48,8 @@ export function mood(m, today, rest) {
   return { pose, demo: m.demo, asOf: m.asOf, nextOpen: m.nextOpen, rest, chg, score: Math.round(score), up: chg ? chg > 0 : null, tall: tall(chg), lines };
 }
 // 開盤中：溫度要等收盤才算，先說指數和持股現在的樣子
-export const moodNow = (word, chg, asOf, today) => !Number.isFinite(chg) ? null : { pose: chg >= 0 ? 'warm' : 'cool', asOf, chg, up: chg ? chg > 0 : null, tall: tall(chg), line: {
-  t: `${asOf && asOf !== today ? md(asOf) : asOf && /慢約/.test(word) ? '延遲' : '現在'}加權指數 ${pct(chg)}`,
+export const moodNow = (word, chg, asOf, today, hm) => !Number.isFinite(chg) ? null : { pose: chg >= 0 ? 'warm' : 'cool', asOf, chg, up: chg ? chg > 0 : null, tall: tall(chg), line: {
+  t: `${asOf && asOf !== today ? md(asOf) + '加權指數' : asOf && /慢約/.test(word) ? '延遲加權指數' : hm ? hm + ' 加權' : '現在加權指數'} ${pct(chg)}`,
   d: `${word}。市場溫度和燈號要等收盤才會重算。`, to: 'live', go: '看盤中',
 } };
 
@@ -60,7 +60,11 @@ const room = L => L ? [{ t: `${L.name}：股票最多放資金的 ${L.max}%`, d:
 function summary(list, { count = 0, cap = null, light = null, busy = false } = {}) {
   if (!count) return make(light?.level === 0 ? 'stop' : light?.level === 1 ? 'care' : 'ok', [{ t: light?.level === 0 ? '紅燈，現在先不要新買進' : light?.level === 1 ? '橘燈，要買也只買一點點' : '記一檔持股，我就能幫你盯停損', d: '把持股記進來，每次打開都會檢查有沒有碰到停損、有沒有買太多。只做紀錄，不會下單。', to: 'hold', go: '記持股' }, ...room(light)], light?.level <= 1 ? null : '帶路');
   const at = lv => list.filter(x => x.lv === lv), bad = at('critical'), mid = at('serious'), low = at('warning'), line = x => ({ t: x.name, d: x.items?.length ? `${few([...new Set(x.items.map(i => i.name))])}。${x.todo || ''}` : x.todo || x.why, to: x.items?.length === 1 ? `${/^\d/.test(x.items[0].id) ? 's-' : 's-us-'}${x.items[0].id}/${x.k === 'hit' ? 'my' : 'risk'}` : 'hold', go: '去處理' });
-  if (bad.length) return make('stop', [...bad, ...mid].slice(0, 5).map(line));
+  if (bad.length) {
+    const lines = [...bad, ...mid].slice(0, 5).map(line);
+    if (bad[0].k === 'flag' && bad[0].items?.length) lines[0].short = few(bad[0].items.map(x => x.name), 1) + '有交易限制';
+    return make('stop', lines);
+  }
   if (mid.length) return make('care', [...mid, ...low].slice(0, 5).map(line));
   if (!cap) return make('care', [{ t: '先填總資金才能算水位', d: '總資金是股票加現金，填一次就好。', to: 'hold', go: '去填' }, ...low.map(line)], '還差一步');
   if (low.length) return make('ok', [{ t: `沒有急事，有 ${low.length} 件可以留意`, d: `${low.slice(0, 3).map(x => x.name).join('、')}。`, to: 'hold', go: '看持股健檢' }, ...room(light)], '留意');

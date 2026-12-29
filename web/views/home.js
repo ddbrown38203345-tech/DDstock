@@ -63,7 +63,7 @@ export default async function (box) {
   if (pos.length) import('../checkup.js').then(M => M.checkup(by, { themes: tt.themes, light: L })).then(x => full(x.C.list.filter(c => c.ok === false)), () => full(wrong));
   const rest = m.nextOpen && T > m.asOf && T < m.nextOpen; if (!PACK && !rest) import('../live.js').then(async M => { if (M.session(Date.now(), [...restDays(C?.events)]) !== 'open' || !await M.ready() || gone) return; const [A, O] = await Promise.all(['IX_TWII', 'IX_TPEX'].map(k => loadK(k).catch(() => null))); if (gone) return; $('#lvh', box).hidden = false; unlive = M.liveIndex($('#lvh', box), { TWII: A?.bars, TPEX: O?.bars }, '<a class="btn" href="#live">看持股盤中狀況</a>', {
     onIndex(chg, at) {
-      const day = at && twDay(at), now = moodNow(at ? `${md(day)} ${twTime(at)} 的報價` : '盤中報價', chg, day, twDay());
+      const day = twDay(at), hm = twTime(at), now = moodNow(`${md(day)} ${hm} 的報價`, chg, day, twDay(), hm);
       if (now && !gone) { streamed = true; K?.put(now.line, now); }
     },
   }); }).catch(() => {});
