@@ -153,7 +153,7 @@ function controls({ base, link, before, boss, width, sample }) {
     }
   }
   function words() { max = Math.max(max, globalThis.gateWords(doc())); }
-  const landed = () => win().done || visible($('#gg')) || visible($('#mine summary')) || visible($('#stay')) || visible($('#gpw'));
+  const landed = () => win().done || visible($('#gg')) || visible($('#bud')) || visible($('#stay')) || visible($('#gpw'));
   async function change(fn) {
     const was = doc(); fn();
     await wait(() => doc() !== was && landed(), '換頁沒有完成'); words();
@@ -202,7 +202,7 @@ function controls({ base, link, before, boss, width, sample }) {
       if (d === '只用 Google' || d === '已登出') {
         await change(() => click('#gg')); ok(real(boss) && win().done.via === 'google', '初次 Google 登入失敗');
         if (d === '已登出') {
-          click('#out'); ok($('#om').innerText.includes('換 Gmail 不用登出'), '沒提示換帳號');
+          ok($('#om').innerText.includes('登出後這台還記得你'), '沒說登出後會怎樣');
           frame.dataset.screen = ''; await change(() => click('#out'));
         }
       }
@@ -244,10 +244,11 @@ function controls({ base, link, before, boss, width, sample }) {
     ok(hint.test(t) && visible($(login())), mode + '沒有說明如何重試');
     ok(d === '只用 Google' || d === '專用連結' ? real(first) : doc().body.classList.contains('locked') && !$('#asof').innerText, mode + '後狀態不符');
   }
-  async function result(user) {
+  // left：登出過的裝置，鑰匙還在。登入紀錄要等他選了才刪，訪客那條路由 gate.mjs 走
+  async function result(user, left) {
     if (win().done) { ok(real(user), '行情或登入帳號不符'); return '行情'; }
     ok(doc().body.classList.contains('locked') && !$('#asof').innerText && doc().body.innerText.includes('示意資料'), '未顯示訪客說明');
-    ok(visible($('#tour')) && visible($('#mine summary')) && /加入|加進來/.test($('#mine summary').textContent), '找不到加入入口');
+    ok(visible($('#tour')) && $('#bud')?.textContent === '我是DD的好朋友' && visible($('#bud')), '找不到加入入口'); if (left) return '示意';
     // 用另一個視框按訪客，留下原畫面走兩步確認，避免倒回上一頁又登入一次。
     const guest = document.createElement('iframe'); guest.name = 'visitor'; document.body.append(guest);
     $('#tour').target = guest.name; click('#tour');
@@ -255,18 +256,20 @@ function controls({ base, link, before, boss, width, sample }) {
     ok(guest.contentDocument.querySelector('#asof').innerText === '示意資料 ' + sample.guest.asOf + '　' + sample.guest.index.close, '訪客資料不符');
     guest.remove(); return '示意';
   }
+  // 登出過的裝置，按一下就看得到行情；其他的要確認一次
+  async function friend(user) { await change(() => click('#bud')); ok(real(user), '按好朋友沒有直接進來'); }
   async function add() {
-    click('#mine summary'); await change(() => click('#vouch'));
+    click('#bud'); await wait(() => visible($('#vouch')), '按好朋友沒有說怎麼確認'); words(); ok(doc().body.classList.contains('locked'), '沒確認就放行'); await change(() => click('#vouch'));
     ok(visible($('#stay')) && visible($('#gg')) && doc().body.innerText.includes('加進來了'), '兩步內沒有加進來');
   }
-  // 從「登出再登入另一個帳號」一路走到加入後看行情，再切回原帳號。
+  // 從「鎖上之後登入另一個帳號」一路走到加入後看行情，再切回原帳號。
   async function switchBack(user) {
     frame.dataset.screen = '帳號';
     await change(() => click('#gg'));
     ok(real(user) && visible($('[data-to]')), '加入後切到新帳號失敗');
     await change(() => click('[data-to]')); ok(real(boss), '切回原帳號失敗');
   }
-  globalThis.walk = { reset, begin, attempt, interrupted, result, add, switchBack, clear, max: () => max };
+  globalThis.walk = { reset, begin, attempt, interrupted, result, add, friend, switchBack, clear, max: () => max };
 }
 
 const verify = (v, what) => { if (!v) throw new Error(what); };
@@ -301,12 +304,12 @@ async function scenario(x, p, tab, { device, account, mode }) {
     Object.assign(x, { mode: '', me: mail, calls: 0 }); await login(page, '正常');
     verify(x.calls === 1, '重試次數不符');
   }
-  const result = await page.evaluate(user => globalThis.walk.result(user), mail);
+  const left = device === '已登出', result = await page.evaluate(a => globalThis.walk.result(...a), [mail, left]);
   verify((result === '行情') === (was || admitted), '行情種類不符');
   if (result === '示意') {
-    verify(await p.evaluate(async ([m, u, a]) => !await globalThis.cloud.peek(m) && globalThis.cloud.gone.includes(u) === (a === '未加'), [member, mail, account]), '訪客紀錄不符');
-    x.me = BOSS; x.mode = ''; await page.evaluate(() => globalThis.walk.add());
-    if (device === '已登出' && mode === '正常') {
+    verify(await p.evaluate(async ([m, u, a]) => !await globalThis.cloud.peek(m) && globalThis.cloud.gone.includes(u) === a, [member, mail, account === '未加' && !left]), '訪客紀錄不符');
+    x.mode = ''; x.calls = 0; if (left) { await page.evaluate(user => globalThis.walk.friend(user), mail); verify(!x.calls, '按好朋友還要再登入一次'); } else { x.me = BOSS; await page.evaluate(() => globalThis.walk.add()); }
+    if (device === '已鎖上' && mode === '正常') {
       x.me = mail; x.calls = 0;
       await page.evaluate(user => globalThis.walk.switchBack(user), mail);
       verify(x.calls === 1, '加入後應只需登入一次');
@@ -322,7 +325,7 @@ async function scenario(x, p, tab, { device, account, mode }) {
   const words = concurrent ? Math.max(count, await tab.evaluate(() => {
     const n = globalThis.walk.max(); globalThis.walk.clear(); return n;
   })) : count;
-  return { words, cell: (retry ? '重試→' : '') + (was ? admitted ? '0換' : '0加' : result === '行情' ? '1' : '示2') };
+  return { words, cell: (retry ? '重試→' : '') + (was ? admitted ? '0換' : '0加' : result === '行情' ? '1' : left ? '示1' : '示2') };
 }
 
 const results = [];
@@ -385,7 +388,7 @@ try {
     });
     console.log(`|${d}|${a}|${cells.join('|')}|`);
   }
-  console.log('0換 / 0加＝原本就有行情，換帳號 / 新加入。1＝一次登入。示2＝示意，兩步確認加入。重試＝有提示，排除中斷後再試。');
+  console.log('0換 / 0加＝原本就有行情，換帳號 / 新加入。1＝一次登入。示1＝按好朋友就進來。示2＝示意，兩步確認加入。重試＝有提示，排除中斷後再試。');
   const errors = results.filter(r => r.error).length, time = (Date.now() - start) / 1000;
   console.log(`Chromium、WebKit 各 360 / 1280，共 ${results.length} 格，${errors} 格需檢查，最長 ${Math.max(...results.map(r => r.words || 0))} 字，${time.toFixed(1)} 秒`);
   if (errors || results.length !== 672 || time > 120) process.exitCode = 1;

@@ -1,9 +1,10 @@
 // 上鎖網站的門口：用 Google 登入，或當訪客看示意資料。沒有上鎖的版本會直接通過
 // 真實行情的來源不准公開，所以網址本身只放示意資料。看得到真實行情的有兩種：打開專用連結的（網址 # 後面就是鑰匙），和加進來過的 Gmail
-// 還沒加進來的 Gmail 登入後，去看示意資料，登入紀錄當場刪掉。是自己的另一個 Gmail 的話，在同一頁用已經進得來的 Gmail 確認一次就好
+// 還沒加進來的 Gmail 登入後有兩個按鈕：「我是DD朋友訪客」看示意資料；「我是DD的好朋友」是使用者本人，加進來看真實行情
+// 好朋友在自己用過的裝置（登出過、鑰匙還在）按一下就進來。沒用過的裝置要確認一次：網址是公開的，按了就放行的話，陌生人也會變成本人
 // 密碼欄（網站密碼）平常不出現，只有三種時候：還沒設定 Google 登入、雲端還沒有鑰匙、網址加上 ?pw（備用入口）
 import { $, esc, store } from './util.js';
-import { GUEST, LOCKED, byGoogle, byLink, byPassword, forget, how, inLink, rawKey, saved } from './lock.js';
+import { GUEST, LOCKED, byGoogle, byLink, byPassword, forget, how, inLink, rawKey, saved, spare } from './lock.js';
 import * as cloud from './cloud.js';
 import { sprites } from './sprite.js';
 
@@ -19,13 +20,14 @@ export async function gate(view, back) {
   if (!globalThis.crypto?.subtle || !globalThis.DecompressionStream) { view.innerHTML = '<div class="card gate"><h1>瀏覽器太舊</h1><p>請更新 Chrome、Edge、Safari 或 Firefox 再試。</p></div>'; return new Promise(() => {}); }
   let pals = null; const card = h => { if (!pals?.card.isConnected) pals = sprites(view); pals.card.innerHTML = h; pals.busy(h.includes('class="loading"')); };
   const was = await saved(), link = inLink(location.hash), add = cloud.wanted(); if (link && await byLink(link) || was === 'ok') { if (add && !back && cloud.signed()) await admit(add); return back; } document.body.classList.add('locked');
+  const mine = was === 'left' ? await spare() : ''; // 這台登出後留著的鑰匙
   // say 要告訴他的話；no 沒加進來的 Gmail；gone 登入紀錄刪掉了；boss 登入成功，只差網站密碼
   const expired = PW || !cloud.conf() ? '舊的登入方式已失效，請輸入新密碼。' : `${link ? '這條專用連結' : '這台的鑰匙'}已經失效。請用 Google 登入。`;
   const s = { add: back ? add : '', mail: '', say: link || was === 'old' ? expired : cloud.noted(), no: false, gone: false, boss: false };
   const cheer = () => { for (const b of view.querySelectorAll('.gate .btn,.gate button')) { b.onpointerenter = () => pals.cheer(true); b.onpointerleave = () => pals.cheer(false); } };
   // 用現在登入的帳號拿鑰匙。打得開就回傳 true，不然把原因記下來
   async function knock(back) {
-    s.say = ''; card('<p class="loading" role="status">確認你的帳號…</p>'); const r = await cloud.door(back); Object.assign(s, { no: !!r.no, gone: !!r.gone, mail: r.mail || '', boss: false, say: r.err || '' });
+    s.say = ''; card('<p class="loading" role="status">確認你的帳號…</p>'); const r = await cloud.door(back, !!mine); Object.assign(s, { no: !!r.no, gone: !!r.gone, mail: r.mail || '', boss: false, say: r.err || '' });
     if (r.no || r.err !== undefined) return false; if (r.key && await byGoogle(r.key)) return true;
     s.boss = true; s.say = r.key ? '網站密碼換過了。請輸入新密碼。' : '已登入。請輸入一次網站密碼。'; return false;
   }
@@ -46,10 +48,17 @@ export async function gate(view, back) {
   function screen(ok) {
     if (s.no) {
       const mail = (s.add || s.mail).toLowerCase(), twice = s.add && s.mail.toLowerCase() !== s.add; // twice：拿來確認的那個，自己也還沒加進來
-      card(`<h1>${s.add ? '還是進不來' : '歡迎來逛逛'}</h1><p>${s.add ? twice ? '這個帳號也沒加入。請換已加入的帳號。' : '還是同一個 Gmail。請換已加入的。' : '這個 Gmail 還沒加入，只能看示意資料。'}</p>${!s.add && s.gone ? '<p class="mute">沒有留下信箱。</p>' : ''}<a class="btn main" id="tour" href="./?tour">我是DD朋友訪客</a>
-        <details id="mine" ${s.add ? 'open' : ''}><summary>這是我的 Gmail，怎麼加入？</summary>${s.add ? '' : `<p>要加入 <b style="overflow-wrap:anywhere">${esc(mail)}</b>，請擇一</p>`}<button class="gg" id="vouch">${GOOGLE}用原本的 Gmail 確認</button>
-        <form id="lf"><label>或貼上專用連結<input id="lk" type="password" autocomplete="off" required></label><button>加進來</button></form><p class="serious" role="alert"></p>${s.add ? '' : '<small>專用連結在原本那台的「帳號與同步」。</small>'}</details>`);
-      const say = t => { $('#mine [role=alert]', view).textContent = t; }, v = $('#vouch', view); v.onclick = () => { v.disabled = true; cloud.want(mail); cloud.signIn().catch(e => { cloud.wanted(); v.disabled = false; say(brief(e.message)); }); };
+      card(`<h1>${s.add ? '還是進不來' : '歡迎來逛逛'}</h1><p id="why">${s.add ? twice ? '這個帳號也沒加入。請換已加入的帳號。' : '還是同一個 Gmail。請換已加入的。' : '這個 Gmail 還沒加入。訪客看示意資料，好朋友看真實行情。'}</p>${!s.add && s.gone ? '<p class="mute" id="gone">沒有留下信箱。</p>' : ''}<a class="btn main" id="tour" href="./?tour">我是DD朋友訪客</a><button id="bud" ${s.add ? 'hidden' : ''}>我是DD的好朋友</button>
+        <div id="mine" ${s.add ? '' : 'hidden'}>${s.add ? '' : `<p>加入 <b style="overflow-wrap:anywhere">${esc(mail)}</b></p>`}<button class="gg" id="vouch">${GOOGLE}用加過的 Gmail 確認</button>
+        <form id="lf"><label>或貼上專用連結<input id="lk" type="password" autocomplete="off" required></label><button>加進來</button></form>${s.add ? '' : '<small>專用連結在「帳號與同步」。</small>'}</div><p class="serious" role="alert"></p>`);
+      const say = t => { $('#mine small', view)?.remove(); $('.gate [role=alert]', view).textContent = t; }, v = $('#vouch', view); v.onclick = () => { v.disabled = true; cloud.want(mail); cloud.signIn().catch(e => { cloud.wanted(); v.disabled = false; say(brief(e.message)); }); };
+      const bud = $('#bud', view), ask = text => { $('#why', view).textContent = text; $('#gone', view)?.remove(); bud.hidden = true; $('#mine', view).hidden = false; const t = $('#tour', view); t.classList.remove('main'); $('.gate [role=alert]', view).after(t); v.focus(); };
+      bud.onclick = async () => {
+        if (!mine) return ask('這台第一次用，確認一次就好。'); bud.disabled = true; bud.textContent = '加進來…';
+        try { if (await byGoogle(await cloud.befriend(mine))) { cloud.note(`加進來了，現在是 ${mail}`); return ok(); } ask('這台的鑰匙過期了，請確認一次。'); } catch (e) { if (e.net) { bud.disabled = false; bud.textContent = '我是DD的好朋友'; return say('連不到雲端，請再按一次。'); } ask('這次沒有加成功，請確認一次。'); }
+      };
+      // 這台留著鑰匙時，登入紀錄還沒刪。選了訪客就刪掉再走
+      if (mine) $('#tour', view).onclick = async e => { e.preventDefault(); await cloud.decline(); location.assign('./?tour'); };
       // 這台有了鑰匙，再登入一次那個 Gmail，就會自己加進來
       $('#lf', view).onsubmit = async e => { e.preventDefault(); if (!await byLink(inLink($('#lk', view).value))) return say('這條連結打不開，請貼完整。'); cloud.signIn(mail).catch(() => ok()); }; cheer(); return;
     }

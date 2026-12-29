@@ -19,11 +19,14 @@ export const open = async (bytes, name) => JSON.parse(await unseal(key, bytes, n
 export const shut = (v, name) => seal(key, JSON.stringify(v), name);
 // 在這台裝置鎖上：丟掉鑰匙，下次要重新登入或輸入密碼
 export const forget = () => { known(false); by = raw = ''; return db('readwrite', s => { s.clear(); }).catch(() => {}); };
+// 登出：門口關上，但記得這台是自己的。下一個登入的 Gmail 按「我是DD的好朋友」就加進來，不用再確認。借來的裝置要用 forget
+export const leave = () => { known(false); key = own = null; by = raw = ''; return db('readwrite', s => { s.put(1, 'left'); }).catch(() => {}); };
+export const spare = async () => await read('left') ? await read('raw') || '' : '';
 // 記一筆「這台進得來」，下次一打開就先下載首頁的資料（look.js）。只是為了快，不是憑證
 function known(on) { try { if (on) localStorage.setItem('dd.in', '1'); else localStorage.removeItem('dd.in'); } catch { /* 不給存就算了 */ } }
 
-// 這台存過的鑰匙還能不能用。回傳 ok 可以、old 換過密碼了、空字串代表沒有
-export async function saved() { const k = await read('key'); if (!k) return ''; if (!await fits(k, L)) return 'old'; key = k; own = await read('own') || null; by = await read('by') || 'pw'; raw = await read('raw') || ''; known(true); return 'ok'; }
+// 這台存過的鑰匙還能不能用。回傳 ok 可以、left 登出了但還能用、old 換過密碼了、空字串代表沒有
+export async function saved() { const k = await read('key'); if (!k) return ''; const good = await fits(k, L); if (await read('left')) return good ? 'left' : ''; if (!good) return 'old'; key = k; own = await read('own') || null; by = await read('by') || 'pw'; raw = await read('raw') || ''; known(true); return 'ok'; }
 const keep = () => known(true) ?? db('readwrite', s => { s.clear(); s.put(key, 'key'); s.put(by, 'by'); if (own) s.put(own, 'own'); if (raw) s.put(raw, 'raw'); }).catch(() => {});
 // 輸入密碼：兩把鑰匙一起算。對了回傳 true
 export async function byPassword(pw, remember = true) {

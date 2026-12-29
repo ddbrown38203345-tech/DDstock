@@ -115,18 +115,21 @@ export const putFg = d => P.putFg(d), dropFg = () => P.dropFg();
 export async function invite(mails) { P ??= provider(conf()); const have = new Set((await P.members()).map(m => m.mail)); for (const m of mails) if (!have.has(m)) await P.join(rawKey(), m); return P.members(); }
 export const share = k => P.share(k), info = () => P.info(), members = () => P.members(), remove = m => P.remove(m), sendPush = (o, name) => P.sendPush(o, name), ackPush = () => P.ackPush();
 // 門口（gate.js）：登入，拿打開真實行情的鑰匙；不碰這台的任何紀錄。back：從 Google 回來時網址帶的內容
+// hold：這台是自己的（登出過，鑰匙還在）。沒加過的先不刪登入，等他按「我是DD的好朋友」（befriend）或訪客（decline）
 // 回傳 key 鑰匙（還沒放過是空字串）、no 還沒加進來的 Gmail（gone 登入紀錄刪掉了沒；mail 是哪一個，只留在這一頁）、again 要重新登入、err 為什麼不行
-export async function door(back) {
+export async function door(back, hold) {
   if (back) await finish(back); else init(); if (S.kind !== 'in') return { err: S.err };
   try { const h = await P.hub(); settle(S.who); return { key: h?.k || '' }; } catch (e) {
     // 登入失效：要重新登入。紀錄還看得到
     if (e.out) { quit(e.message); note(e.message); return { err: e.message, again: true }; } if (e.status !== 403) { settle(S.who); return { err: e.message }; } const mail = S.who.email;
-    if (back) { const gone = await P.leave(); quit(''); return { no: true, gone, mail }; }
+    if (back) return hold ? { no: true, mail } : { no: true, gone: await decline(), mail };
     // 以前進得來、現在被擋：在別台按過「登出所有裝置」，連這個 Gmail 的紀錄也先收起來。只是還沒加進來的（或規則還是舊的），到「帳號與同步」處理
-    const out = await P.ousted().catch(() => false); if (!out && how() !== 'google') return { err: e.message };
+    const out = await P.ousted().catch(() => false); if (!out && hold) return { no: true, mail }; if (!out && how() !== 'google') return { err: e.message };
     quit(''); store.del('space'); note(`${mail} 已經在這台登出，請重新登入。這台的紀錄都還在。`); return { again: true };
   }
 }
+export async function befriend(k) { await P.join(k); const h = await P.hub(); settle(S.who); return h?.k || ''; }
+export async function decline() { const gone = await P.leave(); quit(''); return gone; }
 // 登出所有裝置：在這之前登入的，雲端規則都會擋掉，所以這台也要重新登入
 export async function expire() { await P.expire(); quit(''); store.del('space'); }
 // 設定只存在這個瀏覽器：別的裝置還不能登入，要把它放進網站

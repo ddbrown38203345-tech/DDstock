@@ -1,6 +1,6 @@
 // 帳號：登入、要不要同步、雲端用了多少、登出所有裝置、刪除雲端資料。還沒設定 Google 登入時，教怎麼開
 import { $, $$, esc, store, copy, toast } from '../util.js';
-import { GUEST, LOCKED, byLink, byPassword, forget, how, linkOf, rawKey } from '../lock.js';
+import { GUEST, LOCKED, byLink, byPassword, forget, how, leave, linkOf, rawKey } from '../lock.js';
 import * as cloud from '../cloud.js';
 import { count, encode } from '../core/merge.js';
 import { ROOM, bytes, snapshot } from '../core/sync.js';
@@ -85,12 +85,13 @@ export default function (box) {
   box.innerHTML = '<h1>帳號與同步</h1><div id="o" style="margin-top:14px"></div><div id="f"></div><div id="g"></div>'; const o = $('#o', box), f = $('#f', box), g = $('#g', box); let shown = '', bad = '', kin = '', log = null, site = null, list = [];
   const fail = e => { bad = e.message; shown = ''; draw(cloud.S); }, home = me => { if (kin === me) return; kin = me; more(); if (LOCKED) connect(); cloud.info().then(r => { log = r; more(); }, () => {}); };
   // 登出：換回沒有登入的那一份紀錄，所以要重新載入。只靠 Google 進來的，連打開資料的鑰匙一起丟掉，回到門口
-  const bye = async text => { if (cloud.S.claude) { if (text) toast(text); return; } const out = how() === 'google'; if (text) cloud.note(text); if (out) await forget(); history.replaceState(null, '', out ? './' : '#acct'); location.reload(); };
+  // keep：只是登出，這台還是自己的，鑰匙留著。下一個 Gmail 在門口按「我是DD的好朋友」就進來
+  const bye = async (text, keep) => { if (cloud.S.claude) { if (text) toast(text); return; } const out = how() === 'google'; if (text) cloud.note(text); if (out) await (keep ? leave() : forget()); history.replaceState(null, '', out ? './' : '#acct'); location.reload(); };
   const drop = () => cloud.drop().then(all => bye(all ? '雲端的紀錄和登入紀錄都刪掉了。這台的還在，用同一個 Gmail 登入就看得到' : '雲端的紀錄刪掉了。登入紀錄（只有信箱）太久以前建立的，要重新登入再刪一次才會消失'), fail);
   // 這台登入過的其他 Gmail，按一下就切換
   const rest = () => { const l = cloud.others(); return !l.length ? '' : `<h2>其他 Gmail</h2><div class="card"><p>每個 Gmail 各有一份自己的紀錄，不會混在一起。</p>${l.map(a => `<p class="row between" style="margin-top:12px;gap:8px"><span style="min-width:0;overflow-wrap:anywhere">${esc(a.email)}</span><span class="row" style="gap:8px"><button data-to="${esc(a.uid)}">切換</button><button class="text" data-part="${esc(a.uid)}">移出這台</button></span></p>`).join('')}<small style="display:block;margin-top:10px">移出之後，這台的紀錄還在，用那個 Gmail 登入就看得到。</small></div>`; };
-  // 換一個 Gmail：這台有鑰匙，新的那個會自己加進來。先登出就沒有鑰匙了，所以只靠 Google 進來的，登出前先說一聲
-  const swap = '<button id="more">換一個 Gmail</button>', out = () => { const b = $('#out', o), go = () => cloud.signOut().then(() => bye(), fail); if (cloud.S.claude || how() !== 'google') { b.onclick = go; return; } twice(b, '還是要登出', go); b.addEventListener('click', () => { if (b.isConnected) $('#om', o).textContent = '換 Gmail 不用登出。按「換一個 Gmail」可直接加入新帳號，登出後要再確認。'; }); };
+  // 換一個 Gmail：這台有鑰匙，新的那個會自己加進來。先登出也可以，門口按「我是DD的好朋友」就好
+  const swap = '<button id="more">換一個 Gmail</button>', out = () => { $('#out', o).onclick = () => cloud.signOut().then(() => bye('', true), fail); if (!cloud.S.claude && how() === 'google') $('#om', o).innerHTML = '登出後這台還記得你，換 Gmail 按一下就進來。借來的裝置，請改用<a href="#set/data">設定裡的「鎖上」</a>。'; };
   const wire = () => {
     for (const b of $$('[data-to]', o)) b.onclick = () => { b.disabled = true; cloud.change(b.dataset.to); };
     for (const b of $$('[data-part]', o)) twice(b, '確定移出', () => { cloud.part(b.dataset.part); shown = ''; draw(cloud.S); });
