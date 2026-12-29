@@ -90,14 +90,16 @@ export default function (box) {
   // 這台登入過的其他 Gmail，按一下就切換
   const rest = () => { const l = cloud.others(); return !l.length ? '' : `<h2>其他 Gmail</h2><div class="card"><p>每個 Gmail 各有一份自己的紀錄，不會混在一起。</p>${l.map(a => `<p class="row between" style="margin-top:12px;gap:8px"><span style="min-width:0;overflow-wrap:anywhere">${esc(a.email)}</span><span class="row" style="gap:8px"><button data-to="${esc(a.uid)}">切換</button><button class="text" data-part="${esc(a.uid)}">移出這台</button></span></p>`).join('')}<small style="display:block;margin-top:10px">移出之後，這台的紀錄還在，用那個 Gmail 登入就看得到。</small></div>`; };
   // 換一個 Gmail：這台有鑰匙，新的那個會自己加進來。先登出就沒有鑰匙了，所以只靠 Google 進來的，登出前先說一聲
-  const swap = '<button id="more">換一個 Gmail</button>', out = () => { const b = $('#out', o), go = () => cloud.signOut().then(() => bye(), fail); if (cloud.S.claude || how() !== 'google') { b.onclick = go; return; } twice(b, '還是要登出', go); b.addEventListener('click', () => { if (b.isConnected) $('#om', o).textContent = '換 Gmail 不用登出，按「換一個 Gmail」就好。'; }); };
+  const swap = '<button id="more">換一個 Gmail</button>', out = () => { const b = $('#out', o), go = () => cloud.signOut().then(() => bye(), fail); if (cloud.S.claude || how() !== 'google') { b.onclick = go; return; } twice(b, '還是要登出', go); b.addEventListener('click', () => { if (b.isConnected) $('#om', o).textContent = '換 Gmail 不用登出。按「換一個 Gmail」可直接加入新帳號，登出後要再確認。'; }); };
   const wire = () => {
     for (const b of $$('[data-to]', o)) b.onclick = () => { b.disabled = true; cloud.change(b.dataset.to); };
     for (const b of $$('[data-part]', o)) twice(b, '確定移出', () => { cloud.part(b.dataset.part); shown = ''; draw(cloud.S); });
     const b = $('#more', o); if (b) b.onclick = () => { b.disabled = true; cloud.signIn().catch(e => { b.disabled = false; fail(e); }); };
   };
   function draw(S) {
-    const c = count(snapshot(store).data), key = JSON.stringify([S, c, bad]); if (key === shown) return; const err = bad || S.err; shown = key; bad = '';
+    const c = count(snapshot(store).data), key = JSON.stringify([S, c, bad]); if (key === shown) return; const error = bad || S.err;
+    const err = error?.startsWith('連不到雲端') && !S.sync ? '連不到雲端。連線後請重新登入。' : error;
+    shown = key; bad = '';
     const list = x => UNIT.map(([k, t, u]) => `<tr><td>${t}</td>${x.map(v => `<td class="num">${v[k]} ${u}</td>`).join('')}</tr>`).join(''), room = () => {
       const b = bytes(encode(snapshot(store))), p = b / ROOM * 100; return `<h2>雲端容量</h2><div class="card"><p>${S.sync ? '已用' : '打開同步的話，會用掉'} <b>${kb(b)}</b>，一個帳號最多 ${kb(ROOM)}（${p < 1 ? '不到 1' : Math.ceil(p)}%）</p><div class="bar" style="margin-top:10px"><i style="width:${Math.min(100, Math.max(1, p)).toFixed(1)}%"></i></div><details style="margin-top:12px"><summary>每一種各有多少、最多幾筆</summary><div class="scroll"><table><thead><tr><th></th><th>現在</th><th>上限</th></tr></thead><tbody>${UNIT.map(([k, t, u, m]) => `<tr><td>${t}</td><td class="num">${c[k].toLocaleString('zh-TW')} ${u}</td><td class="num">${m ? `${m.toLocaleString('zh-TW')} ${u}` : '每組 300 檔'}</td></tr>`).join('')}</tbody></table></div><small>畫線、風控規則和漲跌顏色也算在裡面。快滿時會先擋下來，不會丟掉舊的。</small></details></div>`;
     }, msg = err ? `<p class="serious" role="alert" style="margin-bottom:12px">${esc(err)}</p>` : '';
