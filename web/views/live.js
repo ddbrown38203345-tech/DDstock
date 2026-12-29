@@ -5,7 +5,7 @@ import { value } from '../core/ledger.js';
 import { restDays } from '../core/dates.js';
 import { slowQuote } from '../core/day.js';
 import { liveGuard } from '../core/guide.js';
-import { pal } from '../sprite.js';
+import { pair, pal } from '../sprite.js';
 import { mine, ledger } from '../book.js';
 import { indexHTML, live } from '../board.js';
 import { GUEST } from '../lock.js';
@@ -32,17 +32,17 @@ export default async function (box) {
     const key = hasKey(), hold = (await ledger(by)).hold.filter(h => /^\d/.test(h.id)), ids = [...new Set([...hold.map(h => h.id), ...lists.ids().filter(i => /^\d/.test(i))])].slice(0, 60), H = Object.fromEntries(hold.map(h => [h.id, h])), Q = {}; if (dead) return; trail.set(ids);
     box.innerHTML = `${head}<p class="row between" style="margin-top:6px"><span id="st" role="status"></span><span class="row" style="gap:8px"><button id="ntf" hidden>允許跳出通知</button><button id="re" hidden>重新連線</button></span></p>
     <div class="card row lvi" id="ix" style="margin-top:10px"></div><div id="sum"></div><div id="pal-d" hidden></div>
-    ${ids.length ? `<div class="head"><h2>持股和自選</h2>${wideBtn()}</div><div id="ql">${listTable({ first: r => nameCell(r, H[r.id] ? ' <span class="tag">持有</span>' : ''), cols: [['p', '現價', wait, null, 'a x'], ['chg', '今天', wait, null, 'b x'], ['room', '離停損', wait, null, 'c x'], ['pnl', '損益', r => H[r.id] ? '—' : '', null, 'c x'], ['at', '時間', wait, null, 'c x']], rows: ids.map(id => ({ id, name: by[id]?.name || id, w: by[id]?.w || '' })), href: r => go(r.id) })}</div>` : `<div class="card" style="margin-top:12px"><p>還沒有持股或自選股。先到<a href="#hold">我的持股</a>記一筆，或在個股頁按「加入自選」。</p></div>`}
+    ${ids.length ? `<div class="head"><h2>持股和自選</h2>${wideBtn()}</div><div id="ql">${listTable({ first: r => nameCell(r, H[r.id] ? ' <span class="tag">持有</span>' : ''), cols: [['p', '現價', wait, null, 'a x'], ['chg', '今天', wait, null, 'b x'], ['room', '離停損', wait, null, 'c x'], ['pnl', '損益', r => H[r.id] ? '—' : '', null, 'c x'], ['at', '時間', wait, null, 'c x']], rows: ids.map(id => ({ id, name: by[id]?.name || id, w: by[id]?.w || '' })), href: r => go(r.id) })}</div>` : `<div class="card" style="margin-top:12px">${pair('hold')}<p>還沒有持股或自選股。先到<a href="#hold">我的持股</a>記一筆，或在個股頁按「加入自選」。</p></div>`}
     <div class="card" style="margin-top:12px"><h2 style="margin-top:0">碰到停損怎麼辦</h2><p>照計畫賣，不要攤平，也不要把停損價往下改。沒空看盤的話，很多券商 App 有「智慧單」（觸價單、停損單），先設好，到價會自動送出。沒有設的話，收盤後看到跌破，隔天一開盤就賣。</p><p style="margin-top:8px"><small>${cutText(LB)}股票一秒會跳好幾次，一直盯著看容易做錯決定，開盤後和收盤前各看一次就夠了。均線和爆量的提醒要等收盤資料才會檢查，下單前以券商報價為準。</small></p></div>
     ${keyBox(key)}`;
-    showTab(box); const st = $('#st', box); let said = '', timer = 0, slowly = 0, busy = false, last = 0, stream = null, J = null, stopIx = null;
+    showTab(box); const st = $('#st', box); let D, said = '', timer = 0, slowly = 0, busy = false, last = 0, stream = null, J = null, stopIx = null;
     function draw(q) {
       if (Q[q.id]?.at > q.at) return; Q[q.id] = q; const today = dayOf(Date.now()), old = q.day && q.day < today; if (q.at) watchPrice(q, by[q.id]?.name || q.id); const r = $('#ql tbody', box)?.rows[ids.indexOf(q.id)]; if (!r) return; const p = q.p ?? q.trial, chg = q.ref ? (p / q.ref - 1) * 100 : null, stop = mine.memo(q.id).stop, room = stop && q.p ? (1 - stop / q.p) * 100 : null, h = H[q.id], own1 = h && q.p ? value([h], { [q.id]: { c: q.p } }, { fees: mine.fees(), asOf: q.day })[0] : null, c = r.cells;
-      c[1].className = `num a x ${cls(chg)}`; c[1].innerHTML = `<b>${tick(p)}</b>${q.p == null ? '<br><small>試撮</small>' : q.up ? '<br><small>漲停</small>' : q.dn ? '<br><small>跌停</small>' : ''}`; c[2].innerHTML = delta(chg); c[3].innerHTML = room == null ? '<small>沒設</small>' : room <= 0 ? `<b class="critical">低於 ${tick(stop)}</b>` : `${n(room, 1)}%`; if (own1) c[4].innerHTML = `<span class="num ${cls(own1.pnl)}">${pc(own1.pnlPct)}</span>`; c[5].innerHTML = `<small>${old ? md(q.day) : q.at ? clock(q.at).slice(0, 5) : '收盤'}</small>`;
+      c[1].className = `num a x ${cls(chg)}`; c[1].innerHTML = `<b>${tick(p)}</b>${q.p == null ? '<br><small>試撮</small>' : q.up ? '<br><small>漲停</small>' : q.dn ? '<br><small>跌停</small>' : ''}`; c[2].innerHTML = delta(chg); c[3].innerHTML = room == null ? '<small>沒設</small>' : room <= 0 ? `<b class="critical">${room < 0 ? '低於' : '碰到'} ${tick(stop)}</b>` : `${n(room, 1)}%`; if (own1) c[4].innerHTML = `<span class="num ${cls(own1.pnl)}">${pc(own1.pnlPct)}</span>`; c[5].innerHTML = `<small>${old ? md(q.day) : q.at ? clock(q.at).slice(0, 5) : '收盤'}</small>`;
       const own = hold.filter(x => Q[x.id]?.p), v = own.reduce((s, x) => s + Q[x.id].p * x.shares, 0), day = own.reduce((s, x) => s + (Q[x.id].ref ? (Q[x.id].p - Q[x.id].ref) * x.shares : 0), 0), bad = own.filter(x => mine.memo(x.id).stop >= Q[x.id].p);
-      $('#sum', box).innerHTML = own.length ? `<div class="kpis" style="margin-top:12px"><div><small>台股持股現值${own.length < hold.length ? `（${own.length}／${hold.length} 檔）` : ''}</small><b class="num amt">${n(v)}</b></div><div><small>${old ? `${md(q.day)} 當天` : '今天'}</small><b class="num amt ${cls(day)}">${day > 0 ? '+' : ''}${n(day)}</b></div><div><small>低於停損價</small><b class="num ${bad.length ? 'critical' : ''}">${bad.length} 檔</b></div></div>` : '';
+      $('#sum', box).innerHTML = own.length ? `<div class="kpis" style="margin-top:12px"><div><small>台股持股現值${own.length < hold.length ? `（${own.length}／${hold.length} 檔）` : ''}</small><b class="num amt">${n(v)}</b></div><div><small>${old ? `${md(q.day)} 當天` : '今天'}</small><b class="num amt ${cls(day)}">${day > 0 ? '+' : ''}${n(day)}</b></div><div><small>碰到或低於停損</small><b class="num ${bad.length ? 'critical' : ''}">${bad.length} 檔</b></div></div>` : '';
       // 小盾：有變化才換，價格一直跳的時候動畫才不會重來
-      const G = liveGuard(own.map(x => ({ name: by[x.id]?.name || x.id, p: Q[x.id].p, stop: mine.memo(x.id).stop }))), now = JSON.stringify(G); if (now !== said) { said = now; pal($('#pal-d', box), 'd', G); }
+      const G = liveGuard(own.map(x => ({ id: x.id, name: by[x.id]?.name || x.id, p: Q[x.id].p, day: Q[x.id].day, stop: mine.memo(x.id).stop }))), now = JSON.stringify(G); if (now !== said) { said = now; if (D && G) D.set(G); else D = pal($('#pal-d', box), 'd', G); }
     }
     // 慢的報價：今天的快照；沒有（還沒開盤、沒登入、今天的收盤已經到了）就用最近一次收盤
     async function slow() {
