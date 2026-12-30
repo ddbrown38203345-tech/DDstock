@@ -57,16 +57,18 @@ export function fakeCloud(EMU) {
   async function net(route, me) {
     const q = route.request(), u = new URL(q.url()), send = (s, b) => route.fulfill({ status: s, headers: cors, contentType: 'application/json', body: JSON.stringify(b) }); if (u.hostname === '127.0.0.1') return route.continue(); if (q.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     if (/k=[\w-]{43}/.test(u.href) || Object.values(q.headers()).some(v => /k=[\w-]{43}/.test(v))) refused.add('專用連結的鑰匙送到了 ' + u.hostname);
-    if (u.hostname === 'accounts.google.com') { const p = u.searchParams; if (p.get('scope') !== 'openid email') throw new Error('登入要的東西變多了：' + p.get('scope')); return route.fulfill({ status: 302, headers: { Location: `${p.get('redirect_uri')}#${new URLSearchParams(me() ? { state: p.get('state'), id_token: jwt({ iss: 'https://accounts.google.com', aud: p.get('client_id'), nonce: p.get('nonce'), email: me(), exp: sec() + 3600 }) } : { state: p.get('state'), error: 'access_denied' })}` } }); }
+    if (u.hostname === 'accounts.google.com') { const p = u.searchParams; if (p.get('scope') !== 'openid email profile') throw new Error('登入要的東西變多了：' + p.get('scope')); return route.fulfill({ status: 302, headers: { Location: `${p.get('redirect_uri')}#${new URLSearchParams(me() ? { state: p.get('state'), id_token: jwt({ iss: 'https://accounts.google.com', aud: p.get('client_id'), nonce: p.get('nonce'), email: me(), name: '不該出現的姓名', picture: `https://lh3.googleusercontent.com/a/${me().replace(/\W/g, '-')}=s96-c`, exp: sec() + 3600 }) } : { state: p.get('state'), error: 'access_denied' })}` } }); }
     if (u.hostname === 'identitytoolkit.googleapis.com') { const b = q.postDataJSON(); if (u.pathname.endsWith(':delete')) { gone.push(mailOf(b.idToken)); return send(200, {}); } if (u.pathname.endsWith(':lookup')) return send(200, { users: [{ createdAt: '1790000000000', lastLoginAt: String(Date.now()) }] });
-      const m = mailOf(new URLSearchParams(b.postBody).get('id_token')); return send(200, { idToken: idOf(m), refreshToken: `${sec()}:${m}`, localId: 'u-' + m, email: m, expiresIn: '3600' }); }
+      const m = mailOf(new URLSearchParams(b.postBody).get('id_token')); return send(200, { idToken: idOf(m), refreshToken: `${sec()}:${m}`, localId: 'u-' + m, email: m, displayName: '不該出現的姓名', expiresIn: '3600' }); }
     if (u.hostname === 'securetoken.googleapis.com') { const r = new URLSearchParams(q.postData()).get('refresh_token'), i = r.indexOf(':'); if (r.startsWith('dead')) return send(400, { error: { message: 'TOKEN_EXPIRED' } }); return send(200, { id_token: idOf(r.slice(i + 1), r.slice(0, i)), refresh_token: r, expires_in: '3600' }); }
+    // 頭貼：work 開頭的那個當作讀不到
+    if (u.hostname === 'lh3.googleusercontent.com') { if (q.headers().referer) refused.add('讀頭貼時帶了網址'); return u.pathname.includes('/work') ? route.abort() : route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" fill="#2b7a4b"/><circle cx="48" cy="38" r="18" fill="#ffe0bd"/><path d="M12 96a36 30 0 0 1 72 0z" fill="#ffe0bd"/></svg>' }); }
     if (u.hostname === 'ntfy.sh') { sent.push([u.pathname, q.postData()]); return send(200, {}); }
     if (u.hostname !== 'firestore.googleapis.com') return route.abort(); const auth = q.headers().authorization, who = read(auth.slice(7)), commit = u.pathname.endsWith(':commit'), path = decodeURIComponent(u.pathname.split('/documents')[1].replace(/^\/|:commit$/g, '')); if (q.method() !== 'GET') writes.push(`${who.email} ${q.method()} ${path || 'commit'}`);
     if (EMU) { const [s, t] = await emu(q.method(), u.pathname + u.search, auth, q.postData() || undefined); return route.fulfill({ status: s, headers: cors, contentType: 'application/json', body: t }); }
     if (commit) { const w = q.postDataJSON().writes[0].update, k = w.name.split('/documents/')[1]; return send(...store(who, 'PATCH', k, w)); } return send(...store(who, q.method(), path, q.postDataJSON(), u.searchParams));
   }
-  return { net, admin, peek, gone, writes, sent, refused, remove(m) { return docs.delete('members/' + m); }, legacy(on) { old = on; } };
+  return { net, admin, peek, gone, writes, sent, refused, remove: m => EMU ? emu('DELETE', ROOT + 'members/' + encodeURIComponent(m), 'Bearer owner') : docs.delete('members/' + m), legacy(on) { old = on; } };
 }
 
 // 含標題、欄位、提示、錯誤與折疊標題。按鈕、空白和真正收起的內文不算。登入畫面上使用者指定的原文也不算，一個字都不能改，由 gate.mjs 逐句核對。
@@ -79,6 +81,6 @@ export function gateWords(doc = document) {
         !p.getClientRects().length || doc.defaultView.getComputedStyle(p).visibility === 'hidden') continue;
     all += n.data;
   }
-  const own = ['DD自製的台股看盤和風險控制網站', '登入只用來認出你，只會用到信箱，並不會收集任何個人資訊。', '不用帳號也不會留下資料，功能都一樣（但數字是編的示意資料，不是真實行情）'];
+  const own = ['DD自製的台股看盤和風險控制網站', '登入只用來認出你，只會用到信箱和頭貼，並不會收集任何個人資訊。', '不用帳號也不會留下資料，功能都一樣（但數字是編的示意資料，不是真實行情）'];
   return [...own.reduce((s, x) => s.replace(x, ''), all.replace(/\s/g, ''))].length;
 }

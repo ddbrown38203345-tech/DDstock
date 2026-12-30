@@ -5,13 +5,13 @@
 // 好朋友在自己用過的裝置（登出過、鑰匙還在）按一下就進來。沒用過的裝置要確認一次：網址是公開的，按了就放行的話，陌生人也會變成本人
 // 密碼欄（網站密碼）平常不出現，只有三種時候：還沒設定 Google 登入、雲端還沒有鑰匙、網址加上 ?pw（備用入口）
 import { $, esc, store } from './util.js';
-import { ENTRY, GUEST, LOCKED, byGoogle, byLink, byPassword, current, forget, how, inEntry, inLink, linked, rawKey, saved, spare, toShare, trust } from './lock.js';
+import { ENTRY, GUEST, LOCKED, byGoogle, byLink, byPassword, current, forget, how, inEntry, inLink, isLink, linked, rawKey, saved, spare, toShare, trust } from './lock.js';
 import * as cloud from './cloud.js';
 import { sprites } from './sprite.js';
 
 const PW = /[?&]pw\b/.test(location.search), APP = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, LOADING = '<p class="loading">讀取資料中…</p>', inApp = () => /Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent);
 const GOOGLE = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
-// 登入畫面這四句是使用者給的原文，不要改寫或縮短。工作單的「60 個字以內」不算這四句
+// 登入畫面這四句是使用者給的原文，不要改寫或縮短（「和頭貼」是 1.16.0 加頭貼時一起改的）。工作單的「60 個字以內」不算這四句
 const TOUR = '<a class="btn" id="tour" href="./?tour">我是DD的訪客，先逛逛~^^</a>';
 const OFF = '連不到雲端，請再按一次。';
 const brief = text => text.includes('不允許儲存') ? '不允許儲存，請換成一般視窗。' : text;
@@ -22,6 +22,8 @@ export async function gate(view, back) {
   if (!globalThis.crypto?.subtle || !globalThis.DecompressionStream) { view.innerHTML = '<div class="card gate"><h1>瀏覽器太舊</h1><p>請更新 Chrome、Edge、Safari 或 Firefox 再試。</p></div>'; return new Promise(() => {}); }
   let pals = null; const card = h => { if (!pals?.card.isConnected) pals = sprites(view); pals.card.innerHTML = h; pals.busy(h.includes('class="loading"')); };
   let was = await saved(); const link = inLink(location.hash), door = inEntry(location.hash), add = cloud.wanted(), reg = cloud.joining(); if (link && await byLink(link) || was === 'ok') { if (add && !back && cloud.signed()) await admit(add); return back; } document.body.classList.add('locked');
+  // 停在門口時，把連結貼在同一頁的網址列：瀏覽器不會自己重新載入，所以替他重載
+  const pasted = () => { if (isLink(location.hash)) location.reload(); }; addEventListener('hashchange', pasted);
   if (door && was !== 'left') was = await trust(await linked(location.hash)) ? 'left' : 'old'; // 從「我的入口」打開：這台從現在起是自己的
   let mine = was === 'left' ? await spare() : ''; // 這台留著的鑰匙：登出過，或從入口打開過
   // say 要告訴他的話；no 沒加進來的 Gmail；gone 登入紀錄刪掉了；boss 登入成功，只差網站密碼
@@ -41,7 +43,7 @@ export async function gate(view, back) {
   }
   if (PW || !(back || cloud.signed()) || !await knock(back)) { await new Promise(ok => screen(ok)); } else if (s.add) { if (store.moved()) cloud.want(s.add); else await admit(s.add); } // 換了一份紀錄的要先重新載入，載入後再加
   if (store.moved()) { location.replace('./'); return new Promise(() => {}); } if (link || door) history.replaceState(null, '', './');
-  document.body.classList.remove('locked'); view.innerHTML = LOADING; return '';
+  removeEventListener('hashchange', pasted); document.body.classList.remove('locked'); view.innerHTML = LOADING; return '';
 
   // 剛才那個 Gmail 還沒加進來，現在用進得來的 Gmail 確認過了：加進去，再問要用哪一個看
   async function admit(mail) {
@@ -90,7 +92,7 @@ export async function gate(view, back) {
     const details = message === reason ? '' : `<details><summary>查看原因</summary><p>${esc(reason)}</p></details>`;
     const tour = TOUR + (PW || !google ? '' : reason ? '<small>訪客看到的是示意資料。</small>' : '<small>不用帳號也不會留下資料，功能都一樣（但數字是編的示意資料，不是真實行情）</small>');
     const intro = reason ? '' : '<p>DD自製的台股看盤和風險控制網站</p>';
-    const privacy = !reason && !inApp() ? '<small>登入只用來認出你，只會用到信箱，並不會收集任何個人資訊。</small>' : '';
+    const privacy = !reason && !inApp() ? '<small>登入只用來認出你，只會用到信箱和頭貼，並不會收集任何個人資訊。</small>' : '';
     card(`<h1>DDstock</h1>${intro}<p ${s.boss ? '' : 'class="serious" '}role="alert">${esc(message)}</p>${details}${PW ? '<p class="mute">備用入口。<a href="./">回到登入畫面</a></p>' : !google ? reason ? '' : '<p class="mute">尚未開通 Google 登入。</p>' : s.boss ? '' : button + privacy}${s.boss ? pass + tour + button : tour + (google ? '' : pass)}${APP ? paste : ''}`);
 
     // 放在手機主畫面的，沒有網址列可以貼連結，所以在這裡貼

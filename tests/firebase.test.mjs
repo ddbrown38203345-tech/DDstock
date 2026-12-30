@@ -62,7 +62,7 @@ test('整套發布：檔案內容正確、只傳缺的、只留兩版；鑰匙�
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 test('自己的 Gmail 名單：名單上的都進得來；只管自己放的，網頁上加的不動；沒設或有一行打錯，不會把人移掉；不說是哪些', async () => {
-  const d = site({ 'index.html': 'x' }), G = google({ sites: ['dd-test'], rules: RULES }), opt = { dir: d, want: 'dd-test', password: 'Correct-Horse-99x', repo: 'a/b', rules: RULES, rounds: 1000 }, at = m => 'members/' + m, who = () => Object.keys(G.docs).filter(k => k.startsWith('members/')).map(k => k.slice(8)).sort(), go = async mine => { const r = await host(G.F, { ...opt, mine }); assert.ok(!JSON.stringify(r).includes('@'), '回報的內容不能有信箱'); return [r.mails, r.odd]; };
+  const d = site({ 'index.html': 'x' }), G = google({ sites: ['dd-test'], rules: RULES }), opt = { dir: d, want: 'dd-test', password: 'Correct-Horse-99x', repo: 'a/b', rules: RULES, rounds: 1000 }, at = m => 'members/' + m, who = () => Object.keys(G.docs).filter(k => k.startsWith('members/')).map(k => k.slice(8)).sort(), go = async mine => { const r = await host(G.F, { ...opt, mine }); assert.ok(!JSON.stringify(r).includes('@'), '回報的內容不能有信箱'); assert.equal(r.inside, who().length, '現在進得來的有幾個'); return [r.mails, r.odd]; };
   try {
     G.docs[at('web@example.com')] = { v: { integerValue: '1' }, k: { stringValue: 'K' } }; assert.deepEqual(await go(undefined), [null, 0]); assert.deepEqual(who(), ['web@example.com']);
     assert.deepEqual(await go(' A@example.com\r\nb+1@example.com，a@example.com web@example.com\n'), [[3, 2, 0], 0]); assert.deepEqual(who(), ['a@example.com', 'b+1@example.com', 'web@example.com']); assert.equal(G.docs[at('a@example.com')].g.integerValue, '1'); assert.equal(G.docs[at('web@example.com')].k.stringValue, 'K', '網頁上加的不改');

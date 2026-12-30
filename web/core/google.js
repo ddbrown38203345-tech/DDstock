@@ -8,11 +8,13 @@ export function readConfig(text) { const g = k => new RegExp(`${k}["']?\\s*[:=]\
 export function mailsIn(text) { const all = [...new Set(String(text || '').toLowerCase().split(/[\s,;，、；]+/).filter(Boolean))], ok = m => m.length < 100 && /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(m); return { all: all.filter(ok), odd: all.filter(m => !ok(m)) }; }
 
 // ── 登入：導向 Google，帶著一次性的 state 與 nonce，回來時逐項核對 ──
-// 只要信箱，不要姓名和照片：信箱是用來認帳號的
+// 信箱用來認帳號，頭貼放在選單和帳號頁。要頭貼（profile）時 Google 會一起給姓名，這裡不存也不顯示
 // hint：這次想登入哪一個 Gmail，Google 的畫面會先選好
-export const signInURL = ({ clientId, redirect, state, nonce, hint }) => `${AUTH}?${new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: 'id_token', scope: 'openid email', state, nonce, ...(hint ? { login_hint: hint } : { prompt: 'select_account' }) })}`;
+export const signInURL = ({ clientId, redirect, state, nonce, hint }) => `${AUTH}?${new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: 'id_token', scope: 'openid email profile', state, nonce, ...(hint ? { login_hint: hint } : { prompt: 'select_account' }) })}`;
 export function readReturn(hash) { const p = new URLSearchParams(String(hash).replace(/^#/, '')); return p.get('state') && (p.get('id_token') || p.get('error')) ? { state: p.get('state'), token: p.get('id_token') || '', error: p.get('error') || '' } : null; }
 export function claims(jwt) { try { return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(String(jwt).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)))); } catch { return null; } }
+// 只認 Google 放頭貼的地方，其他網址一律不用
+export const photoOf = u => /^https:\/\/lh3\.googleusercontent\.com\/[\w./=-]{1,500}$/.test(u || '') ? u : '';
 // 憑證必須是發給這個網站、這一次登入、還沒過期的。簽章由 Firebase 檢查
 export function wrong(c, { clientId, nonce, now = Date.now() }) {
   if (!c) return 'Google 回傳的內容讀不懂'; if (c.nonce !== nonce) return '這份登入憑證不是這一次要求的'; if (c.aud !== clientId) return '這份登入憑證不是發給這個網站的';
@@ -46,7 +48,7 @@ export function firebase({ conf, auth, net = (...a) => fetch(...a), now = Date.n
     async enter(jwt, raw) {
       const go = more => call(`${IDP}signInWithIdp${key}`, json({ postBody: new URLSearchParams({ id_token: jwt, providerId: 'google.com', ...more }).toString(), requestUri: 'http://localhost', returnSecureToken: true }));
       let r; try { r = await go({}); } catch (e) { if (!/NONCE/.test(e.code || '')) throw e; r = await go({ nonce: raw }); } if (!r.idToken || !r.refreshToken || !r.localId) throw new Error('Firebase 沒有完成登入，請再試一次');
-      keep(r.idToken, r.expiresIn); auth.set({ rt: r.refreshToken, uid: r.localId, email: r.email || '', name: r.displayName || '' }); return auth.get();
+      keep(r.idToken, r.expiresIn); auth.set({ rt: r.refreshToken, uid: r.localId, email: r.email || '', photo: photoOf(claims(jwt)?.picture || r.photoUrl) }); return auth.get();
     },
     async read() { try { const r = await db(doc()); return { text: r.fields?.d?.stringValue || '', rev: r.updateTime }; } catch (e) { if (none(e)) return null; throw e; } },
     // rev：讀到的版本。雲端在這之間被別台改過就不寫入，回報 conflict 讓流程重新合併
@@ -69,8 +71,7 @@ export function firebase({ conf, auth, net = (...a) => fetch(...a), now = Date.n
     // 把現在這個 Gmail 加進來：交出專用連結裡的鑰匙，規則核對過才收。mail：進得來的人，把自己的另一個 Gmail 加進來
     async join(k, mail = me()) { await db(at('members', mail) + '?currentDocument.exists=false', field({ v: ONE, k: { stringValue: k } })); },
     // fixed：GitHub 的名單（MY_GMAILS）放上來的，只在這裡移除的話，下次發布會再加回來
-    async members() { return ((await db(`${DB}${root}/members?pageSize=300`)).documents || []).map(d => ({ mail: decodeURIComponent(d.name.split('/').at(-1)), fixed: !!d.fields?.g })).sort((a, b) => a.mail < b.mail ? -1 : 1); },
-    async remove(mail) { await db(at('members', mail), { method: 'DELETE' }); },
+    async members() { return ((await db(`${DB}${root}/members?pageSize=300`)).documents || []).map(d => decodeURIComponent(d.name.split('/').at(-1))); },
     // 登出所有裝置（1.8.4 之前貼的規則沒有這一項，會是 403，標成 old）：記下現在的時間，在這之前登入的，規則一律不給讀寫。時間用 Google 給的，不看這台的時鐘
     async expire() { try { await db(at('out', uid()), field({ at: { integerValue: String(claims(await token(true)).iat) } })); } catch (e) { e.old = e.status === 403; throw e; } },
     // 被擋（403）的時候問一下：是不是在別台按過「登出所有裝置」。auth_time 是這台登入的時間

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ready, readConfig, signInURL, readReturn, claims, wrong, why, firebase } from '../web/core/google.js';
+import { photoOf, ready, readConfig, signInURL, readReturn, claims, wrong, why, firebase } from '../web/core/google.js';
 import { syncOnce } from '../web/core/sync.js';
 import { count } from '../web/core/merge.js';
 
@@ -10,8 +10,9 @@ const CONF = { apiKey: 'AIzaSyTEST-test_1234567890abcdefghijk', projectId: 'demo
 test('設定：從主控台複製的整段文字找出三個值；少一個就不算設定好', () => {
   const c = readConfig(`const firebaseConfig = {\n  apiKey: "${CONF.apiKey}",\n  authDomain: "demo-dd.firebaseapp.com",\n  projectId: "demo-dd",\n  appId: "1:2:web:3"\n};\n${CONF.clientId}`); assert.deepEqual(c, CONF); assert.ok(ready(c)); assert.equal(ready({ ...c, clientId: '' }), false); assert.equal(ready({ ...c, projectId: '../x' }), false); assert.deepEqual(readConfig('亂打'), { apiKey: '', projectId: '', clientId: '' });
 });
-test('登入網址只要信箱，不要名字和照片；回來的憑證逐項核對', () => {
-  const u = new URL(signInURL({ clientId: CONF.clientId, redirect: 'https://a.github.io/DD/', state: 's1', nonce: 'n1' })); assert.equal(u.host, 'accounts.google.com'); assert.equal(u.searchParams.get('scope'), 'openid email'); assert.equal(u.searchParams.get('redirect_uri'), 'https://a.github.io/DD/');
+test('登入網址只要信箱和頭貼；頭貼只認 Google 的網址；回來的憑證逐項核對', () => {
+  const u = new URL(signInURL({ clientId: CONF.clientId, redirect: 'https://a.github.io/DD/', state: 's1', nonce: 'n1' })); assert.equal(u.host, 'accounts.google.com'); assert.equal(u.searchParams.get('scope'), 'openid email profile');
+  const ok = 'https://lh3.googleusercontent.com/a/ACg8ocK-x_Y=s96-c'; assert.equal(photoOf(ok), ok); for (const x of ['', undefined, 'http://lh3.googleusercontent.com/a/x', 'https://lh3.googleusercontent.com.evil.example/a', 'https://evil.example/a.png', ok + '"onerror="x', 'data:image/png;base64,AA']) assert.equal(photoOf(x), ''); assert.equal(u.searchParams.get('redirect_uri'), 'https://a.github.io/DD/');
   const good = { nonce: 'n1', aud: CONF.clientId, iss: 'https://accounts.google.com', exp: 2000, name: '王小明' }, at = { clientId: CONF.clientId, nonce: 'n1', now: 1e6 }; assert.deepEqual(claims(jwt(good)), good); assert.equal(wrong(good, at), '');
   for (const o of [{ nonce: 'x' }, { aud: 'x' }, { iss: 'https://evil.example' }, { exp: 100 }]) assert.notEqual(wrong({ ...good, ...o }, at), ''); assert.notEqual(wrong(null, at), ''); assert.equal(claims('亂碼'), null);
   assert.deepEqual(readReturn('#state=s&id_token=t'), { state: 's', token: 't', error: '' }); assert.equal(readReturn('#error=access_denied&state=s').error, 'access_denied'); assert.equal(readReturn('#home'), null); assert.equal(readReturn('#id_token=t'), null);
@@ -31,7 +32,7 @@ function fakeNet() {
 }
 const session = (F, clock = { t: 0 }) => { let a = null; const auth = { get: () => a, set: v => { a = v; } }; return { auth, clock, P: firebase({ conf: CONF, auth, net: F.net, now: () => clock.t }) }; };
 test('換成 Firebase 登入、快過期先換新、被拒絕就換新再試一次', async () => {
-  const F = fakeNet(), s = session(F); assert.deepEqual(await s.P.enter(jwt({}), 'raw'), { rt: 'R1', uid: 'U1', email: 'a@example.com', name: '王小明' }); assert.equal(await s.P.read(), null); await s.P.write('內容', undefined); const r = await s.P.read(); assert.equal(r.text, '內容');
+  const F = fakeNet(), s = session(F); assert.deepEqual(await s.P.enter(jwt({}), 'raw'), { rt: 'R1', uid: 'U1', email: 'a@example.com', photo: '' }); assert.equal(await s.P.read(), null); await s.P.write('內容', undefined); const r = await s.P.read(); assert.equal(r.text, '內容');
   F.log.length = 0; s.clock.t = 3500e3; await s.P.read(); assert.match(F.log[0], /securetoken/); F.valid.clear(); F.log.length = 0; await s.P.read(); assert.equal(F.log.length, 3, '401 之後換新並重試'); await assert.rejects(s.P.write('舊版', 't0'), e => e.conflict === true); await assert.rejects(s.P.write('x', undefined), e => e.conflict === true);
   F.nonce = true; assert.equal((await session(F).P.enter(jwt({}), 'raw')).uid, 'U1'); assert.equal(await s.P.drop(), true); assert.equal(await s.P.read(), null);
 });
@@ -91,8 +92,7 @@ test('共用的富果金鑰：放、讀、刪都只碰 site/fg；還沒放、規
 test('把自己的 Gmail 加進來：只能加自己，要交出鑰匙，已經有的不重寫；名單看得到、移得掉', async () => {
   const T = await talk(); T.log.length = 0; await T.P.join('KEY'); assert.deepEqual(T.log, [['PATCH', 'members/a@example.com?currentDocument.exists=false', { v: I(1), k: S('KEY') }]]);
   T.log.length = 0; await T.P.join('KEY', 'b+1@example.com'); assert.equal(T.log[0][1], 'members/b+1@example.com?currentDocument.exists=false', '加自己的另一個 Gmail');
-  T.say = () => [200, { documents: [{ name: 'projects/demo-dd/databases/(default)/documents/members/b+1@example.com', fields: { v: I(1), g: I(1) } }, { name: 'x/members/a@example.com', fields: { v: I(1) } }] }]; assert.deepEqual(await T.P.members(), [{ mail: 'a@example.com', fixed: false }, { mail: 'b+1@example.com', fixed: true }]); T.say = () => [200, {}]; assert.deepEqual(await T.P.members(), []);
-  T.log.length = 0; await T.P.remove('b+1@example.com'); assert.deepEqual(T.log, [['DELETE', 'members/b+1@example.com', undefined]]);
+  T.say = () => [200, { documents: [{ name: 'projects/demo-dd/databases/(default)/documents/members/b+1@example.com', fields: { v: I(1), g: I(1) } }, { name: 'x/members/a@example.com', fields: { v: I(1) } }] }]; assert.deepEqual(await T.P.members(), ['b+1@example.com', 'a@example.com']); T.say = () => [200, {}]; assert.deepEqual(await T.P.members(), []);
 });
 test('手機通知的設定放在自己那一份；回條讀得到；刪除帳號時，紀錄、通知設定、名單和登入紀錄一起刪', async () => {
   const T = await talk(); T.log.length = 0; await T.P.sendPush({ u: 5, on: true, w: ['2330'] }, 'dd…45'); assert.deepEqual(T.log, [['PATCH', 'push/U1?updateMask.fieldPaths=d&updateMask.fieldPaths=u&updateMask.fieldPaths=n', { d: S('{"u":5,"on":true,"w":["2330"]}'), u: I(5), n: S('dd…45') }]]);

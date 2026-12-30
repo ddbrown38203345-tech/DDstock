@@ -8,6 +8,7 @@
 - **請你做**：我這裡沒有 WebKit。1.13.0 合併之後，請跑一次完整的 `node tools/gate-paths.mjs`（672 格），有不對的寫在你的交接裡。
 - 1.14.0 又把登入和「第一次用 Google 帳號註冊」分成兩個按鈕，註冊可以用網站密碼證明。`tools/gate-paths.mjs` 的 7 種操作只按登入，註冊由 `tools/gate.mjs` 的「註冊」那一段走。
 - 1.15.0 加了「我的入口」（`#f=` 的連結），從它打開的裝置註冊不用密碼，由 `tools/gate.mjs` 的「我的入口」那一段走。`web/lock.js` 裡同一個名字不要同時 `import … from` 又 `export … from`，`tools/gate-paths.mjs` 改寫匯入時會撞名。
+- 1.16.0 登入多要 `profile`，用來顯示頭貼。登入畫面第二句改成「只會用到信箱和頭貼」，`tools/gate-fakes.mjs` 和 `tools/gate.mjs` 的原文一起改了。帳號頁不再列出進得來的 Gmail，不要加回來。
 - 不可以改成「任何人按了就進來」，原因在交接文件第 8 節第 3 條。
 
 ## 2026-12-29 第十次：G38、G39 合併了（1.12.0）

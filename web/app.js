@@ -93,6 +93,8 @@ cloud.watch(S => { const e = $('#menu'), bad = S.kind === 'in' && (S.err || S.as
   q.addEventListener('input', find); q.addEventListener('focus', find); $('#search').addEventListener('submit', async e => { e.preventDefault(); const x = await find(); if (!x) return; location.hash = x.href; q.value = ''; close(); q.blur(); });
   $('#search').addEventListener('keydown', e => { const A = $$('#hits a'), i = A.indexOf(document.activeElement); if (e.key === 'Escape') { close(); if (i >= 0) { q.focus(); close(); } } else if (e.key === 'ArrowDown' && A.length) { e.preventDefault(); A[Math.min(A.length - 1, i + 1)].focus(); } else if (e.key === 'ArrowUp' && i >= 0) { e.preventDefault(); if (i) A[i - 1].focus(); else q.focus(); } });
   document.addEventListener('click', e => { if (e.target.closest('#hits a')) { q.value = ''; close(); } else if (!e.target.closest('#search')) close(); const tr = e.target.closest('tr[data-go]'); if (tr && !e.target.closest('a,button,select,input')) location.hash = tr.dataset.go; });
+  // 頭貼讀不到：拿掉，露出底下的字
+  document.addEventListener('error', e => { if (e.target.matches?.('.av img')) e.target.remove(); }, true);
   // 全站共用的小按鈕：名詞解釋、手機清單的「全部欄位」、展開收起來的列
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-tm],[data-wide],[data-unfold]'); if (!b) return; const d = b.dataset;

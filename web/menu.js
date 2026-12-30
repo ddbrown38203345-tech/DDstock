@@ -1,5 +1,5 @@
 // 左上角的三條線：帳號、收藏、最近看過、畫面、學習、設定與說明。從左邊滑出來，按外面、按 Esc 或換頁就關掉。按了才載入
-import { $, esc, store, toast, PACK } from './util.js';
+import { $, esc, face, store, toast, PACK } from './util.js';
 import { GUEST, isLink } from './lock.js';
 import { S as account } from './cloud.js';
 import { lookHTML } from './prefs.js';
@@ -17,14 +17,14 @@ export function here() {
 }
 export const favs = { get: () => store.get('fav', []), has(h) { return this.get().some(x => x.h === h); }, set: l => store.set('fav', l.slice(0, MAX)) || toast('瀏覽器不允許儲存') };
 const who = () => {
-  if (GUEST) return ['客', '你現在是訪客', '看到的是示意資料。按這裡登入', './']; const n = account.claude ? '我' : account.who?.name || account.who?.email || '';
+  if (GUEST) return ['客', '你現在是訪客', '看到的是示意資料。按這裡登入', './']; const n = account.claude ? '我' : account.who?.email || '';
   const lost = account.kind === 'out' && store.get('space', null)?.email; if (lost) return ['！', lost, '登入失效，按這裡重新登入', '#acct'];
-  return account.kind === 'in' ? [[...n][0] || '我', n || '我的帳號', account.ask ? '需要你選擇怎麼合併' : account.err ? '同步沒有成功，點進去看' : account.sync ? (account.busy ? '同步中' : '已同步') : '已登入，紀錄只留在這台', '#acct'] : ['？', account.kind === 'off' ? '帳號與同步' : '登入與同步', '換手機也看得到自己的紀錄', '#acct'];
+  return account.kind === 'in' ? [n, n || '我的帳號', account.ask ? '需要你選擇怎麼合併' : account.err ? '同步沒有成功，點進去看' : account.sync ? (account.busy ? '同步中' : '已同步') : '已登入，紀錄只留在這台', '#acct', account.who?.photo] : ['？', account.kind === 'off' ? '帳號與同步' : '登入與同步', '換手機也看得到自己的紀錄', '#acct'];
 };
 const rows = l => `<nav class="ml">${l.filter(Boolean).map(([h, t, d]) => `<a href="#${h}"><b>${t}</b>${d ? `<small>${d}</small>` : ''}</a>`).join('')}</nav>`;
 export function openMenu(anchor) {
-  if ($('#drawer')) return; const d = document.createElement('dialog'), [a, t, s, h] = who(), bad = account.err || account.ask || account.kind === 'out' && store.get('space', null), L = SUBS.learn.filter(([k]) => NEST[k] || !Object.values(NEST).some(x => x[1].includes(k))); d.id = 'drawer'; d.className = 'drawer'; d.setAttribute('aria-label', '選單');
-  d.innerHTML = `<div class="row between"><a class="acc" href="${h}"><span class="av">${esc(a)}</span><span><b>${esc(t)}</b><small class="${bad ? 'serious' : ''}">${s}</small></span></a><button type="button" class="text" data-shut>關閉</button></div>
+  if ($('#drawer')) return; const d = document.createElement('dialog'), [a, t, s, h, photo] = who(), bad = account.err || account.ask || account.kind === 'out' && store.get('space', null), L = SUBS.learn.filter(([k]) => NEST[k] || !Object.values(NEST).some(x => x[1].includes(k))); d.id = 'drawer'; d.className = 'drawer'; d.setAttribute('aria-label', '選單');
+  d.innerHTML = `<div class="row between"><a class="acc" href="${h}">${face(a, photo)}<span><b>${esc(t)}</b><small class="${bad ? 'serious' : ''}">${s}</small></span></a><button type="button" class="text" data-shut>關閉</button></div>
   <section><h2>收藏</h2><div id="dwf"></div></section><section id="dws" hidden><h2>最近看過</h2><div class="chips"></div></section>
   <section><h2>畫面</h2><div class="lks">${lookHTML(['size', 'theme', 'mode', 'veil'], false)}</div><p><a href="#set">更多可以調的選項</a></p></section>
   <section><h2>學習</h2><div class="mg">${L.map(([k, n]) => `<a class="btn" href="#${k}">${NEST[k] ? `${NEST[k][0]}<small>${{ learn: '有沒有用', quiz: '不用真錢' }[k]}</small>` : n}</a>`).join('')}</div></section>

@@ -1,5 +1,5 @@
 // 共用：格式化、資料讀取、本機儲存、自選清單
-export const VERSION = '1.15.0';
+export const VERSION = '1.16.0';
 import { unpack, alignChip } from './core/kbars.js';
 import { GUEST, LOCKED, open } from './lock.js';
 import { ID, listLimit, MAX_ALARMS } from './core/backup.js';
@@ -15,6 +15,8 @@ import { dayWord } from './core/dates.js';
 
 export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// 帳號的圓形頭貼：Google 的照片蓋在第一個字上面。照片讀不到（沒有網路）就拿掉，露出底下的字（app.js）
+export const face = (text, photo = '', big = false) => `<span class="av${big ? ' big' : ''}">${esc([...text][0] || '我')}${photo ? `<img src="${esc(photo)}" alt="" referrerpolicy="no-referrer">` : ''}</span>`;
 export const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 // ── 數字格式 ──
