@@ -1,6 +1,6 @@
 // 帳號：登入、要不要同步、雲端用了多少、登出所有裝置、刪除雲端資料。還沒設定 Google 登入時，教怎麼開
 import { $, $$, esc, face, store, copy, toast } from '../util.js';
-import { GUEST, LOCKED, byLink, byPassword, forget, how, leave, linkOf, rawKey } from '../lock.js';
+import { GUEST, LOCKED, SAMPLE, byLink, canLock, byPassword, forget, how, leave, linkOf, rawKey } from '../lock.js';
 import * as cloud from '../cloud.js';
 import { count, encode } from '../core/merge.js';
 import { ROOM, bytes, snapshot } from '../core/sync.js';
@@ -35,9 +35,9 @@ service cloud.firestore {
       allow create: if signed() && (email == mail() || member() && email == email.lower() && email.matches('[^@/ ]+@[^@/ ]+[.][^@/ ]+') && email.size() < 100)
         && request.resource.data.keys().hasOnly(['v', 'k']) && request.resource.data.k == get(/databases/$(database)/documents/site/key).data.k;
     }
-    // 盤中快照：GitHub 在開盤日放上來，內容和看盤資料一樣上了鎖。只能讀，網頁改不了
+    // 盤中快照：GitHub 在開盤日放上來，內容和看盤資料一樣上了鎖，沒有鑰匙打不開，所以訪客不用登入也能讀。只能讀，網頁改不了
     match /site/{id} {
-      allow get: if id in ['live', 'tick', 'us'] && member();
+      allow get: if id in ['live', 'tick', 'us'];
     }
     // 富果行情金鑰：在網頁貼一次，每個進得來的 Gmail 都能用。內容用看盤資料的鑰匙上了鎖
     match /site/fg {
@@ -81,7 +81,7 @@ service cloud.firestore {
 const twice = (b, text, fn) => { b.onclick = () => { if (b.dataset.sure) return fn(); const old = b.textContent; b.dataset.sure = 1; b.textContent = text; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = old; } }, 5000); }; };
 
 export default function (box) {
-  if (GUEST) { box.innerHTML = '<h1>帳號與同步</h1><div class="card" style="margin-top:14px"><h2 style="margin-top:0">你現在是訪客</h2><p>沒有建立帳號，也沒有上傳任何資料。這裡可以隨意按、隨意記，都只是示範，不會和正式的紀錄混在一起。</p><p style="margin-top:10px">數字是編的示意資料。真實行情的來源不准公開，所以這裡不放。</p><p class="row" style="margin-top:14px"><a class="btn main" href="./">回到登入畫面</a></p></div>'; return; }
+  if (GUEST) { box.innerHTML = `<h1>帳號與同步</h1><div class="card" style="margin-top:14px"><h2 style="margin-top:0">你現在是訪客</h2><p>沒有建立帳號，也沒有上傳任何資料。記的東西關掉這一頁就清掉，不會和正式的紀錄混在一起。</p><p style="margin-top:10px">${SAMPLE ? '數字是編的示意資料。真實行情的來源不准公開，要從「我的入口」打開或登入才看得到。' : `看的是真實行情，和登入的一樣更新。要存自選和持股，請登入。${canLock() ? '借來的裝置，看完到<a href="#set/data">設定</a>按「在這台裝置鎖上」。' : ''}`}</p><p class="row" style="margin-top:14px"><a class="btn main" href="./">回到登入畫面</a></p></div>`; return; }
   box.innerHTML = '<h1>帳號與同步</h1><div id="o" style="margin-top:14px"></div><div id="f"></div><div id="g"></div>'; const o = $('#o', box), f = $('#f', box), g = $('#g', box); let shown = '', bad = '', kin = '', log = null, site = null;
   const fail = e => { bad = e.message; shown = ''; draw(cloud.S); }, home = me => { if (kin === me) return; kin = me; more(); if (LOCKED) connect(); cloud.info().then(r => { log = r; more(); }, () => {}); };
   // 登出：換回沒有登入的那一份紀錄，所以要重新載入。只靠 Google 進來的，連打開資料的鑰匙一起丟掉，回到門口

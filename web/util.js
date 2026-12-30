@@ -1,7 +1,7 @@
 // 共用：格式化、資料讀取、本機儲存、自選清單
-export const VERSION = '1.16.0';
+export const VERSION = '1.17.0';
 import { unpack, alignChip } from './core/kbars.js';
-import { GUEST, LOCKED, open } from './lock.js';
+import { GUEST, LOCKED, SAMPLE, open } from './lock.js';
 import { ID, listLimit, MAX_ALARMS } from './core/backup.js';
 import * as A from './core/alarm.js';
 import { syncable } from './core/merge.js';
@@ -55,8 +55,8 @@ const memo = {};
 // 快照版（npm run snapshot）把個股資料合併成少數幾包，頁面上的 dd-pack 記錄包數，例如 s:48,k:120
 const PK = Object.fromEntries((document.querySelector('meta[name="dd-pack"]')?.content || '').split(',').filter(Boolean).map(x => x.split(':')).map(([k, v]) => [k, +v]));
 export const PACK = Object.keys(PK).length > 0;
-// 讀一個資料檔；上鎖的網站會先解密。訪客讀的是另外一份示意資料，沒有上鎖
-export const pull = async (f, init) => { const r = await fetch(`${GUEST ? 'tour' : 'data'}/${f}.json`, init); if (!r.ok) throw new Error(`讀不到 ${f}（${r.status}）`); return LOCKED && !GUEST ? open(await r.arrayBuffer(), f) : r.json(); };
+// 讀一個資料檔；上鎖的網站會先解密。沒有鑰匙的訪客，讀的是另外一份示意資料，沒有上鎖
+export const pull = async (f, init) => { const r = await fetch(`${SAMPLE ? 'tour' : 'data'}/${f}.json`, init); if (!r.ok) throw new Error(`讀不到 ${f}（${r.status}）`); return LOCKED && !SAMPLE ? open(await r.arrayBuffer(), f) : r.json(); };
 const get = f => memo[f] ??= pull(f).catch(e => { delete memo[f]; throw e; });
 export const packOf = (id, k) => [...id].reduce((s, c) => (s * 31 + c.charCodeAt(0)) >>> 0, 7) % k;
 // 總表的欄名只寫一次，讀進來再展開成物件
@@ -69,9 +69,9 @@ export const loadK = async id => { const r = await load('k/' + id), { k, id: _, 
 export const all = async () => { const [a, b] = await Promise.all([load('stocks'), load('us').catch(() => ({ rows: [] }))]); const by = Object.fromEntries([...a.rows, ...b.rows].map(r => [r.id, r])); refit(by); await loadLines(by, a.asOf); return by; };
 
 // ── 只存在這個瀏覽器的資料 ──
-// 訪客的紀錄用另一個字首。示意資料的分割和股價是編的，混在一起會改掉真的停損價
+// 訪客的紀錄用另一個字首，而且只放在這個分頁（sessionStorage）：重新整理還在，關掉就清掉。示意資料的分割和股價是編的，混在一起會改掉真的停損價
 // 瀏覽器不給存的時候（例如某些無痕模式），先放在記憶體，關掉頁面就沒了；KEPT 會是 false，頁面上方會提醒
-const LS = (() => { try { localStorage.setItem('dd._', '1'); localStorage.removeItem('dd._'); return localStorage; } catch { return null; } })(), mem = new Map();
+const LS = (() => { try { const s = GUEST ? sessionStorage : localStorage; s.setItem('dd._', '1'); s.removeItem('dd._'); return s; } catch { return null; } })(), mem = new Map();
 export const KEPT = !!LS; const heard = new Set();
 // 每個 Gmail 各一份（core/space.js）。NS 在打開網頁時決定，之後不變：換帳號一定重新載入，畫面上才不會混到兩個人的紀錄
 const shared = k => { try { return JSON.parse(LS ? LS.getItem('dd.' + k) : mem.get('dd.' + k)); } catch { return null; } }, spot = () => GUEST ? 'ddv.' : prefix(shared('space'), shared('owner')), NS = spot(), at = k => (!GUEST && SHARED.has(k) ? 'dd.' : NS) + k;
@@ -100,7 +100,7 @@ export const store = {
   // 使用者改了什麼就通知（雲端同步、手機推播用）
   on(f) { heard.add(f); return () => heard.delete(f); },
 };
-export const settings = () => ({ color: 'tw', fm: true, mode: 'pro', theme: 'dark', size: 'm', ...store.get('set', {}), ...(GUEST && { fm: false } /* 真的查詢結果不和示意資料混在一起 */) });
+export const settings = () => ({ color: 'tw', fm: true, mode: 'pro', theme: 'dark', size: 'm', ...store.get('set', {}), ...(SAMPLE && { fm: false } /* 真的查詢結果不和示意資料混在一起 */) });
 // 顏色、深淺、字級、簡易或專業都是換 <html> 上的標記，規則在 look.js
 // 使用者自己的金額：包這一層，選「遮起來」時會變成色塊
 export const amt = h => `<span class="amt">${h}</span>`;

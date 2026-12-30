@@ -1,6 +1,6 @@
 // 左上角的三條線：帳號、收藏、最近看過、畫面、學習、設定與說明。從左邊滑出來，按外面、按 Esc 或換頁就關掉。按了才載入
 import { $, esc, face, store, toast, PACK } from './util.js';
-import { GUEST, isLink } from './lock.js';
+import { GUEST, SAMPLE, isLink } from './lock.js';
 import { S as account } from './cloud.js';
 import { lookHTML } from './prefs.js';
 import { finderOf, seen } from './lookup.js';
@@ -17,7 +17,7 @@ export function here() {
 }
 export const favs = { get: () => store.get('fav', []), has(h) { return this.get().some(x => x.h === h); }, set: l => store.set('fav', l.slice(0, MAX)) || toast('瀏覽器不允許儲存') };
 const who = () => {
-  if (GUEST) return ['客', '你現在是訪客', '看到的是示意資料。按這裡登入', './']; const n = account.claude ? '我' : account.who?.email || '';
+  if (GUEST) return ['客', '你現在是訪客', `${SAMPLE ? '看到的是示意資料' : '看的是真實行情，不會存'}。按這裡登入`, './']; const n = account.claude ? '我' : account.who?.email || '';
   const lost = account.kind === 'out' && store.get('space', null)?.email; if (lost) return ['！', lost, '登入失效，按這裡重新登入', '#acct'];
   return account.kind === 'in' ? [n, n || '我的帳號', account.ask ? '需要你選擇怎麼合併' : account.err ? '同步沒有成功，點進去看' : account.sync ? (account.busy ? '同步中' : '已同步') : '已登入，紀錄只留在這台', '#acct', account.who?.photo] : ['？', account.kind === 'off' ? '帳號與同步' : '登入與同步', '換手機也看得到自己的紀錄', '#acct'];
 };

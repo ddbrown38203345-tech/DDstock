@@ -48,7 +48,7 @@ test('同一個 id 不會在畫面上出現兩次：一直都在的元件和彈�
 test('新分頁連結都有 rel=noopener', () => { for (const f of ['index.html', ...code]) for (const m of read(f).matchAll(/<a [^>]*target="_blank"[^>]*>/g)) assert.match(m[0], /rel="noopener"/, f); });
 test('預先下載的清單＝進入點和首頁真正用到的模組，一個不多、一個不少', () => {
   const seen = new Set(), walk = f => { if (seen.has(f)) return; seen.add(f); for (const m of read(f).matchAll(/^import [^'"(]*?['"](\.[^'"]+)['"]/gm)) walk(posix.join(posix.dirname(f), m[1])); }; walk('app.js'); walk('views/home.js');
-  assert.deepEqual([...read('index.html').matchAll(/rel="modulepreload" href="([^"]+)"/g)].map(m => m[1]).sort(), [...seen].sort()); assert.ok(!/rel="preload"/.test(read('index.html')), '資料由 look.js 決定要不要先抓，門口的人不抓'); assert.match(read('look.js'), /if \(lock && !tour && !known\) return;\s+\['market', 'stocks'\]/);
+  assert.deepEqual([...read('index.html').matchAll(/rel="modulepreload" href="([^"]+)"/g)].map(m => m[1]).sort(), [...seen].sort()); assert.ok(!/rel="preload"/.test(read('index.html')), '資料由 look.js 決定要不要先抓，門口的人不抓'); assert.match(read('look.js'), /if \(lock && !tour && known !== '1'\) return;\s+\['market', 'stocks'\]/);
 });
 
 test('名詞小卡：每個標籤都對得到說明，頁面直接寫的也是', () => { for (const [k, t] of Object.entries(LABEL)) assert.ok(TERMS.has(t), `${k} → ${t}`); for (const [t, d] of TERMS) assert.ok(d.length >= 12, t); for (const f of code) for (const m of read(f).matchAll(/\btm\('([^']+)'(?:, '([^']+)')?\)/g)) assert.ok(m[2] ? TERMS.has(m[2]) : LABEL[m[1]], `${f}：${m[0]}`); });

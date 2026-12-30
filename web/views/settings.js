@@ -5,7 +5,7 @@ import { install } from '../pwa.js';
 import { S as account, signOut } from '../cloud.js';
 import { lookHTML } from '../prefs.js';
 import { HOMES, homeOrder, sorter, tabBar, panel, tabs } from './parts.js';
-import { GUEST, LOCKED, forget, how } from '../lock.js';
+import { GUEST, LOCKED, SAMPLE, canLock, forget, how } from '../lock.js';
 import * as push from '../push.js';
 
 const clock = t => { const d = new Date(t + 288e5).toISOString(); return `${md(d)} ${d.slice(11, 16)}`; };
@@ -18,10 +18,10 @@ export default function (box, _, sub) {
   ${P('view', `<div class="card" style="margin-top:14px">${lookHTML()}<p style="margin-top:12px"><button type="button" id="tpa">每一頁再帶路一次</button></p></div><div class="card" style="margin-top:10px"><label for="st"><b>打開網站時先看</b><select id="st">${START.map(([k, t]) => `<option value="${k}" ${(s.start || 'home') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div><div id="ins" style="margin-top:14px"></div>`)}
   ${P('home', `<p class="mute" style="margin-top:14px">選速報要放什麼、照什麼順序。按住 ≡ 上下拉就能換位置。紅綠燈、你設的提醒和風控警告固定放在最上面，不能關。</p><ul class="card ed" id="hs" style="margin-top:10px"></ul><p class="row" style="margin-top:12px;gap:8px"><a class="btn" href="#home">看速報</a><button id="hr">恢復原本的樣子</button></p>`)}
   ${PACK || GUEST ? '' : P('push', '<div class="card" id="ps" style="margin-top:14px"></div>')}
-  ${P('data', `<h2 style="margin-top:14px">備份</h2><div class="card"><p>自選、持股紀錄、筆記、選股條件、提醒、畫線、收藏和設定都存在這個瀏覽器。${inn ? '你已經登入，雲端也有一份；想自己多留一份就下載備份。' : `換手機、換瀏覽器或清除瀏覽資料前，先備份一次${account.kind === 'off' || GUEST ? '' : '，或打開<a href="#acct">雲端同步</a>'}。`}</p><div class="row" style="margin-top:12px"><button id="dl" class="main">下載備份檔</button><button id="cp">複製備份文字</button></div></div>
+  ${P('data', `<h2 style="margin-top:14px">備份</h2><div class="card"><p>自選、持股紀錄、筆記、選股條件、提醒、畫線、收藏和設定${GUEST ? '，訪客的不會存，關掉這一頁就清掉。想留著就先下載備份' : '都存在這個瀏覽器'}。${GUEST ? '' : inn ? '你已經登入，雲端也有一份；想自己多留一份就下載備份。' : `換手機、換瀏覽器或清除瀏覽資料前，先備份一次${account.kind === 'off' ? '' : '，或打開<a href="#acct">雲端同步</a>'}。`}</p><div class="row" style="margin-top:12px"><button id="dl" class="main">下載備份檔</button><button id="cp">複製備份文字</button></div></div>
   <details class="fold"><summary>還原備份</summary><div class="card"><label for="bk">貼上備份文字，或選擇備份檔<textarea id="bk" rows="4" spellcheck="false"></textarea></label><div class="row" style="margin-top:12px"><label for="bf" class="sr">選擇備份檔</label><input id="bf" type="file" accept=".json,application/json" style="flex:1 1 220px;padding:8px"><button id="rs">檢查內容</button></div><div id="ro" style="margin-top:10px" aria-live="polite"></div></div></details>
-  ${PACK || GUEST ? '' : `<h2>查詢更多股票的資料</h2><div class="card"><label class="ck"><input type="checkbox" id="fm" ${s.fm ? 'checked' : ''}>看個股時，自動向 FinMind 查更多資料</label><small>所有台股的河流圖、現金流、借券和當沖，還有冷門股的法人、融資、財報和新聞，都要打開才看得到。你的瀏覽器會把股票代號送到 FinMind（api.finmindtrade.com），不會送出其他資料。免費次數每小時約 300 次，一檔全部看完約用 10 次，同一天再看不會重查。</small></div>`}
-  ${LOCKED && !GUEST ? '<h2>鎖上這台裝置</h2><div class="card"><p>這個網站的資料是加密的。這台裝置要借人或不再使用時，可以先鎖上，下次打開要重新登入或輸入密碼。鎖上和登出不一樣：鎖上之後，這台不再記得你。你的持股和筆記不會消失。</p><p style="margin-top:12px"><button id="lk">在這台裝置鎖上</button></p></div>' : ''}
+  ${PACK || SAMPLE ? '' : `<h2>查詢更多股票的資料</h2><div class="card"><label class="ck"><input type="checkbox" id="fm" ${s.fm ? 'checked' : ''}>看個股時，自動向 FinMind 查更多資料</label><small>所有台股的河流圖、現金流、借券和當沖，還有冷門股的法人、融資、財報和新聞，都要打開才看得到。你的瀏覽器會把股票代號送到 FinMind（api.finmindtrade.com），不會送出其他資料。免費次數每小時約 300 次，一檔全部看完約用 10 次，同一天再看不會重查。</small></div>`}
+  ${LOCKED && canLock() ? '<h2>鎖上這台裝置</h2><div class="card"><p>這個網站的資料是加密的。這台裝置要借人或不再使用時，可以先鎖上，下次打開要重新登入或輸入密碼。鎖上和登出不一樣：鎖上之後，這台不再記得你。你的持股和筆記不會消失。</p><p style="margin-top:12px"><button id="lk">在這台裝置鎖上</button></p></div>' : ''}
   <h2>清除資料</h2><div class="card"><p>刪除這個瀏覽器裡${inn ? '這個 Gmail ' : ''}的自選、持股紀錄、筆記、選股條件、提醒、畫線、收藏和設定。${inn ? '會一起登出，其他 Gmail 的紀錄不受影響，雲端那份不會刪；要刪雲端的請到<a href="#acct">帳號與同步</a>。' : '刪掉後救不回來，建議先備份。'}</p><p style="margin-top:12px"><button id="cl">清除全部</button></p></div>`)}`;
   tabs(box, start, k => history.replaceState(history.state, '', `#set${k === 'view' ? '' : '/' + k}`));
   $('#st', box).onchange = e => { set({ start: e.target.value }); toast('下次直接打開網站時，會先看這一頁'); };
@@ -76,7 +76,7 @@ export default function (box, _, sub) {
       applySettings(); toast('已還原'); location.hash = '#watch';
     };
   };
-  $('#rs', box).onclick = check; if (LOCKED && !GUEST) $('#lk', box).onclick = async () => { if (account.kind === 'in') await signOut(); await forget(); location.reload(); };
+  $('#rs', box).onclick = check; if (LOCKED && canLock()) $('#lk', box).onclick = async () => { if (account.kind === 'in') await signOut(); await forget(); location.reload(); };
   $('#cl', box).onclick = async e => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '確定清除，救不回來'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = '清除全部'; } }, 4000); return; } if (push.isOn()) await push.turn(false).catch(() => {}); if (account.kind === 'in') await signOut(); for (const k of store.keys()) store.del(k); if (store.moved()) { if (how() === 'google') await forget(); location.reload(); return; } applySettings(); toast('已清除'); location.hash = '#home'; };
   const off = install($('#ins', box)); return () => { dead = true; off?.(); };
 }

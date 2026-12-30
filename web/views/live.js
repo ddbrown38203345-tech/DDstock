@@ -8,7 +8,7 @@ import { liveGuard } from '../core/guide.js';
 import { pair, pal } from '../sprite.js';
 import { mine, ledger } from '../book.js';
 import { indexHTML, live } from '../board.js';
-import { GUEST } from '../lock.js';
+import { GUEST, SAMPLE } from '../lock.js';
 import { hasKey, isShared, ready, saveKey, dropKey, join, tryKey, reset, status, liveIndex, watchPrice, tick, session, DOCS } from '../live.js';
 import { keyOk, quote, sweep, clock, dayOf, LIMIT } from '../core/live.js';
 import { subnav, showTab, listTable, nameCell, wideBtn } from './parts.js';
@@ -23,10 +23,10 @@ export default async function (box) {
   const rest = [...restDays(C?.events)], ses = () => { const d = dayOf(Date.now()); return m.nextOpen && d > m.asOf && d < m.nextOpen ? 'shut' : session(Date.now(), rest); };
 
   // 金鑰：選用。沒有的時候教怎麼拿，有的時候可以移除
-  const keyBox = key => key ? `<details><summary>金鑰與連線</summary><div class="card"><p>${isShared() ? '金鑰上了鎖，存在你自己的 Firebase，你登入過的每個 Gmail、每台裝置都能用，不用再貼。' : '金鑰只存在這個瀏覽器。登入後再打開這一頁，會改成每個 Gmail 共用。'}檢查停損的手機通知也會用它。免費方案一次只能有一台連線、看 ${LIMIT} 個項目：名單比較長時每 30 秒輪流更新，另一台正在用的時候，這台會先用慢 20 分鐘的報價。</p><p style="margin-top:10px"><button id="rm">移除金鑰</button></p></div></details>`
+  const keyBox = key => key ? `<details><summary>金鑰與連線</summary><div class="card"><p>${isShared() ? '金鑰上了鎖，存在你自己的 Firebase，你登入過的每個 Gmail、每台裝置都能用，不用再貼。' : GUEST ? '你現在是訪客，關掉這一頁，金鑰就清掉。' : '金鑰只存在這個瀏覽器。登入後再打開這一頁，會改成每個 Gmail 共用。'}檢查停損的手機通知也會用它。免費方案一次只能有一台連線、看 ${LIMIT} 個項目：名單比較長時每 30 秒輪流更新，另一台正在用的時候，這台會先用慢 20 分鐘的報價。</p><p style="margin-top:10px"><button id="rm">移除金鑰</button></p></div></details>`
     : `<details id="kd"><summary>想看即時跳動的價格和五檔（選用，免費）</summary><div class="card"><ol class="steps"><li>到<a href="${DOCS}" target="_blank" rel="noopener">富果開發者網站</a>註冊並登入，新增一把「行情」金鑰。</li><li>貼在下面，按「測試並儲存」。連得上才會存起來。</li></ol>
     <form id="f" class="fields" style="grid-template-columns:minmax(0,1fr)"><label for="k">富果行情金鑰<input id="k" type="password" autocomplete="off" spellcheck="false" required></label><button class="main">測試並儲存</button></form><p id="r" role="status" style="margin-top:10px"></p>
-    <small>${GUEST ? '你現在是訪客，金鑰只會存在這個瀏覽器。' : '登入的時候貼一次就好：上了鎖存在你自己的 Firebase，你的每個 Gmail 都能用。沒登入的話只存在這個瀏覽器。'}</small></div></details>`;
+    <small>${GUEST ? '你現在是訪客，關掉這一頁，金鑰就清掉。' : '登入的時候貼一次就好：上了鎖存在你自己的 Firebase，你的每個 Gmail 都能用。沒登入的話只存在這個瀏覽器。'}</small></div></details>`;
 
   async function show() {
     const key = hasKey(), hold = (await ledger(by)).hold.filter(h => /^\d/.test(h.id)), ids = [...new Set([...hold.map(h => h.id), ...lists.ids().filter(i => /^\d/.test(i))])].slice(0, 60), H = Object.fromEntries(hold.map(h => [h.id, h])), Q = {}; if (dead) return; trail.set(ids);
@@ -49,8 +49,8 @@ export default async function (box) {
       clearTimeout(slowly); if (dead || J?.feed.state === 'on') return; const B = await live(m.asOf); if (dead || J?.feed.state === 'on') return;
       for (const id of ids) { const r = by[id], q = slowQuote(id, B?.rows[id], B) || (r?.c > 0 && !Q[id] ? { id, p: r.c, trial: null, ref: r.chg == null ? null : r.c / (1 + r.chg / 100), chg: r.chg, at: null, day: r.asOf || m.asOf } : null); if (q) draw(q); }
       const two = K => K?.bars?.length > 1 ? [K.bars.at(-1)[4], K.bars.at(-2)[4]] : null; $('#ix', box).innerHTML = indexHTML(B, { TWII: two(T), TPEX: two(O) }, `<small>${B?.ix ? B.when : `${md(m.asOf)} 收盤`}</small>`);
-      const s = ses(), say = B ? B.when >= '13:30' ? `${B.word}，三大法人和燈號等收盤後那次更新` : `${B.word}，每 10 分鐘更新` : m.asOf === twDay() ? `今天的收盤價（${md(m.asOf)}）` : s === 'open' ? `${md(m.asOf)} 收盤。${GUEST ? '' : '今天的報價大約開盤 25 分鐘後出現'}` : `${md(m.asOf)} 收盤，現在不是交易時間`;
-      st.innerHTML = J ? `${status(J.feed)}。先看${esc(say)}` : `<span class="dot" style="background:var(--${B ? 'good' : 'mute'})"></span> ${esc(say)}`; if (!GUEST && s !== 'shut' || B) slowly = setTimeout(slow, SLOW);
+      const s = ses(), say = B ? B.when >= '13:30' ? `${B.word}，三大法人和燈號等收盤後那次更新` : `${B.word}，每 10 分鐘更新` : m.asOf === twDay() ? `今天的收盤價（${md(m.asOf)}）` : s === 'open' ? `${md(m.asOf)} 收盤。${SAMPLE ? '' : '今天的報價大約開盤 25 分鐘後出現'}` : `${md(m.asOf)} 收盤，現在不是交易時間`;
+      st.innerHTML = J ? `${status(J.feed)}。先看${esc(say)}` : `<span class="dot" style="background:var(--${B ? 'good' : 'mute'})"></span> ${esc(say)}`; if (!SAMPLE && s !== 'shut' || B) slowly = setTimeout(slow, SLOW);
     }
     // 名單少就一直訂閱；名單多就分批輪流。收盤後只查一次
     async function run() {
@@ -68,7 +68,7 @@ export default async function (box) {
     $('#f', box)?.addEventListener('submit', async e => {
       e.preventDefault(); const k = $('#k', box).value.trim(), r = $('#r', box), b = $('#f button', box), bad = t => { b.disabled = false; r.className = 'serious'; r.textContent = t; }; if (!keyOk(k)) { bad('這看起來不像金鑰，請確認有完整複製，前後不要有空白。'); return; }
       b.disabled = true; r.className = 'mute'; r.textContent = '連線測試中…'; const t = await tryKey(k); if (dead) return; if (t) { bad(t); return; } const at = await saveKey(k); if (dead) return; if (!at) { bad('金鑰可以用，但這個瀏覽器不允許儲存。'); return; }
-      toast(at === 'all' ? '連上了，你的每個 Gmail 都能用，不用再貼' : '連上了，金鑰已存在這個瀏覽器'); again();
+      toast(at === 'all' ? '連上了，你的每個 Gmail 都能用，不用再貼' : GUEST ? '連上了，關掉這一頁就清掉' : '連上了，金鑰已存在這個瀏覽器'); again();
     });
   }
   await show(); return () => { dead = true; off?.(); };

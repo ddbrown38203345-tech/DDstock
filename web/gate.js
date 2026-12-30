@@ -1,11 +1,12 @@
-// 上鎖網站的門口：用 Google 登入，或當訪客看示意資料。沒有上鎖的版本會直接通過
-// 真實行情的來源不准公開，所以網址本身只放示意資料。看得到真實行情的有兩種：打開專用連結的（網址 # 後面就是鑰匙），和加進來過的 Gmail
+// 上鎖網站的門口：用 Google 登入，或當訪客。沒有上鎖的版本會直接通過
+// 真實行情的來源不准公開，所以網址本身只放示意資料。看得到真實行情的有兩種：手上有鑰匙的裝置（用過的、從專用連結或「我的入口」打開過的），和加進來過的 Gmail
+// 訪客不用帳號、不存紀錄，其他都一樣：這台有鑰匙就看真實行情，沒有就看示意資料
 // 「第一次用 Google 帳號註冊」：把這個 Gmail 加進名單，之後在任何一台用 Google 登入就進來。用過的裝置、從「我的入口」打開的裝置直接完成；其他的要證明一次是本人（網站密碼、專用連結或加過的 Gmail）
-// 還沒加進來的 Gmail 按「登入」的，有兩個按鈕：「我是DD朋友訪客」看示意資料；「我是DD的好朋友」是使用者本人，加進來看真實行情
+// 還沒加進來的 Gmail 按「登入」的，有兩個按鈕：「我是DD朋友訪客」只看不存；「我是DD的好朋友」是使用者本人，加進來看真實行情、存紀錄
 // 好朋友在自己用過的裝置（登出過、鑰匙還在）按一下就進來。沒用過的裝置要確認一次：網址是公開的，按了就放行的話，陌生人也會變成本人
 // 密碼欄（網站密碼）平常不出現，只有三種時候：還沒設定 Google 登入、雲端還沒有鑰匙、網址加上 ?pw（備用入口）
 import { $, esc, store } from './util.js';
-import { ENTRY, GUEST, LOCKED, byGoogle, byLink, byPassword, current, forget, how, inEntry, inLink, isLink, linked, rawKey, saved, spare, toShare, trust } from './lock.js';
+import { ENTRY, GUEST, LOCKED, byGoogle, byLink, byPassword, current, forget, how, inEntry, inLink, isLink, linked, rawKey, saved, spare, toShare, trust, visit } from './lock.js';
 import * as cloud from './cloud.js';
 import { sprites } from './sprite.js';
 
@@ -18,7 +19,7 @@ const brief = text => text.includes('不允許儲存') ? '不允許儲存，請�
 
 // back：從 Google 登入回來時網址帶的內容。用不到的（本來就進得來，是到「帳號」登入的）原樣還回去
 export async function gate(view, back) {
-  if (!LOCKED || GUEST) return back;
+  if (GUEST) await visit(); if (!LOCKED || GUEST) return back;
   if (!globalThis.crypto?.subtle || !globalThis.DecompressionStream) { view.innerHTML = '<div class="card gate"><h1>瀏覽器太舊</h1><p>請更新 Chrome、Edge、Safari 或 Firefox 再試。</p></div>'; return new Promise(() => {}); }
   let pals = null; const card = h => { if (!pals?.card.isConnected) pals = sprites(view); pals.card.innerHTML = h; pals.busy(h.includes('class="loading"')); };
   let was = await saved(); const link = inLink(location.hash), door = inEntry(location.hash), add = cloud.wanted(), reg = cloud.joining(); if (link && await byLink(link) || was === 'ok') { if (add && !back && cloud.signed()) await admit(add); return back; } document.body.classList.add('locked');
@@ -59,7 +60,7 @@ export async function gate(view, back) {
     if (s.no) {
       const mail = (s.add || s.mail).toLowerCase(), twice = s.add && s.mail.toLowerCase() !== s.add; // twice：拿來確認的那個，自己也還沒加進來
       const held = cloud.signed(), mode = s.add ? 'add' : s.reg ? 'reg' : ''; // held：登入還留著，證明是本人後不用再去 Google 一次
-      const head = { add: ['還是進不來', twice ? '這個帳號也沒加入。請換已加入的帳號。' : '還是同一個 Gmail。請換已加入的。'], reg: ['註冊最後一步', ENTRY ? '從「我的入口」打開，就不用這一步。' : '第一次要證明是你本人，之後直接登入。'], '': ['歡迎來逛逛', '這個 Gmail 還沒註冊。訪客看示意資料，好朋友看真實行情。'] }[mode];
+      const head = { add: ['還是進不來', twice ? '這個帳號也沒加入。請換已加入的帳號。' : '還是同一個 Gmail。請換已加入的。'], reg: ['註冊最後一步', ENTRY ? '從「我的入口」打開，就不用這一步。' : '第一次要證明是你本人，之後直接登入。'], '': ['歡迎來逛逛', `這個 Gmail 還沒註冊。${mine ? '兩個都看真實行情，好朋友才會存紀錄。' : '訪客看示意資料，好朋友看真實行情。'}`] }[mode];
       card(`<h1>${head[0]}</h1><p id="why">${head[1]}</p>${!mode && s.gone ? '<p class="mute" id="gone">沒有留下信箱。</p>' : ''}<a class="btn main" id="tour" href="./?tour">我是DD朋友訪客</a><button id="bud">我是DD的好朋友</button>
         <div id="mine" hidden>${s.add ? '' : `<p>加入 <b style="overflow-wrap:anywhere">${esc(mail)}</b></p>`}<form id="lf"><input type="text" name="username" autocomplete="username" value="DDstock" hidden><label>網站密碼或專用連結<input id="lk" type="password" autocomplete="current-password" placeholder="你在 GitHub 設的那組密碼" required></label><button class="main">完成註冊</button></form>
         <button class="gg" id="vouch">${GOOGLE}用加過的 Gmail 確認</button></div><p class="serious" role="alert"></p>`);
@@ -90,7 +91,7 @@ export async function gate(view, back) {
     const reason = s.say.startsWith('連不到雲端') ? '連不到雲端。連線後請重新登入。' : s.say;
     const message = [...reason].length > 29 ? '請查看原因後再試。' : reason;
     const details = message === reason ? '' : `<details><summary>查看原因</summary><p>${esc(reason)}</p></details>`;
-    const tour = TOUR + (PW || !google ? '' : reason ? '<small>訪客看到的是示意資料。</small>' : '<small>不用帳號也不會留下資料，功能都一樣（但數字是編的示意資料，不是真實行情）</small>');
+    const tour = TOUR + (PW || !google ? '' : reason ? `<small>${mine ? '訪客看真實行情，不會存。' : '訪客看到的是示意資料。'}</small>` : `<small>不用帳號也不會留下資料，功能都一樣${mine ? '，看的也是真實行情' : '（但數字是編的示意資料，不是真實行情）'}</small>`);
     const intro = reason ? '' : '<p>DD自製的台股看盤和風險控制網站</p>';
     const privacy = !reason && !inApp() ? '<small>登入只用來認出你，只會用到信箱和頭貼，並不會收集任何個人資訊。</small>' : '';
     card(`<h1>DDstock</h1>${intro}<p ${s.boss ? '' : 'class="serious" '}role="alert">${esc(message)}</p>${details}${PW ? '<p class="mute">備用入口。<a href="./">回到登入畫面</a></p>' : !google ? reason ? '' : '<p class="mute">尚未開通 Google 登入。</p>' : s.boss ? '' : button + privacy}${s.boss ? pass + tour + button : tour + (google ? '' : pass)}${APP ? paste : ''}`);

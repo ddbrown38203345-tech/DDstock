@@ -247,7 +247,7 @@ function controls({ base, link, before, boss, width, sample }) {
   // left：登出過的裝置，鑰匙還在。登入紀錄要等他選了才刪，訪客那條路由 gate.mjs 走
   async function result(user, left) {
     if (win().done) { ok(real(user), '行情或登入帳號不符'); return '行情'; }
-    ok(doc().body.classList.contains('locked') && !$('#asof').innerText && doc().body.innerText.includes('示意資料'), '未顯示訪客說明');
+    ok(doc().body.classList.contains('locked') && !$('#asof').innerText && doc().body.innerText.includes(left ? '兩個都看真實行情' : '示意資料'), '未顯示訪客說明');
     ok(visible($('#tour')) && $('#bud')?.textContent === '我是DD的好朋友' && visible($('#bud')), '找不到加入入口'); if (left) return '示意';
     // 用另一個視框按訪客，留下原畫面走兩步確認，避免倒回上一頁又登入一次。
     const guest = document.createElement('iframe'); guest.name = 'visitor'; document.body.append(guest);

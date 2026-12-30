@@ -8,7 +8,7 @@ import { syncOnce } from './core/sync.js';
 import { syncable } from './core/merge.js';
 import { claudeStore } from './core/claude.js';
 import { mailOf } from './core/space.js';
-import { current, how, rawKey } from './lock.js';
+import { GUEST, current, how, rawKey } from './lock.js';
 
 // kind：off 還沒設定、wait 確認中、out 沒登入、in 已登入。sync：有沒有打開同步。ask：第一次連結時兩邊各有多少資料
 export const S = { kind: 'off', sync: false, who: null, at: 0, err: '', ask: null, busy: false, claude: false };
@@ -110,8 +110,8 @@ async function admit() {
   const raw = rawKey(); let h; try { h = await P.hub(); } catch (e) { if (e.status !== 403 || !raw) throw e; await P.join(raw); h = await P.hub(); }
   if (h?.k && await current(h.k)) return h; if (!raw) return null; await P.share(raw); return { t: '', url: '', ...h, k: raw };
 }
-// 第一頁畫的時候登入流程可能還沒跑完，先用這台存著的登入狀態去讀
-export const snap = async k => signed() ? (P ??= provider(conf())).board(k) : null;
+// 第一頁畫的時候登入流程可能還沒跑完，先用這台存著的登入狀態去讀。訪客不帶登入去讀，只讀得到盤中快照
+export const snap = async k => conf() && (GUEST || signed()) ? (P ??= provider(conf())).board(k, GUEST) : null;
 // 富果金鑰：每個 Gmail 共用一份。還沒登入就沒有
 export const putFg = d => P.putFg(d), dropFg = () => P.dropFg();
 // 把自己的其他 Gmail 加進來，之後在任何一台用 Google 登入就進得來。本來就在名單裡的不算錯
