@@ -6,20 +6,26 @@ import { clockOf, unpackTick } from './core/day.js';
 import { cls, delta, n, twDay } from './util.js';
 import * as cloud from './cloud.js';
 
-const kept = {};
+const kept = {}, have = {}, fans = new Set();
 // asOf：官方資料是哪一天的。回傳 { day, at, rows, when 時間, word 要怎麼說明這個價格 }
+// 有新快照的記不到兩分鐘；沒有的不記，只讓同時來問的共用一次，下一頁會再問
 async function get(k, asOf) {
   if (SAMPLE || !LOCKED || !(GUEST || cloud.signed()) || !(asOf < twDay())) return null;
-  const old = kept[k]; if (old && Date.now() - old.got < 11e4) return old.v;
-  const v = await cloud.snap(k).then(async r => r?.d ? open(fromB64(r.d), k) : null).catch(e => { console.warn('盤中快照讀不到：', e.message); return null; });
-  const when = v && clockOf(v.at), ok = v && v.day > asOf && v.rows ? { ...v, when, word: when >= '13:30' ? '今天的收盤價' : `今天 ${when} 的報價，慢約 20 分鐘` } : null; kept[k] = { got: Date.now(), v: ok }; return ok;
+  const old = kept[k]; if (old && Date.now() - old.got < 11e4) return old.p; const now = kept[k] = { got: Date.now() };
+  return now.p = read(k, asOf).catch(e => { console.warn('盤中快照讀不到：', e.message); return null; }).then(v => { if (!v && kept[k] === now) delete kept[k]; return v; });
+}
+// 先只問幾點放的，和手上的一樣、或還是之前的，就不下載。整份有幾百 KB，手機才不會一直抓
+async function read(k, asOf) {
+  const at = (await cloud.snap(k, true))?.at; if (!at || twDay(at * 1e3) <= asOf) return null;
+  if (have[k]?.at !== at) { const r = await cloud.snap(k), v = r?.d ? await open(fromB64(r.d), k) : null; have[k] = { at: r?.at, v }; setTimeout(() => fans.forEach(f => f())); }
+  const v = have[k].v; if (!v?.rows || !(v.day > asOf)) return null; const when = clockOf(v.at); return { ...v, when, word: when >= '13:30' ? '今天的收盤價' : `今天 ${when} 的報價，慢約 20 分鐘` };
 }
 export const live = asOf => get('live', asOf);
-// 盤中一直看有沒有換新的快照：有才叫 fn(快照, 是不是第一次)。畫面在背景時不看，回來馬上看一次。回傳停止的函式
+// 盤中一直看有沒有換新的快照，別的畫面先拿到也會一起換：有才叫 fn(快照, 是不是第一次)。畫面在背景時不看，回來馬上看一次。回傳停止的函式
 const HOT = () => { const h = new Date(Date.now() + 288e5).getUTCHours(); return h >= 9 && h < 15 || h >= 21 || h < 2; };
 export function follow(asOf, fn, read = live) {
   let last = 0, timer = 0, off = false; const look = async () => { clearTimeout(timer); if (off) return; if (!document.hidden) { const b = await read(asOf).catch(() => null); if (off) return; if (b && b.at !== last) { const first = !last; last = b.at; fn(b, first); } } timer = setTimeout(look, HOT() ? 12e4 : 9e5); }, back = () => { if (!document.hidden) look(); };
-  document.addEventListener('visibilitychange', back); look(); return () => { off = true; clearTimeout(timer); document.removeEventListener('visibilitychange', back); };
+  document.addEventListener('visibilitychange', back); fans.add(look); look(); return () => { off = true; fans.delete(look); clearTimeout(timer); document.removeEventListener('visibilitychange', back); };
 }
 // 換上新的價格，漲了閃一下紅、跌了閃一下綠（顏色照漲跌的設定）。系統設成減少動態的不閃
 export function blink(e, html) {

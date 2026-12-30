@@ -10,6 +10,7 @@
 - 1.15.0 加了「我的入口」（`#f=` 的連結），從它打開的裝置註冊不用密碼，由 `tools/gate.mjs` 的「我的入口」那一段走。`web/lock.js` 裡同一個名字不要同時 `import … from` 又 `export … from`，`tools/gate-paths.mjs` 改寫匯入時會撞名。
 - 1.16.0 登入多要 `profile`，用來顯示頭貼。登入畫面第二句改成「只會用到信箱和頭貼」，`tools/gate-fakes.mjs` 和 `tools/gate.mjs` 的原文一起改了。帳號頁不再列出進得來的 Gmail，不要加回來。
 - 1.17.0 訪客分兩種：這台有鑰匙的看真實行情，沒有的看示意資料。程式裡 `GUEST` 是「不存紀錄」，`SAMPLE` 是「看示意資料」，兩個不要混用。訪客的紀錄放 `sessionStorage`。`tools/gate-paths.mjs` 的「已登出」改成檢查新的那句話。
+- 1.18.0 多了大盤列和通知（`web/tape.js`）、短中長期和便宜價（`web/core/span.js`、`web/views/judge.js`）。盤中快照改成先只問幾點放的（`mask.fieldPaths=at`），沒換新就不下載；開著的頁面用 `web/board.js` 的 `follow` 更新，不要自己另外寫計時器。合併後的 G34 到 G36 請從新的 main 開始。
 - 不可以改成「任何人按了就進來」，原因在交接文件第 8 節第 3 條。
 
 ## 2026-12-29 第十次：G38、G39 合併了（1.12.0）

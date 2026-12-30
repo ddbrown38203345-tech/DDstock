@@ -28,7 +28,7 @@ export async function start() {
   const draw = () => {
     const [w, on] = phase(Date.now(), m.asOf, rest, B), q = (k, name, href, close, chg) => { const x = B?.ix?.[k]; return x ? one(href, name, x[0], (x[0] / x[1] - 1) * 100) : one(href, name, close, chg); }, us = (k, name) => { const u = U?.ix?.[k], i = X[k]; return u ? one(`#i-${k}`, name, u[0], (u[0] / u[1] - 1) * 100) : i ? one(k === 'TSM' ? '#s-us-TSM' : `#i-${k}`, name, i.c, i.chg) : ''; };
     const when = B ? `${B.when}${B.when >= '13:30' ? '' : '，慢 20 分'}` : w === '盤中' ? `${md(m.asOf)} 收盤的價` : `${md(m.asOf)} 收盤`;
-    el.innerHTML = `<span class="tp-s${on ? ' on' : ''}"><b>${w}</b><small>${esc(when)}</small></span>${q('TWII', '加權', '#i-TWII', m.index.close, m.index.chg)}${q('TPEX', '櫃買', '#i-TPEX', X.TPEX?.c, X.TPEX?.chg)}${us('SOX', '費半')}${us('SPX', '標普')}${us('IXIC', '那斯達克')}${us('TSM', '台積電 ADR')}${us('VIX', 'VIX')}`; el.hidden = false;
+    el.innerHTML = `<span class="tp-s${on ? ' on' : ''}"><b>${w}</b><small>${esc(when)}</small></span>${q('TWII', '加權', '#i-TWII', m.index.close, m.index.chg)}${q('TPEX', '櫃買', '#i-TPEX', X.TPEX?.c, X.TPEX?.chg)}<span class="tp-u">美股 ${U ? esc(U.when) : `${md(X.SPX?.date || m.asOf)} 收盤`}</span>${us('SOX', '費半')}${us('SPX', '標普')}${us('IXIC', '那斯達克')}${us('TSM', '台積電 ADR')}${us('VIX', 'VIX')}`; el.hidden = false;
   };
   draw(); follow(m.asOf, b => { B = b; draw(); }); if (X.SPX?.date) follow(X.SPX.date, b => { U = b; draw(); }, usNow); setInterval(() => { if (!document.hidden) draw(); }, 6e4);
 }

@@ -111,7 +111,7 @@ async function admit() {
   if (h?.k && await current(h.k)) return h; if (!raw) return null; await P.share(raw); return { t: '', url: '', ...h, k: raw };
 }
 // 第一頁畫的時候登入流程可能還沒跑完，先用這台存著的登入狀態去讀。訪客不帶登入去讀，只讀得到盤中快照
-export const snap = async k => conf() && (GUEST || signed()) ? (P ??= provider(conf())).board(k, GUEST) : null;
+export const snap = async (k, brief) => conf() && (GUEST || signed()) ? (P ??= provider(conf())).board(k, GUEST, brief) : null;
 // 富果金鑰：每個 Gmail 共用一份。還沒登入就沒有
 export const putFg = d => P.putFg(d), dropFg = () => P.dropFg();
 // 把自己的其他 Gmail 加進來，之後在任何一台用 Google 登入就進得來。本來就在名單裡的不算錯

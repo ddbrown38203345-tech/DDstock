@@ -32,7 +32,7 @@ export async function drawWorth(el, { id, asOf, bars, sp, fin, close, cyc, dp, p
   el.hidden = false; el.innerHTML = `<h3>現在貴不貴</h3>${say(`和自己的過去比：${b.word}`, b.word === '很貴' ? 'serious' : '')}<p>${tm(NAME)} <b class="num">${n(b.now, u)}</b> 倍，過去 ${b.years} 年有 ${n(b.rank * 100)}% 的時間比現在便宜。</p>
   <div class="wsc" role="img" aria-label="便宜價 ${dp(w.cheap)}，合理價 ${dp(w.fair)}，偏貴價 ${dp(w.dear)}，現在 ${dp(close)}"><i style="left:0;width:${at(w.cheap)}%"></i><i style="left:${at(w.cheap)}%;width:${at(w.dear) - at(w.cheap)}%"></i><i style="left:${at(w.dear)}%;right:0"></i><u style="left:${at(w.fair)}%"></u><b style="left:${at(close)}%"></b></div>
   <div class="ws3">${[['便宜價', w.cheap], ['合理價', w.fair], ['偏貴價', w.dear]].map(([t, v]) => `<div><small>${t}</small><b class="num">${dp(v)}</b>${to(v)}</div>`).join('')}</div>
-  <p class="mute" style="margin-top:8px">圓點是現在的 ${dp(close)}。這是用過去的倍數推算，不是預測會漲到哪裡。</p>
+  <p class="mute" style="margin-top:8px">圓點是現在的 ${dp(close)}。${w.zone === 'cheap' ? '<b class="serious">便宜通常有原因，先看獲利是不是變差，不代表會漲回去。</b>' : '這是用過去的倍數推算，不是預測會漲到哪裡。'}</p>
   ${how(`現在每股${c === 1 ? '獲利' : '淨值'}約 ${n(w.e, 2)} 元，乘上這檔自己過去 ${b.years} 年的${NAME}：四分之一的時間低於 ${n(b.q[1], u)} 倍（便宜價），一半低於 ${n(b.q[2], u)} 倍（合理價），四分之三低於 ${n(b.q[3], u)} 倍（偏貴價）。${c === 1 ? '獲利變了，三個價位就跟著變。' : loop ? '景氣循環股獲利最好時本益比最低，所以改看淨值比。' : ''}${own ? '這次用本站存的每季獲利算，和交易所公布的本益比會差一點。' : ''}<br>便宜不等於會漲：回測裡，本益比在自己過去偏低的，之後一年沒有漲得比較多。看得出差別的是淨值比太高的時候：最高一成時，一年後跌掉兩成以上的有 ${TEST.top}%，其他時候 ${TEST.rest}%。`)}`;
 }
 

@@ -24,7 +24,7 @@ export default async function (box) {
   const ev = C ? own(C, new Set([...ids, ...pos.map(p => p.id)])).slice(0, 4) : [], one = oneMonth(m.fc), paid = sum('paid'), pnl = sum('pnl'), next = openWord(m.asOf, m.nextOpen, T, twTime());
   const X = Object.fromEntries(m.indices.map(i => [i.k, i])), nite = X.SOX && X.SOX.date >= m.asOf ? `<a class="nite" href="#us"><span>美股 ${md(X.SOX.date)} 收盤，台股還沒反映</span><b class="num">${[['SOX', '費半'], ['TSM', '台積電 ADR']].filter(([k]) => X[k]).map(([k, t]) => `<i>${t} ${delta(X[k].chg)}</i>`).join('')}</b></a>` : '';
   // 矮手機把燈號的結論放在圓點前面，先看完文字，不刪持股急件。
-  const short = phone && matchMedia('(max-height:740px)').matches;
+  const short = phone && matchMedia('(max-height:860px)').matches;
   const dots = `<div class="lamps" aria-hidden="true">${[0, 1, 2, 3].map(i => `<i class="${i === L.level ? 'on' : ''}"></i>`).join('')}</div>`;
   const lamp = `<section class="lamp l${L.level} pal-lamp">${short ? '' : dots}<h1>${esc(L.name)}：${esc(L.title)}</h1><p>${esc(L.act)}</p>${short ? dots : ''}<div><p>股票最多放資金的 <b>${L.max}%</b></p><div class="meter"><i style="width:${L.max}%"></i></div></div>${one ? `<p class="fcst">${one.text}。</p>` : ''}<p class="row between"><small>這個燈號已經 ${L.since} 個交易日${next ? `，${next}` : ''}</small><a href="#i-TWII/why">為什麼是${esc(L.name)}</a></p>${nite}<p class="motto">不一定賺很多，但風險控制一定做好</p></section>`;
   const index = `<a class="card tile" href="#i-TWII" style="text-decoration:none"><div class="row between"><div><small>加權指數　${md(m.asOf)} 收盤</small><div class="price num">${n(m.index.close, 2)}</div></div><div class="ixr">${delta(m.index.chg)}<br><small>成交 ${n(m.index.amount)} 億</small></div></div><div id="ix" style="margin-top:8px"></div><div class="legend"><span><i style="background:var(--m20)"></i>月線</span><span><i style="background:var(--m60)"></i>季線</span><span>點這裡看大張 K 線</span></div></a>`;
@@ -72,7 +72,7 @@ export default async function (box) {
   const unfollow = follow(m.asOf, B => {
     if (gone) return; const e = $('#lvh', box), d = holdNow(H.hold, B.rows); if (!unlive) { e.hidden = false; e.innerHTML = indexHTML(B, {}, `${d ? `<span><small>持股今天</small> <b class="num amt ${cls(d.day)}">${d.day > 0 ? '+' : ''}${n(d.day)}</b></span>` : ''}<small>${B.word}</small><a class="btn" href="#live">看持股盤中狀況</a>`); }
     const now = moodNow(B.word.replace('今天', md(B.day)), B.ix?.TWII ? (B.ix.TWII[0] / B.ix.TWII[1] - 1) * 100 : null, B.day, twDay()); if (now && !streamed) K?.put(now.line, now);
-    const b = breadth(nowRows(TW, B.rows)), at = `<small>${B.when} ${B.when >= '13:30' ? '收盤' : '的報價'}</small>`; if (b.n > 200) for (const [q, u, d, tail] of [['.lm', b.top, b.bot, at], ['.bd', b.up, b.dn, ud(b.up, b.dn)]]) { const e = $('.board ' + q, box); if (e) { $('b', e).innerHTML = two(u, d); e.lastElementChild.innerHTML = tail; } }
+    const b = breadth(nowRows(TW, B.rows)), at = `<small>${B.when} ${B.when >= '13:30' ? '收盤' : '的報價'}</small>`; if (b.n >= TW.length / 2 && b.n > 0) for (const [q, u, d, tail] of [['.lm', b.top, b.bot, at], ['.bd', b.up, b.dn, ud(b.up, b.dn)]]) { const e = $('.board ' + q, box); if (e) { $('b', e).innerHTML = two(u, d); e.lastElementChild.innerHTML = tail; } }
     const t = $('#wt', box); if (!t) return; paint(t, W.slice(0, 6), B); t.nextElementSibling.textContent = `價格是${B.word}；燈號用 ${md(m.asOf)} 收盤算。`;
   });
   // 美股晚上開盤時，先放現在的價格
