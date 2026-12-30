@@ -63,11 +63,12 @@ export async function signOut(wipe) {
   quit(''); if (wipe) for (const k of store.keys()) if (k !== 'nosync') store.del(k); store.del('accts'); store.del('space'); tell();
 }
 // 登出、換帳號都要重新載入，要說的話先寄放著，載入後再說
-const NOTE = 'dd.say'; export const note = text => { try { sessionStorage.setItem(NOTE, text); } catch { /* 不給存就不說 */ } }, noted = () => { try { const t = sessionStorage.getItem(NOTE) || ''; sessionStorage.removeItem(NOTE); return t; } catch { return ''; } };
-// 等著加進來的 Gmail：到 Google 換帳號確認時，先寄放在這個分頁，讀一次就丟
-const ADD = 'dd.add'; export const want = mail => { try { sessionStorage.setItem(ADD, mail); } catch { /* 不給存就要重來一次 */ } }, wanted = () => { try { const t = sessionStorage.getItem(ADD) || ''; sessionStorage.removeItem(ADD); return t; } catch { return ''; } };
-// 按「我是DD的好朋友」加進來的 Gmail，進來後自動打開同步。同樣先寄放在這個分頁，換帳號、重新載入之後才用得到
-const AUTO = 'dd.auto'; export const auto = mail => { try { sessionStorage.setItem(AUTO, mail.toLowerCase()); } catch { /* 不給存就自己到帳號頁打開 */ } }, autoed = who => { try { const t = sessionStorage.getItem(AUTO); sessionStorage.removeItem(AUTO); return !!t && t === mailOf(who); } catch { return false; } };
+const put = (k, v) => { try { sessionStorage.setItem(k, v); } catch { /* 不給存就算了，頂多再按一次 */ } }, take = k => { try { const v = sessionStorage.getItem(k) || ''; sessionStorage.removeItem(k); return v; } catch { return ''; } };
+export const note = text => put('dd.say', text), noted = () => take('dd.say');
+// 下面三個都是到 Google 繞一圈回來才用得到的，先寄放在這個分頁，讀一次就丟
+// want：等著加進來的 Gmail，換另一個帳號確認；join：按的是「註冊」；auto：剛加進來的 Gmail，進來後自動打開同步
+export const want = mail => put('dd.add', mail), wanted = () => take('dd.add'), join = () => put('dd.reg', '1'), joining = () => !!take('dd.reg');
+export const auto = mail => put('dd.auto', mail.toLowerCase()); const autoed = who => { const v = take('dd.auto'); return !!v && v === mailOf(who); };
 // 現在開始看這個 Gmail 的紀錄。這台還沒有人登入過的話，原本的紀錄就歸他
 function settle(who) { if (!store.get('owner', '')) store.raw('owner', mailOf(who)); store.raw('space', { email: mailOf(who) }); }
 // 這台登入過的其他 Gmail。change：直接切換，不用再登入一次；part：不再留在這台
@@ -117,7 +118,7 @@ export const putFg = d => P.putFg(d), dropFg = () => P.dropFg();
 export async function invite(mails) { P ??= provider(conf()); const have = new Set((await P.members()).map(m => m.mail)); for (const m of mails) if (!have.has(m)) await P.join(rawKey(), m); return P.members(); }
 export const share = k => P.share(k), info = () => P.info(), members = () => P.members(), remove = m => P.remove(m), sendPush = (o, name) => P.sendPush(o, name), ackPush = () => P.ackPush();
 // 門口（gate.js）：登入，拿打開真實行情的鑰匙；不碰這台的任何紀錄。back：從 Google 回來時網址帶的內容
-// hold：這台是自己的（登出過，鑰匙還在）。沒加過的先不刪登入，等他按「我是DD的好朋友」（befriend）或訪客（decline）
+// hold：這台是自己的（登出過，鑰匙還在），或按的是註冊。沒加過的先不刪登入，等他完成（befriend）或選訪客（decline）；中途關掉的，下次打開門口時刪
 // 回傳 key 鑰匙（還沒放過是空字串）、no 還沒加進來的 Gmail（gone 登入紀錄刪掉了沒；mail 是哪一個，只留在這一頁）、again 要重新登入、err 為什麼不行
 export async function door(back, hold) {
   if (back) await finish(back); else init(); if (S.kind !== 'in') return { err: S.err };
@@ -126,7 +127,7 @@ export async function door(back, hold) {
     if (e.out) { quit(e.message); note(e.message); return { err: e.message, again: true }; } if (e.status !== 403) { settle(S.who); return { err: e.message }; } const mail = S.who.email;
     if (back) return hold ? { no: true, mail } : { no: true, gone: await decline(), mail };
     // 以前進得來、現在被擋：在別台按過「登出所有裝置」，連這個 Gmail 的紀錄也先收起來。只是還沒加進來的（或規則還是舊的），到「帳號與同步」處理
-    const out = await P.ousted().catch(() => false); if (!out && hold) return { no: true, mail }; if (!out && how() !== 'google') return { err: e.message };
+    const out = await P.ousted().catch(() => false); if (!out && hold) return { no: true, mail }; if (!out && !how()) return { no: true, gone: await decline(), mail }; if (!out && how() !== 'google') return { err: e.message };
     quit(''); store.del('space'); note(`${mail} 已經在這台登出，請重新登入。這台的紀錄都還在。`); return { again: true };
   }
 }
