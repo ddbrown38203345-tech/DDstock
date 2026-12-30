@@ -33,6 +33,7 @@
 <link rel="modulepreload" href="core/indicators.js">
 <link rel="modulepreload" href="core/indices.js">
 <link rel="modulepreload" href="core/ink.js">
+<link rel="modulepreload" href="core/inbox.js">
 <link rel="modulepreload" href="core/kbars.js">
 <link rel="modulepreload" href="core/ledger.js">
 <link rel="modulepreload" href="core/lock.js">
@@ -43,6 +44,8 @@
 <link rel="modulepreload" href="core/risk.js">
 <link rel="modulepreload" href="core/screen.js">
 <link rel="modulepreload" href="core/space.js">
+<link rel="modulepreload" href="core/live.js">
+<link rel="modulepreload" href="core/span.js">
 <link rel="modulepreload" href="core/stock.js">
 <link rel="modulepreload" href="core/strategy.js">
 <link rel="modulepreload" href="core/sync.js">
@@ -55,6 +58,7 @@
 <link rel="modulepreload" href="push.js">
 <link rel="modulepreload" href="pwa.js">
 <link rel="modulepreload" href="sprite.js">
+<link rel="modulepreload" href="tape.js">
 <link rel="modulepreload" href="util.js">
 <link rel="modulepreload" href="views/cal.js">
 <link rel="modulepreload" href="views/home.js">
@@ -68,10 +72,12 @@
 <header id="top">
   <button id="menu" type="button" aria-label="選單：收藏、畫面、學習、設定" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
   <form id="search" role="search"><input id="q" type="search" placeholder="股號或名稱" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="搜尋股票、指數、族群或功能" aria-controls="hits"><ul id="hits" class="drop" hidden></ul></form>
+  <a id="bell-a" href="#msg" aria-label="通知"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.2 16.5V11a5.8 5.8 0 0 1 11.6 0v5.5l1.7 1.8h-15zM10 20.6a2.2 2.2 0 0 0 4 0"/></svg><b id="bell-n" hidden></b></a>
   <span id="asof"></span>
   <a class="brand" href="#home" aria-label="DDstock，回到速報"><img src="icon.svg" alt="" width="32" height="32"><b>DD<span>stock</span></b></a>
 </header>
 </div>
+<nav id="tape" aria-label="大盤和美股現在的價格" hidden></nav>
 <div id="notice" hidden></div>
 <main id="view" tabindex="-1"><p class="loading">讀取資料中…</p></main>
 <footer>本網頁依固定規則整理公開資料，是輔助判斷的工具，不是投資建議，也不保證獲利。下單前請自行確認價格與公告。<a href="#about/law">隱私與免責聲明</a></footer>

@@ -51,3 +51,16 @@ export function shorts(rows, bars, sp, cap = null) {
   const S = pick(1), D = pick(2), F = pick(3); if (!S.length && !D.length && !F.length) return null; const close = bars.at(-1)?.[4], all = cap > 0 && close > 0 ? cap * 1e8 / close / 1000 : null, sb = S.at(-1), v20 = bars.slice(-20).reduce((s, b) => s + (b[5] || 0), 0) / 20 / 1000;
   return { L, sbl: sb && { d: sb[0], v: sb[1], d20: ago(S, 1, 20), pct: all ? sb[1] / all * 100 : null, days: v20 > 0 ? sb[1] / v20 : null }, day: D.length ? { d: D.at(-1)[0], v: D.at(-1)[2], a5: avg(D, 2, 5), a60: avg(D, 2, 60) } : null, fr: F.length ? { d: F.at(-1)[0], v: F.at(-1)[3], d20: ago(F, 3, 20), d240: ago(F, 3, 240) } : null };
 }
+
+// 沒辦法向 FinMind 查的時候，用本站存的每季獲利自己算每週的本益比。財報公布期限過了才算知道，不會偷看後面的
+// bars：日 K（換算成現在的股數）；fin：[[季, 營收, 毛利, 營益, 淨利, 每股盈餘（換算成現在的股數）], …]。格式和 parsePER 一樣：[日期, 本益比, 淨值比]
+const DUE = { 1: '-05-15', 2: '-08-14', 3: '-11-14', 4: '-03-31' };
+export function perOf(bars, fin) {
+  const E = new Map((fin || []).map(r => [r[0], r[5]])), T = [...E.keys()].sort((a, b) => a - b).map(k => { let s = 0; for (let j = 0; j < 4; j++) { const v = E.get(back(k, j)); if (v == null) return null; s += v; } const y = Math.floor(k / 10), q = k % 10; return [(q === 4 ? y + 1 : y) + DUE[q], s]; }).filter(Boolean); if (!T.length) return [];
+  const w = new Map(); let i = -1; for (const b of bars) { while (i + 1 < T.length && T[i + 1][0] < b[0]) i++; if (i >= 0) w.set(Math.floor((Date.parse(b[0]) / 864e5 + 3) / 7), [b[0], T[i][1] > 0 ? b[4] / T[i][1] : null, null]); } return [...w.values()];
+}
+// 便宜、合理、偏貴各是多少元：自己過去倍數的四分之一、中間、四分之三，乘上現在的每股獲利（或淨值）。不是預測，獲利變了就跟著變
+export function worth(b, close) {
+  const e = b?.pts?.at(-1)?.[2]; if (!(e > 0) || b.now == null || !(close > 0)) return null; const [lo, cheap, fair, dear, hi] = b.q.map(v => v * e);
+  return { e, lo, cheap, fair, dear, hi, gap: (fair / close - 1) * 100, zone: close <= cheap ? 'cheap' : close >= dear ? 'dear' : 'fair' };
+}

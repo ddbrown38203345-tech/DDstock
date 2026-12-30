@@ -2,6 +2,7 @@
 // 條件：{ f 欄位, op '>=' | '<=' | 'in', v 數值, w 上限（只有 in 用） }；是非題只有 { f }
 import { DEFAULT_RULES, qualify, rowFund, rowCyclic, CHIP } from './stock.js';
 import { RULES } from './strategy.js';
+import { MA, SPANS } from './span.js';
 
 // [欄位, 名稱, 單位, 白話說明, 預設運算, 預設值, 小數位]
 export const FIELDS = {
@@ -18,6 +19,7 @@ export const FIELDS = {
     ['ts', '投信連續買超', '天', '負數代表連續賣超。', '>=', 3], ['fs', '外資連續買超', '天', '負數代表連續賣超。', '>=', 3], ['t5', '投信 5 日買超', '億', '近 5 個交易日合計。', '>=', 1, 1], ['f5', '外資 5 日買超', '億', '近 5 個交易日合計。', '>=', 1, 1], ['t1', '投信今日買超', '億', '最近一個交易日。', '>=', 0.5, 1], ['f1', '外資今日買超', '億', '最近一個交易日。', '>=', 0.5, 1], ['tp', '投信 20 日買超占成交', '%', '投信買的量占總成交量多少，超過 3 代表很積極。', '>=', 2, 1], ['fp', '外資 20 日買超占成交', '%', '外資買的量占總成交量多少。', '>=', 5, 1], ['mu', '融資使用率', '%', '散戶借錢買的程度，太高容易被迫賣出。', '<=', 20], ['chip', '籌碼分數', '分', '0 到 100，綜合法人與融資。', '>=', 60],
   ],
   技術面: [
+    ...SPANS.map(S => [`up_${S.k}`, `${S.name}向上`, null, `股價和${MA[S.fast]}都在${MA[S.slow]}上面，${MA[S.slow]}也往上。看的是${S.len}。`]), ['nohot', '沒有漲太多', null, '短期、中期、長期都沒有離均線太遠。漲太多的，中途大跌的機會比較高。'],
     ['d20', '離月線', '%', '大於 0 就是站上月線（20 日平均價）。', '>=', 0], ['d60', '離季線', '%', '大於 0 就是站上季線（60 日平均價）。', '>=', 0], ['d240', '離年線', '%', '大於 0 就是站上年線（240 日平均價）。', '>=', 0], ['bull', '均線多頭排列', null, '股價、5 日、月線、季線由上往下排好，代表短中期都向上。'], ['hiD', '創幾日新高', '天', '20 代表收盤價是近 20 天最高。', '>=', 20], ['vr', '量比', '倍', '當天的量是近 20 日平均的幾倍，2 以上算爆量。', '>=', 1.5, 1], ['mx', 'MACD 柱翻正天數', '天', '1 到 3 代表剛轉強；負數代表翻負幾天。', 'in', 1, 0, 3], ['kx', 'KD 黃金交叉天數', '天', '1 到 3 代表剛交叉向上；負數代表死亡交叉。', 'in', 1, 0, 3], ['kv', 'K 值', '', '80 以上偏熱，20 以下偏冷。', '<=', 80], ['rsi', 'RSI', '', '70 以上偏熱，30 以下偏冷。', '<=', 70], ['off', '離一年高點', '%', '負數。-5 代表離一年最高收盤只差 5%。', '>=', -10], ['chg', '今日漲跌', '%', '最近一個交易日。', '>=', 0, 1], ['r5', '5 日漲跌', '%', '近 5 個交易日。', '>=', 0], ['r20', '20 日漲跌', '%', '近一個月。', '>=', 0], ['r60', '60 日漲跌', '%', '近三個月。', '>=', 0], ['r240', '一年漲跌', '%', '近 240 個交易日。', '>=', 0], ['atr', '平常一天震幅', '%', '停損要放得比這個寬，才不會被洗掉。', '<=', 4, 1], ['tech', '技術分數', '分', '0 到 100。', '>=', 60], ['score', '綜合分數', '分', '0 到 100，技術、籌碼、基本面合計。', '>=', 60],
   ],
   策略訊號: RULES.map(r => ['g_' + r.id, r.name, null, `最新收盤出現買進訊號：${r.buy}`]),
@@ -26,7 +28,7 @@ export const F = Object.fromEntries(Object.entries(FIELDS).flatMap(([g, l]) => l
 // 建立一個欄位的預設條件
 export const make = k => F[k].yes ? { f: k } : F[k].op === 'in' ? { f: k, op: 'in', v: F[k].v, w: F[k].w } : { f: k, op: F[k].op, v: F[k].v };
 // 總表的一列加上是非題的答案
-export const widen = r => { const q = qualify(rowFund(r)), sg = (r.sg || '').split(' '); return { ...r, ...Object.fromEntries(RULES.map(x => ['g_' + x.id, sg.includes(x.id) ? 1 : 0])), pass: q.pass ? 1 : 0, healthy: q.healthy ? 1 : 0, clean: r.w ? 0 : 1, notrap: r.tr ? 0 : 1, ok: r.act && r.act !== 'avoid' ? 1 : 0, go: r.act === 'buy' ? 1 : 0, nocyc: rowCyclic(r) ? 0 : 1 }; };
+export const widen = r => { const q = qualify(rowFund(r)), sg = (r.sg || '').split(' '); return { ...r, ...Object.fromEntries(RULES.map(x => ['g_' + x.id, sg.includes(x.id) ? 1 : 0])), ...Object.fromEntries(SPANS.map((S, i) => ['up_' + S.k, 'uh'.includes(r.hz?.[i] || ' ') ? 1 : 0])), nohot: r.hz?.trim() && !r.hz.includes('h') ? 1 : 0, pass: q.pass ? 1 : 0, healthy: q.healthy ? 1 : 0, clean: r.w ? 0 : 1, notrap: r.tr ? 0 : 1, ok: r.act && r.act !== 'avoid' ? 1 : 0, go: r.act === 'buy' ? 1 : 0, nocyc: rowCyclic(r) ? 0 : 1 }; };
 export function hit(r, c) { const d = F[c.f], x = r[c.f]; if (!d) return true; if (d.yes) return x === 1; if (c.f === 'debt' && r.ind === '金融保險業') return true; if (c.f === 'pl' && x == null) return true; if (x == null) return false; return c.op === '>=' ? x >= c.v : c.op === '<=' ? x <= c.v : x >= c.v && x <= c.w; }
 // 逐條篩選，並記下每加一條剩幾檔
 export function run(rows, conds) { let v = rows; const left = conds.map(c => (v = v.filter(r => hit(r, c))).length); return { rows: v, left }; }
@@ -41,6 +43,8 @@ export const SETS = [
   ['pull', '回檔到月線', [...base, c('d60', '>=', 0), c('d20', 'in', -3, 3), c('rsi', '<=', 65), c('amt', '>=', 0.5)], 'score', -1, '中期趨勢向上、剛拉回月線附近，停損距離近。'],
   ['inst', '法人都在買', [...base, c('f5', '>=', 0.1), c('t5', '>=', 0.1), c('amt', '>=', 0.5)], 't5', -1, '外資和投信近 5 日同時買超。'],
   ['turn', '剛轉強', [...base, c('kx', 'in', 1, 3), c('mx', 'in', 1, 5), c('amt', '>=', 0.5)], 'score', -1, 'KD 和 MACD 都剛翻多。大盤紅燈時這類訊號常常是假的，要更保守。'],
+  ['rise', '起漲', [c('clean'), c('up_s'), c('nohot'), c('d20', 'in', 0, 8), c('hiD', '>=', 20), c('vr', '>=', 1.5), c('amt', '>=', 0.5)], 'vr', -1, '站上月線不遠、創 20 天新高，量也放大。只看價量，不管體質，停損設在月線。'],
+  ['three', '短中長期都向上', [...base, c('up_s'), c('up_m'), c('up_l'), c('nohot'), c('amt', '>=', 0.5)], 'score', -1, '三段都向上，而且還沒有漲太多。'],
   ['break', '帶量創新高', [...base, c('hiD', '>=', 60), c('vr', '>=', 1.5), c('amt', '>=', 0.5)], 'vr', -1, '收盤創 60 天新高，量也放大。追高要把停損設近。'],
   ['grow', '高成長', [...base, c('rc', '>=', 20), c('gm', '>=', 30), c('roe', '>=', 15), c('amt', '>=', 0.5)], 'rc', -1, '營收成長快、毛利高、賺錢效率好。'],
   ['yield', '穩定配息', [...base, c('yd', '>=', 4), c('dy', '>=', 5), c('risk', '<=', 50), c('debt', '<=', 60), c('amt', '>=', 0.5)], 'risk', 1, '連續配息 5 年以上、殖利率 4% 以上，負債和波動都不高。殖利率特別高的，常常是一次性的配息，要看歷年配息再決定。'],

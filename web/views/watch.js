@@ -2,7 +2,7 @@
 import { pair } from '../sprite.js';
 import { $, $$, esc, load, loadK, n, px, delta, money, act, go, all, lists, alarms, trail, toast, store, fileOf, md, RANK, chipWord } from '../util.js';
 import { mini, dayline } from '../charts.js';
-import { live, ticks, usNow } from '../board.js';
+import { follow, ticks, usNow } from '../board.js';
 import { adjust, resample } from '../core/kbars.js';
 import { mine } from '../book.js';
 import { stockField, bindStock, stockOf } from '../lookup.js';
@@ -97,6 +97,6 @@ export default async function (box, _, sub) {
   box.addEventListener('change', e => { if (!('mv' in e.target.dataset) || e.target.value === '' || stale()) return; const id = e.target.closest('li').dataset.id, to = +e.target.value; undoable(`已把 ${name(id)} 移到「${lists.all().g[to].n}」`, W => { const G = W.g[W.cur]; G.ids = G.ids.filter(x => x !== id); if (!W.g[to].ids.includes(id)) W.g[to].ids.push(id); }); });
   $('#add', box).onsubmit = e => { e.preventDefault(); add(stockOf($('#ai', box))); };
   $('#alf', box).onsubmit = e => { e.preventDefault(); const i = $('#ax', box), r = stockOf(i); if (!r) return toast(i.value.trim() ? '找不到這檔股票，請從清單裡選' : '先輸入代號或名稱'); bellForm(r.id, r.name, r.c, m.asOf, () => { i.value = ''; drawAl(); }); };
-  live(m.asOf).then(x => { if (x && box.isConnected && !editing) { B = x; draw(); } }); const usDay = lists.ids().filter(isUS).map(id => by[id]?.asOf).filter(Boolean).sort().at(-1); if (usDay) usNow(usDay).then(x => { if (x && box.isConnected && !editing) { UB = x; draw(); } }); // 今天的收盤還沒到，先換成盤中的價格
-  draw(); drawAl(); bindStock($('#ai', box), { onTake: add }); bindStock($('#ax', box)); if (sub === 'al') requestAnimationFrame(() => $('#alh', box)?.scrollIntoView()); return () => io?.disconnect();
+  let unfollowUS = null; const unfollow = follow(m.asOf, x => { B = x; if (box.isConnected && !editing) draw(); }); const usDay = lists.ids().filter(isUS).map(id => by[id]?.asOf).filter(Boolean).sort().at(-1); if (usDay) unfollowUS = follow(usDay, x => { UB = x; if (box.isConnected && !editing) draw(); }, usNow); // 今天的收盤還沒到，先換成盤中的價格
+  draw(); drawAl(); bindStock($('#ai', box), { onTake: add }); bindStock($('#ax', box)); if (sub === 'al') requestAnimationFrame(() => $('#alh', box)?.scrollIntoView()); return () => { unfollow(); unfollowUS?.(); io?.disconnect(); };
 }
