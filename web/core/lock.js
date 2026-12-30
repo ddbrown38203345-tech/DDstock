@@ -35,4 +35,20 @@ export function readLock(s) { const [salt, rounds, check] = (s || '').split(':')
 export const fits = async (key, lock) => { try { return await unseal(key, lock.check, 'lock') === 'ok'; } catch { return false; } };
 // 專用連結：把打開看盤資料的鑰匙放在網址 # 後面。inLink 從整條連結或 location.hash 找出鑰匙，不是就回傳空字串
 export const linkOf = (home, text) => `${home}#k=${text.replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')}`;
-export const inLink = s => { const m = /#k=([\w-]{43})(?![\w-])/.exec(s || ''); return m ? m[1].replaceAll('-', '+').replaceAll('_', '/') + '=' : ''; };
+const tail = k => s => { const m = new RegExp(`#${k}=([\\w-]{43})(?![\\w-])`).exec(s || ''); return m ? m[1] : ''; }, inK = tail('k');
+export const inLink = s => { const m = inK(s); return m && m.replaceAll('-', '+').replaceAll('_', '/') + '='; };
+
+// 我的入口：另一種連結，# 後面是一把私鑰（P-256）。專案和網站裡只有公開的那一半，打包時用它把看盤的鑰匙包起來，只有這條連結拆得開
+// 和專用連結不同：不必先進得來才拿得到，換網站密碼之後也還能用。要作廢就換一組（scripts/entry.mjs）
+export const inEntry = tail('f'), entryLink = (home, secret) => `${home}#f=${secret}`, isLink = s => !!(inLink(s) || inEntry(s));
+const EC = { name: 'ECDH', namedCurve: 'P-256' }, jwk = (pub, d) => { const [x, y] = pub.split('.'); return { kty: 'EC', crv: 'P-256', x, y, ...d && { d } }; };
+export const makeEntry = async () => { const k = await crypto.subtle.generateKey(EC, true, ['deriveBits']), { x, y, d } = await crypto.subtle.exportKey('jwk', k.privateKey); return { pub: `${x}.${y}`, secret: d }; };
+// 兩邊各拿對方公開的那一半，算出同一把金鑰
+async function meet(pub, mine, secret) {
+  const a = await crypto.subtle.importKey('jwk', jwk(mine, secret), EC, false, ['deriveBits']), b = await crypto.subtle.importKey('jwk', jwk(pub), EC, false, []), bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: b }, a, 256));
+  return toKey(await crypto.subtle.digest('SHA-256', new Uint8Array([...enc.encode('ddstock-entry:'), ...bits])));
+}
+// 包起來的樣子：入口公開的那一半:這次臨時用的公開那一半:上了鎖的內容
+export async function wrap(pub, text) { const once = await makeEntry(); return [pub, once.pub, toB64(await seal(await meet(pub, once.pub, once.secret), text, 'entry'))].join(':'); }
+// 拆不開（連結作廢、打錯）就回傳空字串
+export async function unwrap(secret, s) { try { const [pub, once, box] = s.split(':'); return await unseal(await meet(once, pub, secret), fromB64(box), 'entry'); } catch { return ''; } }

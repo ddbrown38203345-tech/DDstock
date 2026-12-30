@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { lock, saltOf, tour } from '../scripts/lock.mjs';
-import { bitsOf, toB64 } from '../web/core/lock.js';
+import { bitsOf, entryLink, makeEntry, toB64 } from '../web/core/lock.js';
 
 export const BOSS = 'boss@example.com';
 const CONF = { apiKey: 'AIzaSyTEST-test_1234567890abcdefghijk', projectId: 'demo-dd', clientId: '1234567890-abc123.apps.googleusercontent.com' }, small = { days: 700, stocks: 12, tour: true };
@@ -25,10 +25,11 @@ export async function fakeSite(password, sample) {
     }
   }
   data(join(web, 'data'), false);
-  const build = async pw => { await lock({ from: web, to: site, password: pw, repo: 't/ddstock', rounds: 2000 }); data(join(site, 'tour'), true); };
+  const { pub, secret } = await makeEntry(), DOOR = entryLink('', secret);
+  const build = async pw => { await lock({ from: web, to: site, password: pw, repo: 't/ddstock', rounds: 2000, entry: pub }); data(join(site, 'tour'), true); };
   const rawOf = async pw => toB64(await bitsOf(pw, saltOf('t/ddstock'), 2000));
   await build(password);
-  return { dir, site, build, rawOf };
+  return { dir, site, DOOR, build, rawOf };
 }
 export const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 

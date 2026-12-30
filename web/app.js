@@ -1,7 +1,7 @@
 // 進入點：換頁、搜尋、頂端提示、離線與更新
 import { $, $$, esc, load, pull, twDay, store, PACK, KEPT, applySettings, settings, toast, hush } from './util.js';
 import { gate, recheck } from './gate.js';
-import { GUEST, inLink } from './lock.js';
+import { GUEST, isLink } from './lock.js';
 import { INDEX } from './core/indices.js';
 import { register } from './pwa.js';
 import * as cloud from './cloud.js';
@@ -25,7 +25,7 @@ const START = settings().start; if (!location.hash && START !== 'home' && Object
 function parse() {
   let h = 'home'; try { h = decodeURIComponent(location.hash.slice(1)) || h; } catch { /* 網址打錯就回速報 */ }
   // 專用連結：鑰匙先留在網址上，這時存成書籤才有用。換頁就不見了
-  if (inLink(location.hash)) h = Object.hasOwn(V, START || '') ? START : 'home';
+  if (isLink(location.hash)) h = Object.hasOwn(V, START || '') ? START : 'home';
   // 網址後面的 /k、/why 是那一頁的分頁
   const [, p, sub] = /^([^/]*)(?:\/([a-z0-9]{1,8}))?$/.exec(h) || /^(paper)\/(\d\w{3,5})$/.exec(h) || [, h]; h = p;
   // 台積電 ADR 有完整的個股頁，指數那一頁不重複；「大盤」就是加權指數那一頁

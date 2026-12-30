@@ -1,6 +1,6 @@
 // 左上角的三條線：帳號、收藏、最近看過、畫面、學習、設定與說明。從左邊滑出來，按外面、按 Esc 或換頁就關掉。按了才載入
 import { $, esc, store, toast, PACK } from './util.js';
-import { GUEST, inLink } from './lock.js';
+import { GUEST, isLink } from './lock.js';
 import { S as account } from './cloud.js';
 import { lookHTML } from './prefs.js';
 import { finderOf, seen } from './lookup.js';
@@ -11,7 +11,7 @@ import * as push from './push.js';
 const NAME = Object.fromEntries(Object.values(SUBS).flat()), MAX = 30;
 // 現在這一頁的網址和名稱。個股和指數的分頁不分開收藏
 export function here() {
-  let h = 'home'; try { h = decodeURIComponent(location.hash.slice(1)) || h; } catch { /* 網址打錯就當作速報 */ } if (inLink(location.hash)) h = 'home'; // 專用連結不能存進收藏
+  let h = 'home'; try { h = decodeURIComponent(location.hash.slice(1)) || h; } catch { /* 網址打錯就當作速報 */ } if (isLink(location.hash)) h = 'home'; // 專用連結不能存進收藏
   const [k] = h.split('/'), vs = /^vs\/(.+)/.exec(h)?.[1]; if (vs) return { h, t: `比較 ${vs.replaceAll(',', '、')}`.slice(0, 24) };
   return { h: k, t: (NAME[k] || document.title.split('｜')[0]).slice(0, 24) };
 }

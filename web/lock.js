@@ -1,8 +1,10 @@
 // 上鎖的網站：鑰匙放在這台裝置，之後直接打開。沒有上鎖的版本（自己電腦、快照）完全不會用到。門口的畫面在 gate.js
-import { bitsOf, fits, fromB64, ownSalt, readLock, seal, toB64, toKey, unseal } from './core/lock.js';
-export { inLink, linkOf } from './core/lock.js';
+import { bitsOf, fits, fromB64, inEntry, inLink, ownSalt, readLock, seal, toB64, toKey, unseal, unwrap } from './core/lock.js';
+export { inEntry, inLink };
+export { isLink, linkOf } from './core/lock.js';
 
 const L = readLock(document.querySelector('meta[name="dd-lock"]')?.content); export const LOCKED = !!L;
+const E = document.querySelector('meta[name="dd-entry"]')?.content || ''; export const ENTRY = !!E; // 有沒有設「我的入口」
 // 訪客：網址帶 ?tour。看的是另外一份沒上鎖的示意資料，紀錄也和真的分開放（util.js 的 store），不會動到這台原本的持股和停損
 export const GUEST = LOCKED && /[?&]tour\b/.test(location.search);
 // key 打開看盤資料；own 鎖手機推播的設定，只有輸入過密碼的裝置才有；by 是怎麼進來的：pw 密碼、link 專用連結、google 用 Google 登入
@@ -37,6 +39,10 @@ export async function byPassword(pw, remember = true) {
 export async function byGoogle(text, way = 'google') { let k; try { k = await toKey(fromB64(text)); } catch { return false; } if (!await fits(k, L)) return false; if (by !== 'pw') { by = way; own = null; } key = k; raw = text; await keep(); return true; }
 // 專用連結：網址 # 後面就是鑰匙。這一段瀏覽器不會送給任何伺服器。用密碼進來過的裝置，進來方式不變
 export const byLink = text => byGoogle(text, 'link');
+// 從貼上的文字或網址找出看盤的鑰匙，專用連結和「我的入口」都認。找不到就是空字串
+export const linked = async s => inLink(s) || (E && inEntry(s) ? await unwrap(inEntry(s), E) : '');
+// 從「我的入口」打開的：先記住這台是自己的，門口照常。之後註冊、登入哪個 Gmail 都直接進來
+export async function trust(text) { const way = 'link'; let k; try { k = await toKey(fromB64(text)); } catch { return false; } if (!text || !await fits(k, L)) return false; return db('readwrite', s => { s.clear(); s.put(k, 'key'); s.put(way, 'by'); s.put(text, 'raw'); s.put(1, 'left'); }).then(() => true, () => false); }
 // 要放上雲端的鑰匙：只有看盤那一把。密碼不對回傳空字串
 export async function toShare(pw) { const b = await bitsOf(pw, L.salt, L.rounds); return await fits(await toKey(b), L) ? toB64(b) : ''; }
 // 雲端放的那把是不是現在這個密碼的

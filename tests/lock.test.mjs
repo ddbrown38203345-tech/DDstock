@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ROUNDS, bitsOf, fits, fromB64, inLink, keyOf, linkOf, makeLock, ownSalt, readLock, seal, sealed, toB64, toKey, unseal, weak } from '../web/core/lock.js';
+import { ROUNDS, bitsOf, entryLink, fits, fromB64, inEntry, inLink, isLink, keyOf, linkOf, makeEntry, makeLock, ownSalt, readLock, seal, sealed, toB64, toKey, unseal, unwrap, weak, wrap } from '../web/core/lock.js';
 import { MADE, demo } from '../lib/demo.mjs';
 import { topicOf } from '../web/core/push.js';
-import { lock, tour } from '../scripts/lock.mjs';
+import { entryOf, lock, tour } from '../scripts/lock.mjs';
 
 const salt = new Uint8Array(16).fill(7), PW = 'tango-river-47-maple', key = await keyOf(PW, salt, 1000), text = JSON.stringify({ asOf: '2026-12-24', name: '台積電', n: Array.from({ length: 500 }, (_, i) => i) });
 test('鎖上再打開，內容一模一樣，而且有壓縮', async () => { const b = await seal(key, text, 'market'); assert.ok(sealed(b)); assert.ok(b.length < text.length); assert.equal(await unseal(key, b, 'market'), text); assert.equal(await unseal(key, b.buffer.slice(b.byteOffset, b.byteOffset + b.length), 'market'), text); });
@@ -36,6 +36,15 @@ test('同一個密碼有兩把鑰匙：放在專用連結和雲端的那把打�
 test('專用連結：從整條網址找回同一把鑰匙，打得開；少一個字、多一個字或別的頁面都不算；網址裡沒有會被切斷的符號', async () => {
   for (let i = 0; i < 40; i++) { const b = crypto.getRandomValues(new Uint8Array(32)), t = toB64(b), u = linkOf('https://dd.example/', t); assert.match(u, /^https:\/\/dd\.example\/#k=[\w-]{43}$/); assert.equal(inLink(u), t); assert.equal(inLink(new URL(u).hash), t); assert.equal(inLink(u.slice(0, -1)), ''); assert.equal(inLink(u + 'a'), ''); }
   const u = linkOf('https://dd.example/', toB64(await bitsOf(PW, salt, 1000))); assert.equal(await unseal(await toKey(fromB64(inLink(u))), await seal(key, text, 'market'), 'market'), text); for (const x of ['', undefined, '#home', '#k=', '#stock/2330']) assert.equal(inLink(x), '');
+});
+test('我的入口：只有那條連結拆得開；公開的那一半、別的連結都拆不開；網站裡只放包好的', async t => {
+  const a = await makeEntry(), b = await makeEntry(), raw = toB64(await bitsOf(PW, salt, 1000)), box = await wrap(a.pub, raw), u = entryLink('https://dd.example/', a.secret);
+  assert.match(u, /^https:\/\/dd\.example\/#f=[\w-]{43}$/); assert.equal(inEntry(u), a.secret); assert.equal(inLink(u), ''); assert.ok(isLink(u)); assert.equal(inEntry(u + 'a'), ''); assert.equal(await unwrap(inEntry(u), box), raw);
+  assert.equal(await unwrap(b.secret, box), ''); assert.equal(await unwrap(a.pub.slice(0, 43), box), ''); assert.equal(await unwrap(a.secret, box.replace(a.pub, b.pub)), ''); assert.equal(await unwrap(a.secret, ''), ''); assert.ok(!box.includes(a.secret) && !box.includes(raw)); assert.notEqual(await wrap(a.pub, raw), box);
+  // 專案裡的檔案只能有公開的那一半
+  const f = await entryOf(); if (f) { assert.deepEqual(Object.keys(JSON.parse(readFileSync('firebase/entry.json', 'utf8'))), ['pub']); assert.equal(f.split('.').length, 2); } assert.equal(await entryOf('沒有這個檔案'), '');
+  const dir = mkdtempSync(join(tmpdir(), 'dd-entry-')), from = join(dir, 'web'), to = join(dir, 'site'); t.after(() => rmSync(dir, { recursive: true, force: true })); mkdirSync(join(from, 'data'), { recursive: true }); writeFileSync(join(from, 'index.html'), '<title>DDstock</title>'); writeFileSync(join(from, 'data/market.json'), text);
+  const page = () => readFileSync(join(to, 'index.html'), 'utf8'), o = { from, to, password: PW, repo: 'me/ddstock', rounds: 1000 }; await lock({ ...o, entry: a.pub }); const L = readLock(/name="dd-lock" content="([^"]+)"/.exec(page())[1]), k = await unwrap(a.secret, /name="dd-entry" content="([^"]+)"/.exec(page())[1]); assert.ok(await fits(await toKey(fromB64(k)), L)); await lock(o); assert.ok(!page().includes('dd-entry'));
 });
 test('給訪客看的示意資料：標明是示意，真的公司沒有編出來的壞消息', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'dd-tour-')); t.after(() => rmSync(dir, { recursive: true, force: true })); const o = { days: 700, stocks: 30, tour: true }, n = tour(dir, o), J = f => JSON.parse(readFileSync(join(dir, f + '.json'), 'utf8')), made = new Set(MADE.map(s => s.id)); assert.ok(n > 60); assert.equal(J('market').demo, true);
