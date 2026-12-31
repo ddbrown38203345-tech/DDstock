@@ -94,7 +94,7 @@ async function iphone(L) {
     }
     await p.click('#drawer [data-shut]'); await p.click('#add'); const date = p.locator('dialog #td');
     await date.waitFor(); bad.push(...await p.evaluate(inputs));
-    if (!await p.locator('dialog[open]').evaluate(d => { const b = d.getBoundingClientRect(); return b.top >= 47 && b.bottom <= innerHeight - 34; })) bad.push('縮短視窗時記一筆超出安全區');
+    if (!await p.locator('dialog[open]').evaluate(d => { const b = d.getBoundingClientRect(), pad = parseFloat(getComputedStyle(d).paddingBottom); return b.top >= 47 && (b.bottom <= innerHeight - 34 || Math.abs(b.bottom - innerHeight) < 1 && pad >= 34) /* 貼著底部的，內容要讓開手勢區 */; })) bad.push('縮短視窗時記一筆超出安全區');
     await date.fill('2024-02-29');
     if (!await date.evaluate(e => e.value === '2024-02-29' && e.validity.valid)) bad.push('日期沒有正確保留閏日');
     if (!await date.evaluate(e => { e.value = '2023-02-29'; return !e.value && e.validity.valueMissing; })) bad.push('日期接受了不存在的日子');

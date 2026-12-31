@@ -319,6 +319,7 @@ svg text{fill:var(--mute);font-size:.75rem}svg.mk text{paint-order:stroke;stroke
 /* 手機的小視窗貼著底部，拇指按得到；鍵盤打開時移到鍵盤上面（--kb 由 app.js 量） */
 @media(max-width:640px){
   dialog:not(.drawer){width:100%;max-width:none;margin:auto 0 var(--kb,0px);max-height:calc(100dvh - var(--kb,0px) - max(28px,var(--safe-t)));border-width:1px 0 0;border-radius:20px 20px 0 0;padding:18px max(18px,var(--safe-r)) max(18px,env(safe-area-inset-bottom,0px)) max(18px,var(--safe-l));overscroll-behavior:contain}
+  dialog:not(.drawer) .fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr))} /* 欄寬跟著字級：大字時一欄一個，iPhone 的日期欄位才放得下 */
 }
 @media(max-width:640px) and (prefers-reduced-motion:no-preference){dialog:not(.drawer)[open]{animation:rise .22s ease-out}}@keyframes rise{from{transform:translateY(48px);opacity:.3}}
 /* 標題旁邊的「?」：看起來小，按得到的範圍是 44px */
