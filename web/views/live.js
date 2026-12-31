@@ -48,7 +48,7 @@ export default async function (box) {
     async function slow() {
       clearTimeout(slowly); if (dead || J?.feed.state === 'on') return; const B = await live(m.asOf); if (dead || J?.feed.state === 'on') return;
       for (const id of ids) { const r = by[id], q = slowQuote(id, B?.rows[id], B) || (r?.c > 0 && !Q[id] ? { id, p: r.c, trial: null, ref: r.chg == null ? null : r.c / (1 + r.chg / 100), chg: r.chg, at: null, day: r.asOf || m.asOf } : null); if (q) draw(q); }
-      const two = K => K?.bars?.length > 1 ? [K.bars.at(-1)[4], K.bars.at(-2)[4]] : null; $('#ix', box).innerHTML = indexHTML(B, { TWII: two(T), TPEX: two(O) }, `<small>${B?.ix ? B.when : `${md(m.asOf)} 收盤`}</small>`);
+      const two = K => K?.bars?.length > 1 ? [K.bars.at(-1)[4], K.bars.at(-2)[4], K.bars.at(-1)[0]] : null; $('#ix', box).innerHTML = indexHTML(B, { TWII: two(T), TPEX: two(O) }, `<small>${B?.ix ? B.when : `${md(m.asOf)} 收盤`}</small>`);
       const s = ses(), say = B ? B.when >= '13:30' ? `${B.word}，三大法人和燈號等收盤後那次更新` : `${B.word}，每 10 分鐘更新` : m.asOf === twDay() ? `今天的收盤價（${md(m.asOf)}）` : s === 'open' ? `${md(m.asOf)} 收盤。${SAMPLE ? '' : '今天的報價大約開盤 25 分鐘後出現'}` : `${md(m.asOf)} 收盤，現在不是交易時間`;
       st.innerHTML = J ? `${status(J.feed)}。先看${esc(say)}` : `<span class="dot" style="background:var(--${B ? 'good' : 'mute'})"></span> ${esc(say)}`; if (!SAMPLE && s !== 'shut' || B) slowly = setTimeout(slow, SLOW);
     }

@@ -3,7 +3,7 @@
 import { GUEST, LOCKED, SAMPLE, open } from './lock.js';
 import { fromB64 } from './core/lock.js';
 import { clockOf, unpackTick } from './core/day.js';
-import { cls, delta, n, twDay } from './util.js';
+import { cls, delta, md, n, twDay } from './util.js';
 import * as cloud from './cloud.js';
 
 const kept = {}, have = {}, fans = new Set();
@@ -34,6 +34,6 @@ export function blink(e, html) {
 }
 // 美股晚上開盤時的快照（21:35 到 00:45 每 10 分鐘放一次）。asOf：美股收盤價是哪一天的
 export async function usNow(asOf) { const b = await get('us', asOf); return b && { ...b, word: `美股 ${b.when} 的報價（台灣時間）`, of: id => unpackTick(b.tick?.[id], { d: b.day, a: 570, z: 960 }) }; }
-// 加權和櫃買現在幾點。close：快照沒有這個指數時用的 [收盤, 前一天收盤]
-export const indexHTML = (B, close = {}, tail = '') => [['TWII', '加權'], ['TPEX', '櫃買']].map(([k, t]) => { const x = B?.ix?.[k] || close[k]; return `<span><small>${t}</small> <b class="num ${x ? cls(x[0] - x[1]) : ''}">${x ? n(x[0], 2) : '—'}</b> ${x ? delta((x[0] / x[1] - 1) * 100) : ''}</span>`; }).join('') + tail;
+// 加權和櫃買現在幾點。close：快照沒有這個指數時用的 [收盤, 前一天收盤, 日期]，會標明是幾號收盤，不會看成現在的
+export const indexHTML = (B, close = {}, tail = '') => [['TWII', '加權'], ['TPEX', '櫃買']].map(([k, t]) => { const now = B?.ix?.[k], x = now || close[k]; return `<span><small>${t}</small> <b class="num ${x ? cls(x[0] - x[1]) : ''}">${x ? n(x[0], 2) : '—'}</b> ${x ? delta((x[0] / x[1] - 1) * 100) : ''}${B?.ix && !now && x?.[2] ? ` <small>${md(x[2])} 收盤</small>` : ''}</span>`; }).join('') + tail;
 export async function ticks(asOf) { const b = await get('tick', asOf); return b && { ...b, of: id => unpackTick(b.rows[id], { d: b.day }) }; }
