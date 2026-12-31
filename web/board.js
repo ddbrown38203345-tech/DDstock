@@ -27,6 +27,8 @@ export function follow(asOf, fn, read = live) {
   let last = 0, timer = 0, off = false; const look = async () => { clearTimeout(timer); if (off) return; if (!document.hidden) { const b = await read(asOf).catch(() => null); if (off) return; if (b && b.at !== last) { const first = !last; last = b.at; fn(b, first); } } timer = setTimeout(look, HOT() ? 12e4 : 9e5); }, back = () => { if (!document.hidden) look(); };
   document.addEventListener('visibilitychange', back); fans.add(look); look(); return () => { off = true; fans.delete(look); clearTimeout(timer); document.removeEventListener('visibilitychange', back); };
 }
+// 使用者自己要求更新（下拉）：不管剛剛問過沒有，都再問一次，開著的畫面一起換。回傳現在的快照
+export async function again(asOf) { for (const k of Object.keys(kept)) delete kept[k]; const b = await live(asOf); await Promise.all([...fans].map(f => f())); return b; }
 // 換上新的價格，漲了閃一下紅、跌了閃一下綠（顏色照漲跌的設定）。系統設成減少動態的不閃
 export function blink(e, html) {
   if (!e || e.innerHTML === html) return; const num = () => parseFloat(e.textContent.replace(/[^\d.-]/g, '')), a = num(); e.innerHTML = html; const b = num(); if (!(a !== b && Number.isFinite(a) && Number.isFinite(b))) return;

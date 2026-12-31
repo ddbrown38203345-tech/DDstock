@@ -164,7 +164,7 @@ export function pal(host, who, G, close = null) {
   }
   const toggle = a => show(action === a ? '' : a);
   const next = () => { i = (i + 1) % G.lines.length; draw(); show('info'); };
-  draw(); watch(host);
+  draw(); watch(host); if (G.open) show('info');
   host.onclick = e => {
     const x = e.target.closest('button'); if (!x) return;
     if (x === b) {

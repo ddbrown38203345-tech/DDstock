@@ -330,8 +330,8 @@ try {
     await click('#many');
     await dialog.waitFor();
     const box = await dialog.boundingBox();
-    assert.ok(box.x > 0, '視窗左側沒有可點的背景');
-    await p.mouse.click(box.x / 2, box.y + box.height / 2);
+    assert.ok(box.y > 20, '視窗上面沒有可點的背景');
+    await p.mouse.click(box.x + box.width / 2, box.y / 2);
     await dialog.waitFor({ state: 'detached' });
     await el('#many:focus').waitFor();
   });
@@ -351,9 +351,29 @@ try {
   await step('11 在設定關掉小精靈，每一頁都不出現，也不留空白', async () => {
     await more('set'); await click('[data-look="pal:off"]'); await tab('home'); await visible('.lamp h1', '燈'); assert.equal(await el('.pal:visible, .pals:visible, .perch:visible').count(), 0, '關掉之後還看得到'); await more('set'); await click('[data-look="pal:"]'); await tab('home'); await visible('#pal-k', '市場情緒');
   });
+  // 1.19.0：說明隨時叫得出來；小視窗貼著底部、鍵盤打開時讓開；從主畫面打開時往下拉就更新
+  await step('13 標題旁的「?」：按了馬上看到說明，速報和個股也有，再按一次收起來', async () => {
+    await tab('home'); await click('.lamp h1 .ask'); await visible('.lamp .pal-detail', '資金的幾成'); await click('.lamp h1 .ask'); await el('.lamp .pal').waitFor({ state: 'detached' }); assert.ok(!(await p.title()).includes('?'), '問號跑進標題');
+    await p.goto(base + '#s-2330'); await click('h1 .ask'); await visible('.pal-detail', '會賠多少'); await click('.pal .pal-x'); assert.equal(await el('h1 .ask').getAttribute('aria-expanded'), 'false');
+  });
+  await step('13 手機的小視窗貼著底部，鍵盤打開時移到鍵盤上面，按鈕都按得到', async () => {
+    await tab('hold'); await click('#add'); const at = () => p.evaluate(() => { const r = document.querySelector('dialog[open]').getBoundingClientRect(); return [r.left, innerWidth - r.right, innerHeight - r.bottom, r.top].map(Math.round); });
+    await p.waitForFunction(() => document.querySelector('dialog[open]')?.getAnimations().length === 0); const a = await at(); assert.deepEqual(a.slice(0, 3), [0, 0, 0]); assert.ok(a[3] >= 20);
+    await p.evaluate(() => document.documentElement.style.setProperty('--kb', '300px')); const b = await at(); assert.equal(b[2], 300); assert.ok(b[3] >= 20, '上面被推出畫面'); await el('dialog[open] button.main').scrollIntoViewIfNeeded(); assert.ok(await el('dialog[open] button.main').isVisible());
+    await p.evaluate(() => document.documentElement.style.setProperty('--kb', '0px')); await click('dialog[open] [data-close]');
+  });
+  await step('13 從主畫面打開，在最上面往下拉就更新；拉太短、橫著滑、不在最上面都不算', async () => {
+    const q = await ctx.newPage(), oops = watch(q); let n = 0; await q.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true })); q.on('request', r => { if (r.url().includes('/market.json')) n++; });
+    await q.goto(base + '#home'); await q.waitForSelector('.lamp h1'); await q.waitForSelector('#pull', { state: 'attached' });
+    const pull = (dx, dy) => q.evaluate(([dx, dy]) => { const t = document.querySelector('.lamp h1'), go = (type, x, y) => t.dispatchEvent(new globalThis.TouchEvent(type, { bubbles: true, touches: type === 'touchend' ? [] : [new globalThis.Touch({ identifier: 1, target: t, clientX: x, clientY: y })] })); go('touchstart', 200, 200); for (let i = 1; i <= 8; i++) go('touchmove', 200 + dx * i / 8, 200 + dy * i / 8); const word = document.querySelector('#pull').innerText; go('touchend'); return word; }, [dx, dy]);
+    n = 0; assert.match(await pull(0, 80), /往下拉更新/); await pull(240, 30); await q.evaluate(() => scrollTo(0, 300)); await pull(0, 260); await q.waitForTimeout(200); assert.equal(n, 0, '不該更新的時候更新了');
+    await q.evaluate(() => scrollTo(0, 0)); await q.waitForFunction(() => scrollY === 0); assert.match(await pull(0, 260), /放開就更新/); await q.locator('#pull', { hasText: '已經是最新' }).waitFor(); assert.ok(n >= 1, '沒有去問有沒有新資料'); await q.locator('#pull').waitFor({ state: 'hidden' });
+    // 收盤資料換新了：整頁重新載入
+    await q.route('**/market.json', async r => { const a = await r.fetch(), j = await a.json(); await r.fulfill({ json: { ...j, generatedAt: 'new' } }); }); const again = q.waitForEvent('load'); await pull(0, 260); await again; assert.deepEqual(oops, []); await q.close();
+  });
 } finally {
   await stop();
 }
 const seconds = (Date.now() - t0) / 1000;
 assert.ok(seconds <= 90, `操作測試用了 ${seconds} 秒，超過 90 秒`);
-console.log(`390 寬度：12 個流程全部通過（${seconds.toFixed(2)} 秒）`);
+console.log(`390 寬度：13 個流程全部通過（${seconds.toFixed(2)} 秒）`);

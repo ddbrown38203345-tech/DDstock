@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TIPS, TIMES, guard, liveGuard, mood, moodNow, stand, tall, daily as quizDay, scene as mode, nextUpdate } from '../web/core/guide.js';
+import { ASKS, TIPS, TIMES, helpOf, guard, liveGuard, mood, moodNow, stand, tall, daily as quizDay, scene as mode, nextUpdate } from '../web/core/guide.js';
 import { health } from '../web/core/health.js';
 import { TERMS } from '../web/core/terms.js';
 import { addDays } from '../web/core/dates.js';
@@ -37,6 +37,9 @@ test('盤中：低於停損 > 快碰到 > 沒設停損 > 還沒碰到；沒有�
 test('帶路：每一頁都存在，說的話不保證賺錢、不預測', () => {
   const app = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8'), all = readFileSync(new URL('../web/core/guide.js', import.meta.url), 'utf8');
   for (const [k, [who, t, d]] of Object.entries(TIPS)) { assert.ok(k === 'i' || new RegExp(`\\b${k}: \\(\\) => import`).test(app), `沒有 ${k} 這一頁`); assert.ok('kd'.includes(who) && t.length <= 24 && d.length <= 60, `${k} 的話太長`); }
+  // 按「?」才說的頁：不和會自動帶路的重複，每一頁 1 到 3 句
+  for (const [k, [who, ...L]] of Object.entries(ASKS)) { assert.ok(!TIPS[k] && 'kd'.includes(who) && L.length >= 1 && L.length <= 3, k); assert.ok(k === 's' || new RegExp(`\\b${k}: \\(\\) => import`).test(app), `沒有 ${k} 這一頁`); for (const [t, d] of L) assert.ok([...t].length <= 16 && d.length <= 60, `${k} 的話太長`); }
+  assert.deepEqual([helpOf('buy')[1].length, helpOf('home')[1].length, helpOf('沒有這頁'), helpOf(), helpOf('constructor')], [1, 3, null, null, null]);
   assert.doesNotMatch(all.replace(/^\s*\/\/.*$/gm, ''), /一定會漲|穩賺|保證(?!會漲)|必漲|明天會|安全/);
 });
 

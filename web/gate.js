@@ -13,7 +13,9 @@ import { sprites } from './sprite.js';
 const PW = /[?&]pw\b/.test(location.search), APP = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, LOADING = '<p class="loading">讀取資料中…</p>', inApp = () => /Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent);
 const GOOGLE = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
 // 登入畫面這四句是使用者給的原文，不要改寫或縮短（「和頭貼」是 1.16.0 加頭貼時一起改的）。工作單的「60 個字以內」不算這四句
-const TOUR = '<a class="btn" id="tour" href="./?tour">我是DD的訪客，先逛逛~^^</a>';
+const ICON = d => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const MAN = ICON('M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5c.6-4 3.600-6 7.5-6s6.900 2 7.5 6'), ADD = ICON('M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM3 20.5c.6-4 3.300-6 7-6 1.300 0 2.5.3 3.5.7M18 14.5v6m-3-3h6'), SAFE = ICON('M12 3.5c2.300 1.5 4.700 2.200 7.5 2.400v5.600c0 4.600-3 7.600-7.5 9.200-4.5-1.600-7.5-4.600-7.5-9.200V5.900c2.800-.2 5.200-.9 7.5-2.400zM8.700 12l2.400 2.400 4.400-4.600');
+const TOUR = `<a class="btn lite" id="tour" href="./?tour">${MAN}我是DD的訪客，先逛逛~^^</a>`;
 const OFF = '連不到雲端，請再按一次。';
 const brief = text => text.includes('不允許儲存') ? '不允許儲存，請換成一般視窗。' : text;
 
@@ -84,17 +86,18 @@ export async function gate(view, back) {
 
     const tell = text => { $('[role=alert]', view).textContent = brief(text); };
     const google = !!cloud.conf() && !PW, line = /Line\//.test(navigator.userAgent);
-    const button = inApp() ? `<p>請用 Safari 或 Chrome 登入。</p>${line ? '<a class="btn main" href="./?openExternalBrowser=1">用瀏覽器打開</a>' : ''}` : `<button class="gg" id="gg">${GOOGLE}${s.boss ? '換一個 Google 帳號' : '用 Google 帳號登入'}</button>${s.boss ? '' : `<button id="reg">第一次用 Google 帳號註冊</button>${mine ? '<small>這台認得你，註冊不用密碼。</small>' : ''}`}`;
+    const button = inApp() ? `<p>請用 Safari 或 Chrome 登入。</p>${line ? '<a class="btn main" href="./?openExternalBrowser=1">用瀏覽器打開</a>' : ''}` : `<button class="gg" id="gg">${GOOGLE}${s.boss ? '換一個 Google 帳號' : '用 Google 帳號登入'}</button>${s.boss ? '' : `<button class="lite" id="reg">${ADD}第一次用 Google 帳號註冊</button>`}`;
     const pass = `<form id="pf"><input type="text" name="username" autocomplete="username" value="DDstock" hidden><label>網站密碼<input id="gpw" type="password" name="password" autocomplete="current-password" required></label>
       ${s.boss ? '' : '<label class="ck"><input id="keep" type="checkbox" checked>記住這台裝置</label>'}<button class="main">打開</button><p class="serious" role="alert" id="pe"></p></form>`;
     const paste = '<details style="margin-top:14px"><summary>我有專用連結</summary><form id="lf"><label>貼上整條連結<input id="lk" type="password" autocomplete="off" required></label><button>打開</button><p class="serious" role="alert"></p></form></details>';
     const reason = s.say.startsWith('連不到雲端') ? '連不到雲端。連線後請重新登入。' : s.say;
     const message = [...reason].length > 29 ? '請查看原因後再試。' : reason;
     const details = message === reason ? '' : `<details><summary>查看原因</summary><p>${esc(reason)}</p></details>`;
-    const tour = TOUR + (PW || !google ? '' : reason ? `<small>${mine ? '訪客看真實行情，不會存。' : '訪客看到的是示意資料。'}</small>` : `<small>不用帳號也不會留下資料，功能都一樣${mine ? '，看的也是真實行情' : '（但數字是編的示意資料，不是真實行情）'}</small>`);
+    // 按鈕排在一起，說明收在下面，各用同一個圖示對上
+    const fine = (i, t) => `<small>${i}<span>${t}</span></small>`, guest = PW || !google ? '' : fine(MAN, reason ? mine ? '訪客看真實行情，不會存。' : '訪客看到的是示意資料。' : `不用帳號也不會留下資料，功能都一樣${mine ? '，看的也是真實行情' : '（但數字是編的示意資料，不是真實行情）'}`);
     const intro = reason ? '' : '<p>DD自製的台股看盤和風險控制網站</p>';
-    const privacy = !reason && !inApp() ? '<small>登入只用來認出你，只會用到信箱和頭貼，並不會收集任何個人資訊。</small>' : '';
-    card(`<h1>DDstock</h1>${intro}<p ${s.boss ? '' : 'class="serious" '}role="alert">${esc(message)}</p>${details}${PW ? '<p class="mute">備用入口。<a href="./">回到登入畫面</a></p>' : !google ? reason ? '' : '<p class="mute">尚未開通 Google 登入。</p>' : s.boss ? '' : button + privacy}${s.boss ? pass + tour + button : tour + (google ? '' : pass)}${APP ? paste : ''}`);
+    const privacy = !reason && !inApp() && google && !s.boss ? fine(SAFE, '登入只用來認出你，只會用到信箱和頭貼，並不會收集任何個人資訊。') + (mine ? fine(ADD, '這台認得你，註冊不用密碼。') : '') : '', notes = privacy + guest;
+    card(`<div class="door"><img src="icon.svg" alt="" width="60" height="60"><h1>DDstock</h1>${intro}<p ${s.boss ? '' : 'class="serious" '}role="alert">${esc(message)}</p>${details}${PW ? '<p class="mute">備用入口。<a href="./">回到登入畫面</a></p>' : !google ? reason ? '' : '<p class="mute">尚未開通 Google 登入。</p>' : s.boss ? '' : button}${s.boss ? pass + TOUR + button : TOUR + (google ? '' : pass)}${notes ? `<div class="fine">${notes}</div>` : ''}${APP ? paste : ''}</div>`);
 
     // 放在手機主畫面的，沒有網址列可以貼連結，所以在這裡貼
     const lf = $('#lf', view); if (lf) lf.onsubmit = async e => { e.preventDefault(); const t = $('#lk', lf).value.trim(), raw = await linked(t); if (inEntry(t) && google && await trust(raw)) { mine = raw; s.say = ''; return screen(ok); } if (await byLink(raw)) return ok(); $('[role=alert]', lf).textContent = '這條連結打不開，請貼完整。'; };

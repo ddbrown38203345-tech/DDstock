@@ -1,5 +1,5 @@
 // 進入點：換頁、搜尋、頂端提示、離線與更新
-import { $, $$, esc, load, pull, twDay, store, PACK, KEPT, applySettings, settings, toast, hush } from './util.js';
+import { $, $$, esc, load, md, pull, twDay, store, PACK, KEPT, applySettings, settings, toast, hush } from './util.js';
 import { gate, recheck } from './gate.js';
 import { GUEST, SAMPLE, isLink } from './lock.js';
 import { INDEX } from './core/indices.js';
@@ -9,9 +9,10 @@ import * as push from './push.js';
 import { SUBS, showTab } from './views/parts.js';
 import { finderOf, hitRow, seen as looked } from './lookup.js';
 import { setLook } from './prefs.js';
-import { TIPS } from './core/guide.js';
+import { TIPS, helpOf } from './core/guide.js';
 import { pair, pal } from './sprite.js';
 import * as tape from './tape.js';
+import { again } from './board.js';
 
 applySettings();
 // 從 Google 登入回來：憑證先收起來，立刻從網址列拿掉
@@ -34,14 +35,23 @@ function parse() {
   // 個股比較：#vs/2330,2454
   const w = /^vs\/([\w.,-]{1,60})$/.exec(h); if (w) return { load: V.vs, sub: w[1], tab: 'pick', key: 'vs' };
   const s = /^s-(us-)?([\w.^=-]+)$/.exec(h), i = INDEX.find(x => h === 'i-' + x.k), t = /^t-([a-z]{2,10})$/.exec(h), r = /^r-([a-z0-9]{2,8})$/.exec(h), g = /^tag-(\d{1,3})$/.exec(h);
-  if (s) return { load: () => import('./views/stock.js'), arg: (s[1] ? 'US_' : '') + s[2], sub, tab }; if (i) return { load: () => import('./views/indexpage.js'), arg: i.k, sub, tab: 'market', key: i.k === 'TWII' ? 'i' : '' };
+  if (s) return { load: () => import('./views/stock.js'), arg: (s[1] ? 'US_' : '') + s[2], sub, tab, key: 's' }; if (i) return { load: () => import('./views/indexpage.js'), arg: i.k, sub, tab: 'market', key: i.k === 'TWII' ? 'i' : '' };
   if (t) return { load: () => import('./views/theme.js'), arg: t[1], tab: 'market' }; if (g) return { load: V.tag, arg: g[1], tab: 'market' }; if (r) return { load: () => import('./views/rule.js'), arg: r[1], tab: 'learn' };
   const k = Object.hasOwn(V, h) ? h : 'home'; return { load: V[k], sub, key: k, tab: SUB[k] || k, lost: k === h ? '' : h };
 }
-// 第一次打開某一頁，小精靈在標題下面帶路。按 ✕ 就不再出現，整台共用，換 Gmail 也不會重來。直接連到某個分頁的不帶
-function lead(box, key) {
-  const tip = Object.hasOwn(TIPS, key || '') && TIPS[key], h = tip && !store.get('tips', []).includes(key) && $('h1', box); if (!h) return; let at = h; while (at.parentElement !== box) at = at.parentElement;
-  const e = document.createElement('div'), [who, t, d] = tip; at.after(e); pal(e, who, { pose: key === 'trap' ? 'scam' : '', tag: '帶路', lines: [{ t, d }] }, () => { store.raw('tips', [...new Set([...store.get('tips', []), key])]); e.remove(); });
+// 每一頁的說明：第一次打開時，小精靈在標題下面帶路；按 ✕ 收起來以後，標題旁邊留一個「?」，忘了隨時再按。
+// 看過哪些頁整台共用，換 Gmail 不會重來。直接連到某個分頁的不自動帶，一樣按得到
+function lead(box, key, auto) {
+  const help = helpOf(key), h = help && $('h1', box); if (!h) return; let at = h; while (at.parentElement !== box) at = at.parentElement; if (h.closest('.lamp')) at = h; let e = null; // 標題在大卡片裡的（速報），說明緊接在標題下面，不用捲就看得到
+  const q = document.createElement('button'); q.type = 'button'; q.className = 'ask'; q.setAttribute('aria-label', '這一頁怎麼看'); q.setAttribute('aria-expanded', 'false'); h.append(q);
+  const shut = () => { if (Object.hasOwn(TIPS, key)) store.raw('tips', [...new Set([...store.get('tips', []), key])]); e?.remove(); e = null; q.hidden = false; q.setAttribute('aria-expanded', 'false'); };
+  const show = open => {
+    const [who, lines] = help; e = document.createElement('div'); at.after(e); q.setAttribute('aria-expanded', 'true');
+    // 小精靈關掉的人，按了「?」照樣看得到，只是沒有圖
+    if (!pal(e, who, { pose: key === 'trap' ? 'scam' : '', tag: '帶路', lines, open }, shut) && open) { e.hidden = false; e.className = 'card helpc'; e.innerHTML = `${lines.map(x => `<p><b>${esc(x.t)}</b><br>${esc(x.d)}</p>`).join('')}<button type="button" class="text">知道了</button>`; $('button', e).onclick = () => { shut(); q.focus({ preventScroll: true }); }; }
+  };
+  q.onclick = () => e ? shut() : show(true);
+  if (auto && Object.hasOwn(TIPS, key) && !store.get('tips', []).includes(key)) { show(false); q.hidden = !e.hidden; if (e.hidden) { e.remove(); e = null; q.setAttribute('aria-expanded', 'false'); } }
 }
 async function route() {
   const me = ++seq, r = parse(), view = $('#view'); stale = false; notice(); hush(); if (last != null) seen.set(last, scrollY);
@@ -49,7 +59,7 @@ async function route() {
   const back = history.state?.n != null; if (!back) history.replaceState({ n: ++stamp }, ''); last = history.state.n; stamp = Math.max(stamp, last);
   tab = r.tab; $$('#tabs a').forEach(a => a.dataset.t === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); $('#menu').classList.toggle('on', tab === 'menu');
   clean?.(); clean = null; const box = document.createElement('div'); box.innerHTML = `<p class="loading sp-wait" role="status">${pair('wait')}讀取資料中…</p>`; view.replaceChildren(box); scrollTo(0, 0);
-  try { const c = await (await r.load()).default(box, r.arg, r.sub); if (me !== seq) { c?.(); return; } clean = c || null; if (!r.sub) lead(box, r.key); showTab(box); if (back && seen.get(last)) scrollTo(0, seen.get(last)); if (r.lost) toast(`沒有「${r.lost.slice(0, 20)}」這一頁，先帶你回速報`); }
+  try { const c = await (await r.load()).default(box, r.arg, r.sub); if (me !== seq) { c?.(); return; } clean = c || null; lead(box, r.key, !r.sub); showTab(box); if (back && seen.get(last)) scrollTo(0, seen.get(last)); if (r.lost) toast(`沒有「${r.lost.slice(0, 20)}」這一頁，先帶你回速報`); }
   catch (e) { console.error(e); if (me !== seq) return; box.innerHTML = `<div class="card"><h1>這一頁讀不到</h1>${navigator.onLine ? '' : pair('offline')}<p style="margin-top:8px">${navigator.onLine ? '資料檔讀取失敗，可能正在更新，請稍後再試。' : '目前沒有網路，而且這一頁之前沒有開過，所以沒有存檔可以看。'}</p>${/[\u4e00-\u9fff]/.test(e.message) ? `<p class="mute">${esc(e.message)}</p>` : ''}<p class="row" style="margin-top:10px"><button class="main">再試一次</button><a class="btn" href="#home">回速報</a></p></div>`; $('button', box).onclick = route; }
   const h = $('h1', box); document.title = `${h ? h.textContent.replace(/\s+/g, ' ').trim() : '速報'}｜DDstock`;
 }
@@ -77,6 +87,18 @@ function notice() {
 addEventListener('online', notice); addEventListener('offline', notice);
 // 網頁放著沒關時，回來看就檢查有沒有新的一天
 let peeked = Date.now(); addEventListener('visibilitychange', async () => { if (document.hidden || PACK || Date.now() - peeked < 6e5) return; peeked = Date.now(); try { const r = await pull('market', { cache: 'no-cache' }); if (info && r.generatedAt !== info.generatedAt) { fresh = true; notice(); } } catch { /* 離線時略過 */ } });
+
+// 手機從主畫面打開時，往下拉就更新：盤中報價、收盤資料、其他裝置的紀錄一起看。頁面上有打到一半的字就不重新載入
+async function renew() {
+  if (!navigator.onLine) return '現在沒有網路'; if (!info) { location.reload(); return ''; }
+  const [r, B] = await Promise.all([pull('market', { cache: 'no-cache' }), again(info.asOf), cloud.run()]); peeked = Date.now();
+  if (r.generatedAt !== info.generatedAt) { if (!$$('#view :is(input,textarea)').some(x => !['checkbox', 'radio'].includes(x.type) && x.value !== x.defaultValue)) { location.reload(); return ''; } fresh = true; notice(); return '有新的資料，按上面的「載入」'; }
+  return SAMPLE ? '示意資料不會更新' : B ? `已更新，${B.word}` : `已經是最新，${md(info.asOf)} 收盤`;
+}
+if (!PACK && (matchMedia('(display-mode: standalone)').matches || navigator.standalone)) import('./pull.js').then(m => m.pullable(renew), () => { /* 讀不到就沒有這個手勢，其他照常 */ });
+// 手機鍵盤打開時，貼在底部的小視窗要移到鍵盤上面。兩指放大時不算
+const vv = globalThis.visualViewport, lift = () => document.documentElement.style.setProperty('--kb', `${vv.scale > 1.01 ? 0 : Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop))}px`);
+vv?.addEventListener('resize', lift); vv?.addEventListener('scroll', lift);
 
 // 其他裝置的修改同步進來：沒在輸入、也不是在看線圖時直接重畫，否則讓使用者自己按
 addEventListener('dd:synced', () => { applySettings(); const a = document.activeElement; if (parse().arg == null && !(a?.closest('#view') && a.matches('input,textarea,select')) && !$('dialog[open]')) route(); else { stale = true; notice(); } });

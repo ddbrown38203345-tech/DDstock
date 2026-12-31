@@ -181,7 +181,14 @@ code{background:var(--card2);padding:2px 6px;border-radius:6px;overflow-wrap:any
 .critical{color:var(--t-crit)}.serious{color:var(--serious)}.warning{color:var(--warn)}.info{color:var(--t-info)}.good{color:var(--t-good)}
 .verdict{border-radius:var(--r);padding:16px;background:var(--card)}.verdict h2{margin:0 0 4px;font-size:1.375rem}.verdict .row+h2{margin-top:8px}
 .price{font-size:2.25rem;line-height:1.1;font-weight:700}
-.gate{max-width:440px;margin:6vh auto 0;display:grid;gap:14px}.gate button{min-height:48px}.gate p[role=alert]:empty{display:none}.gate form{display:grid;gap:14px}#mine>*+*{margin-top:12px}#mine form{gap:10px}#mine .gg{width:100%}.gate .two{display:flex}.gate .two button{flex:1;min-height:44px}.gate .gg{background:#fff;color:#1f1f1f;border:1px solid #747775;gap:10px;font-weight:600}.gate .gg svg{width:20px;height:20px;flex:none}.or{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:.875rem}.or::before,.or::after{content:'';flex:1;height:1px;background:var(--line)}.wait{display:grid;gap:10px;margin-top:12px;padding:12px;border-radius:8px;background:var(--card2)}.wait p{margin:0}.locked #tabs,.locked #search,.locked #menu,.locked #asof{display:none}
+.gate{max-width:440px;margin:6vh auto 0;display:grid;gap:14px}.gate button{min-height:48px}.gate p[role=alert]:empty{display:none}.gate form{display:grid;gap:14px}#mine>*+*{margin-top:12px}#mine form{gap:10px}#mine .gg{width:100%}.gate .two{display:flex}.gate .two button{flex:1;min-height:44px}.gate .gg{background:#fff;color:#1f1f1f;border:1px solid #747775;gap:10px;font-weight:600}.gate .gg svg{width:20px;height:20px;flex:none}.or{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:.875rem}.or::before,.or::after{content:'';flex:1;height:1px;background:var(--line)}.wait{display:grid;gap:10px;margin-top:12px;padding:12px;border-radius:8px;background:var(--card2)}.wait p{margin:0}.locked #tabs,.locked #search,.locked #menu,.locked #asof,.locked #bell-a,.locked #tape{display:none}
+/* 登入畫面：標誌和按鈕置中，一顆主要的 Google 按鈕，其他是輕的；說明收在最下面。背景是小K 的紅和小盾的藍 */
+body.locked{background:radial-gradient(70vmax 46vmax at 18% -6%,#e5484d3d,transparent 70%),radial-gradient(70vmax 46vmax at 86% 104%,#338ced33,transparent 70%),var(--bg);background-attachment:fixed}
+.locked .shell,.locked .shell #top{background:none;border:0}.locked .brand{margin-left:auto}.locked footer{border:0;text-align:center}
+.gw .gate{border:1px solid var(--line);border-radius:20px;padding:28px 24px;box-shadow:0 18px 50px var(--shade)}.gate .btn,.gate button{border-radius:12px}
+.door{display:grid;gap:10px;text-align:center}.door>img{display:block;margin:0 auto 2px}.door>h1{letter-spacing:-.01em}.door>h1+p{color:var(--mute);margin-bottom:12px}.door form,.door details{text-align:left}.gw .gate>:is(h1,p){text-align:center}
+.gate .lite+.lite{margin-top:-6px}.gate .lite{background:none;border-color:transparent;color:var(--soft);min-height:46px}.gate .lite:hover{background:var(--card2)}.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.fine{display:grid;gap:8px;margin-top:8px;padding-top:16px;border-top:1px solid var(--line);text-align:left}.fine small{display:flex;gap:8px;font-size:.875rem;line-height:1.55}.fine .ic{width:17px;height:17px;margin-top:3px}
 /* 登入畫面兩邊的小精靈（sprite.js）：電腦放兩側，手機放在卡片上面 */
 .gw{display:grid;grid-template-columns:1fr minmax(0,440px) 1fr;gap:28px;align-items:center;margin-top:5vh}.gw .gate{width:100%;margin:0}
 .gw .sp,.pal .sp,.perch .sp{position:relative;border:0;background:none;padding:0;width:min(100%,190px);min-height:0;display:block;cursor:pointer;--sp:var(--up);--tall:1;--px:0px;--py:0px}.sp-l{justify-self:end}.sp-r{justify-self:start}.sp svg{display:block;width:100%;height:auto;overflow:visible}
@@ -309,6 +316,20 @@ svg text{fill:var(--mute);font-size:.75rem}svg.mk text{paint-order:stroke;stroke
   .drawer{padding-left:max(16px,var(--safe-l))}
   dialog:not(.drawer){max-height:calc(100dvh - 2 * max(12px,var(--safe-t),env(safe-area-inset-bottom,0px)));width:min(560px,calc(100vw - 2 * max(12px,var(--safe-l),var(--safe-r))))}
 }
+/* 手機的小視窗貼著底部，拇指按得到；鍵盤打開時移到鍵盤上面（--kb 由 app.js 量） */
+@media(max-width:640px){
+  dialog:not(.drawer){width:100%;max-width:none;margin:auto 0 var(--kb,0px);max-height:calc(100dvh - var(--kb,0px) - max(28px,var(--safe-t)));border-width:1px 0 0;border-radius:20px 20px 0 0;padding:18px max(18px,var(--safe-r)) max(18px,env(safe-area-inset-bottom,0px)) max(18px,var(--safe-l));overscroll-behavior:contain}
+}
+@media(max-width:640px) and (prefers-reduced-motion:no-preference){dialog:not(.drawer)[open]{animation:rise .22s ease-out}}@keyframes rise{from{transform:translateY(48px);opacity:.3}}
+/* 標題旁邊的「?」：看起來小，按得到的範圍是 44px */
+.ask{position:relative;display:inline-flex;vertical-align:middle;width:26px;height:26px;min-height:0;padding:0;margin-left:8px;border-radius:50%;background:none;border-color:var(--edge);color:var(--mute);font-size:.9375rem;line-height:1}.ask::before{content:'?'}.ask::after{content:'';position:absolute;inset:-9px}.ask[aria-expanded=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+/* 燈號標題字大，手機上再放一個圓圈會多折一行：放到卡片右上角 */
+.lamp{position:relative}.lamp .ask{position:absolute;top:8px;right:8px;margin:0;color:#fff;border-color:#fff8}.lamp .ask[aria-expanded=true]{background:#fff;color:#17181c;border-color:#fff}html[data-fs=xx] .lamp .ask{top:3px;right:3px;width:24px;height:24px}
+.helpc{margin-top:12px;display:grid;gap:8px}
+/* 下拉更新（pull.js） */
+#pull{position:fixed;left:50%;top:0;z-index:70;display:flex;align-items:center;gap:8px;padding:8px 14px;border:1px solid var(--edge);border-radius:20px;background:var(--card2);color:var(--ink);font-size:.9375rem;box-shadow:0 4px 16px var(--shade);transform:translate(-50%,calc(var(--safe-t,0px) + var(--d,0px) - 30px));pointer-events:none;white-space:nowrap}
+#pull i{width:16px;height:16px;border:2px solid var(--mute);border-top-color:transparent;border-radius:50%;transform:rotate(var(--turn,0deg))}#pull.run i{animation:spin .8s linear infinite}#pull.done i{display:none}@keyframes spin{to{transform:rotate(1turn)}}
+@media(display-mode:standalone){html{overscroll-behavior-y:contain}}
 /* 不關閉縮放。手機上，即使用小字，仍讓 Safari 聚焦的欄位至少有 16px。 */
 @media(max-width:999px) and (pointer:coarse){
   input,textarea,select,label :is(input,textarea,select){font-size:max(16px,1rem)}
