@@ -311,7 +311,7 @@ export default async function (box, id, sub) {
     $('#pn', box).innerHTML = `<span class="price num ${cls(g)}">${dp(c)}</span><br>${delta(g)} <small>${usd ? `台灣時間 ${T.when}</small><br><small>美股開盤中的報價` : T.when >= '13:30' ? '今天收盤' : `今天 ${T.when}</small><br><small>報價慢約 20 分鐘`}</small><br><small>${md(s.asOf || last[0])} 收盤 ${dp(close)}</small>`;
     { const e = $('#pn .price', box); if (was && was !== c) e.classList.add(c > was ? 'fu' : 'fd'); was = c; } if (usd) return;
     // 報價格子換成今天的。開盤價快照裡沒有，不猜
-    live(m.asOf).then(B => { const r = B?.rows[code], q = $('#qt', box); if (!r || !q || gone) return; const put = (k, v, name) => { const e = [...q.children].find(x => x.dataset.q === k); if (!e) return; blink(e.lastElementChild, v); if (name) e.firstElementChild.textContent = name; }; q.setAttribute('aria-label', B.word); put('開盤', '—'); put('昨收', dp(d.pv)); if (r[4] > 0) { put('最高', dp(r[4])); put('最低', dp(r[5])); } put('成交量', `${n(r[2], r[2] < 10 ? 2 : 0)} 億`, '成交金額'); });
+    live(m.asOf).then(B => { const r = B?.rows[code], q = $('#qt', box); if (!r || !q || gone) return; const put = (k, v, name) => { const e = [...q.children].find(x => x.dataset.q === k); if (!e) return; blink(e.lastElementChild, v); if (name) e.firstElementChild.textContent = name; }; q.setAttribute('aria-label', B.word); put('開盤', '—'); put('昨收', dp(d.pv)); put('最高', r[4] > 0 ? dp(r[4]) : '—'); put('最低', r[5] > 0 ? dp(r[5]) : '—'); put('成交量', `${n(r[2], r[2] < 10 ? 2 : 0)} 億`, '成交金額'); });
   }, usd ? usNow : ticks); let was = 0;
   const show = tabs(box, start, (k, first) => { tab = k; if (first) open[k]?.(); history.replaceState(history.state, '', go(code) + (k === 'top' ? '' : '/' + k)); });
   box.addEventListener('click', e => {
